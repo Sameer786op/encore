@@ -4,7 +4,7 @@ import { useJam } from "@/jam/store";
 import { usePlayer } from "@/player/store";
 import { currentItem, upcomingItems, type QueueItem } from "@/player/queue";
 import { cn } from "@/lib/cn";
-import { artistNames } from "@/lib/format";
+import { artistNames, formatTime } from "@/lib/format";
 import { openMenu } from "@/ui/menu";
 import { openModal } from "@/ui/modal";
 import { Artwork } from "./Artwork";
@@ -32,7 +32,14 @@ function QueueRow({ item, current, playing, onRemove, fixed }: { item: QueueItem
       <Artwork src={item.track.artwork} className="size-10 rounded-[10px] shadow-[0_0_0_1px_var(--ring),0_4px_10px_-4px_rgb(0_0_0/calc(0.5*var(--shadow-k)))]" />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13px] font-semibold text-ink">{item.track.title}</div>
-        <div className="truncate text-[12px] text-ink-2">{artistNames(item.track.artists)}</div>
+        <div className="truncate text-[12px] text-ink-2">
+          {item.clip && (
+            <span className="font-semibold text-accent-ink">
+              {formatTime(item.clip.start)} to {formatTime(item.clip.end)} ·{" "}
+            </span>
+          )}
+          {artistNames(item.track.artists)}
+        </div>
       </div>
       {/* in a Jam, who put it in the queue */}
       {item.by && (

@@ -3,6 +3,7 @@ import { MotionConfig, motion } from "motion/react";
 import { Backdrop } from "@/components/Backdrop";
 import { ContextMenu } from "@/components/ContextMenu";
 import { FullscreenPlayer } from "@/components/FullscreenPlayer";
+import { RewindStory } from "@/rewind/RewindStory";
 import { Modals } from "@/components/Modals";
 import { PlayerBar } from "@/components/PlayerBar";
 import { QueuePanel } from "@/components/QueuePanel";
@@ -28,6 +29,7 @@ import { RemotePlaylistPage } from "@/pages/RemotePlaylistPage";
 import { useFeed } from "@/feed/store";
 import { useAccounts } from "@/accounts/store";
 import { HistoryPage, LibraryPage, LikedPage, PlaylistPage } from "@/pages/LibraryPages";
+import { MomentsPage } from "@/pages/MomentsPage";
 import { ImportPage } from "@/pages/ImportPage";
 import { ImportReviewPage } from "@/pages/ImportReviewPage";
 import { ListeningPage } from "@/pages/ListeningPage";
@@ -46,6 +48,8 @@ function Page({ route }: { route: Route }) {
       return <LibraryPage />;
     case "liked":
       return <LikedPage />;
+    case "moments":
+      return <MomentsPage />;
     case "history":
       return <HistoryPage />;
     case "playlist":
@@ -156,6 +160,7 @@ export default function App() {
           <PlayerBar right={queueOpen ? QUEUE_SPACE : 0} />
         </div>
         <FullscreenPlayer />
+        <RewindStory />
         <ContextMenu />
         <Modals />
         <Toasts />

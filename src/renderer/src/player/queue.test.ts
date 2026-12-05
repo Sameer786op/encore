@@ -6,6 +6,7 @@ import {
   clearUpcoming,
   currentItem,
   cycleRepeat,
+  dropClip,
   emptyQueue,
   jumpTo,
   loadQueue,
@@ -16,6 +17,7 @@ import {
   reorderUpcoming,
   setShuffle,
   upcomingItems,
+  withClips,
   type QueueState,
 } from "./queue";
 
@@ -155,5 +157,25 @@ describe("queue", () => {
 
   it("repeat cycles off, all, one", () => {
     expect([cycleRepeat("off"), cycleRepeat("all"), cycleRepeat("one")]).toEqual(["all", "one", "off"]);
+  });
+
+  it("gives each song its part for the Moments mix, also when shuffled", () => {
+    const clips = new Map([
+      [t(1).id, { start: 60, end: 90 }],
+      [t(3).id, { start: 12, end: 20 }],
+    ]);
+    const s = withClips(loadQueue({ ...emptyQueue, shuffle: true }, [t(1), t(2), t(3)], 0, null, firstPick), clips);
+    const parts = Object.fromEntries(s.items.map((i) => [i.track.title, i.clip ?? null]));
+    expect(parts).toEqual({ T1: { start: 60, end: 90 }, T2: null, T3: { start: 12, end: 20 } });
+  });
+
+  it("lets a song play on once you move outside its part", () => {
+    const s = withClips(loadQueue(emptyQueue, [t(1), t(2)], 0, null), new Map([[t(1).id, { start: 60, end: 90 }]]));
+    const uid = s.items[0].uid;
+    const after = dropClip(s, uid);
+    expect(after.items[0]).toEqual({ uid, track: t(1) });
+    expect(after.items[1]).toBe(s.items[1]);
+    // nothing to drop: the same state back
+    expect(dropClip(after, uid)).toBe(after);
   });
 });

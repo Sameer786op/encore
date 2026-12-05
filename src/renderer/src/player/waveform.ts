@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { currentItem } from "./queue";
-import { getAnalyser, usePlayer } from "./store";
+import { noteLevel, watchSong } from "./outro";
+import { getAnalyser, getPlaybackTime, usePlayer } from "./store";
 import { decodeShape, emptyShape, encodeShape, ShapeRecorder, type Shape } from "./waveShape";
 
 // The seek bar's shape: how loud each stretch of a song really is, measured
@@ -73,6 +74,8 @@ export function connectWaveform(): () => void {
       trackId = id;
       const known = id ? keptShapes().get(id) : undefined;
       recorder = id ? new ShapeRecorder(known ? decodeShape(known) : emptyShape()) : null;
+      // smart transitions watch the song's end, knowing its shape from earlier plays
+      watchSong(id, known ? decodeShape(known) : null);
       useWaveform.setState({ trackId: id, shape: recorder ? [...recorder.shape] : emptyShape() });
     }
     if (!recorder || s.status !== "playing") return;
@@ -82,7 +85,9 @@ export function connectWaveform(): () => void {
     analyser.getFloatTimeDomainData(samples);
     let sum = 0;
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
-    if (recorder.add(s.position, s.duration, Math.sqrt(sum / samples.length))) {
+    const rms = Math.sqrt(sum / samples.length);
+    if (trackId) noteLevel(trackId, getPlaybackTime(), rms);
+    if (recorder.add(s.position, s.duration, rms)) {
       publish();
       if (trackId) keep(trackId, recorder.shape);
     }

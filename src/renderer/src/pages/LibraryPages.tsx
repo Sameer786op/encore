@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Disc3, Ellipsis, Heart, History, ListMusic, MicVocal, Plus, Trash2 } from "lucide-react";
 import type { HistoryEntry, Track } from "@shared/types";
@@ -376,21 +376,36 @@ export function PlaylistPage({ id }: { id: string }) {
   );
 }
 
+/** plays shown at first on Recently played, and added each time the bottom comes near */
+const HISTORY_PAGE = 100;
+
 export function HistoryPage() {
   const history = useLibrary((s) => s.snapshot.history);
   const clearHistory = useLibrary((s) => s.clearHistory);
 
+  // each day is its own list, so the lists' own paging never kicks in; building every play at once
+  // held the page up for about 100 ms as it opened
+  const [shown, setShown] = useState(HISTORY_PAGE);
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const observer = new IntersectionObserver((entries) => entries[0]?.isIntersecting && setShown((n) => n + HISTORY_PAGE), { rootMargin: "800px" });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [shown, history.length]);
+
   // group plays by day: Today, Yesterday, ...
   const groups = useMemo(() => {
     const out: { label: string; entries: HistoryEntry[] }[] = [];
-    for (const entry of history) {
+    for (const entry of history.slice(0, shown)) {
       const label = relativeDate(entry.playedAt);
       const group = out[out.length - 1];
       if (group?.label === label) group.entries.push(entry);
       else out.push({ label, entries: [entry] });
     }
     return out;
-  }, [history]);
+  }, [history, shown]);
 
   return (
     <div className="px-8 pb-16 pt-[68px]">
@@ -429,6 +444,7 @@ export function HistoryPage() {
           </section>
         ))
       )}
+      {shown < history.length && <div ref={sentinel} aria-hidden className="h-px" />}
     </div>
   );
 }

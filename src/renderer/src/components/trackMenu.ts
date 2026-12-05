@@ -5,6 +5,7 @@ import { navigate } from "@/nav/store";
 import { isJamGuest, usePlayer } from "@/player/store";
 import { youtubeMusicLink } from "@/lib/format";
 import type { MenuEntry } from "@/ui/menu";
+import { momentEntries } from "@/moments/menu";
 import { openModal } from "@/ui/modal";
 import { toast } from "@/ui/toast";
 
@@ -55,6 +56,7 @@ export function trackMenu(track: Track, extras: MenuEntry[] = []): MenuEntry[] {
       onSelect: () => void library.setLiked(track, !liked),
     },
     { label: "Add to playlist", icon: ListPlus, submenu: addToPlaylistEntries([track]) },
+    ...momentEntries(track, library.momentsById.get(track.id)),
     ...extras,
     "divider",
     ...(track.album?.id ? [{ label: "Go to album", icon: Disc3, onSelect: () => navigate({ name: "album", id: track.album!.id! }) }] : []),

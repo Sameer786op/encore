@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, Expand, LoaderCircle } from "lucide-react";
+import { ChevronDown, Expand, LoaderCircle, MicVocal } from "lucide-react";
 import type { Track } from "@shared/types";
 import { useCurrentTrack, usePlayer } from "@/player/store";
+import { KaraokeStage } from "@/lyrics/Karaoke";
 import { LyricsView } from "@/lyrics/LyricsView";
 import { useLyrics } from "@/lyrics/useLyrics";
 import { useSettings, type Settings } from "@/settings/store";
@@ -130,6 +131,34 @@ function DetailsPill() {
   );
 }
 
+/** starts karaoke from under the lyrics */
+function KaraokePill() {
+  const setKaraoke = usePlayer((s) => s.setKaraoke);
+  return <SwitchPill name="Karaoke" on={false} state="sing along" title="Take the voice out and show the words big" onToggle={() => setKaraoke("none")} />;
+}
+
+/** karaoke on or off, in the bar along the top */
+function KaraokeButton() {
+  const karaoke = usePlayer((s) => s.karaoke);
+  const setKaraoke = usePlayer((s) => s.setKaraoke);
+  const hint = useHints();
+  const on = karaoke !== null;
+  return (
+    <button
+      onClick={() => setKaraoke(on ? null : "none")}
+      aria-pressed={on}
+      title={hint("karaoke", on ? "Leave karaoke" : "Karaoke")}
+      className={cn(
+        "pressable inline-flex h-10 items-center gap-2 rounded-full px-4 text-[13px] font-semibold transition-[background-color,color,filter] duration-300",
+        on ? "bg-accent text-on-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4),0_8px_22px_-8px_rgb(var(--accent-rgb)/0.7)]" : "glass-control text-ink hover:brightness-110",
+      )}
+    >
+      <MicVocal className="size-4" />
+      Karaoke
+    </button>
+  );
+}
+
 /** what the player's doing, and where in the queue it is */
 function ListeningPill() {
   const status = usePlayer((s) => s.status);
@@ -247,6 +276,7 @@ function Fullscreen() {
   const track = useCurrentTrack();
   const context = usePlayer((s) => s.queue.context);
   const showLyrics = useView((s) => s.lyrics);
+  const karaoke = usePlayer((s) => s.karaoke !== null);
   const edgeLight = useSettings((s) => s.edgeLight.enabled);
   const { closeFullscreen } = useView.getState();
   const palette = usePalette(track?.artwork);
@@ -263,6 +293,8 @@ function Fullscreen() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [closeFullscreen]);
+  // karaoke lives in here: leaving the full-screen player gives the song its voice back
+  useEffect(() => () => usePlayer.getState().setKaraoke(null), []);
 
   return (
     <motion.div
@@ -286,6 +318,7 @@ function Fullscreen() {
           <b className="block truncate font-display text-[14px] font-semibold tracking-[-0.01em]">{context?.label ?? "Your queue"}</b>
         </div>
         <div className="no-drag ml-auto flex shrink-0 items-center gap-2">
+          {track && <KaraokeButton />}
           <ListeningPill />
           <button
             onClick={() => void window.encore.app.toggleFullScreen()}
@@ -298,7 +331,14 @@ function Fullscreen() {
         </div>
       </div>
 
-      {track ? (
+      {track && karaoke ? (
+        <>
+          <div className="absolute inset-x-[22px] bottom-[140px] top-[84px] z-[1] flex">
+            <KaraokeStage key="karaoke" track={track} />
+          </div>
+          <BottomBar track={track} queueOpen={queueOpen} onQueue={() => setQueueOpen(!queueOpen)} />
+        </>
+      ) : track ? (
         <>
           <div className="absolute inset-x-[22px] bottom-[140px] top-[84px] z-[1] flex">
             <Column shown={showLyrics} width={lyricsWidth} side="left">
@@ -307,6 +347,7 @@ function Fullscreen() {
                   track={track}
                   footer={
                     <div className="flex flex-wrap items-center gap-2">
+                      <KaraokePill />
                       <EdgePill />
                       <DetailsPill />
                     </div>
@@ -330,7 +371,7 @@ function Fullscreen() {
         </div>
       )}
 
-      <AnimatePresence>{showLyrics && edgeLight && <WindowEdgeLight key="edge-light" palette={palette} />}</AnimatePresence>
+      <AnimatePresence>{(showLyrics || karaoke) && edgeLight && <WindowEdgeLight key="edge-light" palette={palette} />}</AnimatePresence>
     </motion.div>
   );
 }

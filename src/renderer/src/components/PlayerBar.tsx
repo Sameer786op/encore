@@ -13,6 +13,7 @@ import { useHints } from "@/ui/shortcuts";
 import { Artwork } from "./Artwork";
 import { ArtistLinks, LikeButton, SPRING } from "./common";
 import { LiquidGlass } from "./LiquidGlass";
+import { MomentButton } from "./MomentButton";
 import { Slider } from "./Slider";
 import { WaveSeek } from "./WaveSeek";
 import { JamPanel, useJamGuest } from "./JamPanel";
@@ -142,6 +143,7 @@ function NowPlaying() {
             </button>
             <ArtistLinks artists={track.artists} className="mt-0.5 block text-[12px] font-semibold text-ink-3" />
           </div>
+          <MomentButton track={track} className="shrink-0" />
           <LikeButton track={track} className="shrink-0" size="size-[15px]" />
         </div>
       ) : (

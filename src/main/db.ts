@@ -191,6 +191,15 @@ const MIGRATIONS: Record<number, string> = {
     );
     CREATE INDEX synced_playlists_mirror ON synced_playlists(playlist_id);
   `,
+  7: `
+    -- the best part of a song, marked by you: one per song, in milliseconds
+    CREATE TABLE moments (
+      track_id TEXT PRIMARY KEY REFERENCES tracks(id),
+      start_ms INTEGER NOT NULL,
+      end_ms INTEGER NOT NULL,
+      saved_at TEXT NOT NULL
+    );
+  `,
 };
 
 export const SCHEMA_VERSION = Math.max(...Object.keys(MIGRATIONS).map(Number));

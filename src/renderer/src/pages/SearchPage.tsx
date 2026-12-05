@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { motion } from "motion/react";
 import { Clock3, LoaderCircle, Play, RefreshCw, Search, SearchX, X } from "lucide-react";
-import type { SearchResults, SearchTab } from "@shared/types";
+import type { LyricMatch, LyricWord, SearchResults, SearchTab } from "@shared/types";
 import { Artwork } from "@/components/Artwork";
 import { AlbumCard, ArtistCard, CardGrid, CardRow, RemotePlaylistCard, TrackCard } from "@/components/Cards";
 import { EmptyState, KindDot, SectionTitle, SPRING } from "@/components/common";
@@ -10,7 +10,7 @@ import { TrackList } from "@/components/TrackList";
 import { navigate } from "@/nav/store";
 import { usePlayer } from "@/player/store";
 import { useSearch } from "@/search/store";
-import { artistNames } from "@/lib/format";
+import { artistNames, formatTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 function TopResult({ results }: { results: SearchResults }) {
@@ -57,6 +57,119 @@ function TopResult({ results }: { results: SearchResults }) {
         <Play className="ml-0.5 size-5" fill="currentColor" strokeWidth={0} />
       </div>
     </motion.div>
+  );
+}
+
+/** a song found by its lyrics starts a breath before the line, so the line isn't cut into */
+function playFromLine(match: LyricMatch, query: string): void {
+  usePlayer.getState().playTracks([match.track], 0, { kind: "search", label: `"${query}"` }, match.time === null ? 0 : Math.max(0, match.time - 1.5));
+}
+
+/** a lyric line with the words searched for lit, each fading up in turn */
+function LyricLineWords({ words, animate = true }: { words: LyricWord[]; animate?: boolean }) {
+  return (
+    <>
+      {words.map((word, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <motion.span
+            initial={animate ? { opacity: 0.25 } : false}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.45, delay: 0.12 + i * 0.045, ease: [0.22, 1, 0.36, 1] }}
+            className={word.hit ? "text-accent-ink" : "text-ink-2"}
+          >
+            {word.text}
+          </motion.span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** the best song found by its lyrics: the line itself, big, between the lines around it */
+function LyricCard({ match, query }: { match: LyricMatch; query: string }) {
+  const play = () => playFromLine(match, query);
+  const from = match.time === null ? "Play" : `Play from ${formatTime(Math.max(0, match.time - 1.5))}`;
+  return (
+    <motion.div
+      role="button"
+      tabIndex={0}
+      aria-label={`${from}: ${match.track.title} by ${artistNames(match.track.artists)}`}
+      onClick={play}
+      onKeyDown={(e) => e.key === "Enter" && play()}
+      whileTap={{ scale: 0.99 }}
+      transition={{ type: "spring", stiffness: 500, damping: 34 }}
+      className="tile group relative isolate flex items-center gap-6 overflow-hidden p-5 transition-[filter] duration-300 hover:brightness-110"
+    >
+      <Glow className="ember-only" style={{ background: "radial-gradient(60% 90% at 0% 50%, rgb(var(--accent-rgb) / 0.22), transparent 70%)" }} />
+      <Glow className="moss-only" style={{ background: "radial-gradient(60% 90% at 0% 50%, rgb(150 210 40 / 0.26), transparent 70%)" }} />
+      <Artwork src={match.track.artwork} className="size-28 shrink-0 rounded-[18px] shadow-[0_0_0_1px_var(--ring),0_14px_30px_-12px_rgb(0_0_0/calc(0.7*var(--shadow-k)))]" />
+      <div className="min-w-0 flex-1">
+        {match.before && <p className="truncate text-[13.5px] text-ink-3">{match.before}</p>}
+        <blockquote className="my-1.5 font-display text-[23px] font-bold leading-[1.18] tracking-[-0.03em] @3xl:text-[27px]">
+          {match.lines.map((line, i) => (
+            <span key={i} className="block">
+              <LyricLineWords words={line} />
+            </span>
+          ))}
+        </blockquote>
+        {match.after && <p className="truncate text-[13.5px] text-ink-3">{match.after}</p>}
+        <div className="mt-3.5 flex min-w-0 items-center gap-2 text-[13.5px]">
+          <KindDot />
+          <span className="truncate">
+            <span className="font-semibold text-ink">{match.track.title}</span>
+            <span className="text-ink-2"> · {artistNames(match.track.artists)}</span>
+          </span>
+        </div>
+      </div>
+      <span className="pressable inline-flex h-10 shrink-0 items-center gap-2 self-end rounded-full bg-accent px-4 text-[13px] font-semibold text-on-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4),0_8px_22px_-8px_rgb(var(--accent-rgb)/0.7)] transition-[scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-105">
+        <Play className="size-4" fill="currentColor" strokeWidth={0} />
+        {from}
+      </span>
+    </motion.div>
+  );
+}
+
+/** "From the lyrics": songs found by a line of their words, for a search that reads like one */
+function FromTheLyrics({ query }: { query: string }) {
+  const lyrics = useSearch((s) => s.lyrics);
+  if (!lyrics || lyrics.matches.length === 0 || lyrics.query.toLowerCase() !== query.toLowerCase()) return null;
+  const [first, ...others] = lyrics.matches;
+  return (
+    <motion.section
+      aria-label="From the lyrics"
+      initial={{ opacity: 0, height: 0, overflow: "hidden" }}
+      animate={{ opacity: 1, height: "auto", transitionEnd: { overflow: "visible" } }}
+      transition={{ height: { type: "spring", stiffness: 260, damping: 32 }, opacity: { duration: 0.3 } }}
+    >
+      <div className="pb-9">
+        <SectionTitle>From the lyrics</SectionTitle>
+        <LyricCard match={first} query={lyrics.query} />
+        {others.length > 0 && (
+          <div className="mt-2 flex flex-col">
+            {others.map((match) => (
+              <button
+                key={match.track.id}
+                onClick={() => playFromLine(match, lyrics.query)}
+                className="group flex w-full items-center gap-3 rounded-[14px] px-3 py-2 text-left transition-colors duration-200 hover:bg-[var(--row-hover)]"
+              >
+                <Artwork src={match.track.artwork} className="size-10 shrink-0 rounded-[10px]" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[14px] font-medium text-ink">
+                    {match.track.title}
+                    <span className="font-normal text-ink-3"> · {artistNames(match.track.artists)}</span>
+                  </div>
+                  <div className="truncate text-[13px]">
+                    “<LyricLineWords words={match.lines.flat()} animate={false} />”
+                  </div>
+                </div>
+                {match.time !== null && <span className="shrink-0 text-[12.5px] tabular-nums text-ink-3">{formatTime(Math.max(0, match.time - 1.5))}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </motion.section>
   );
 }
 
@@ -449,6 +562,7 @@ export function SearchPage() {
           <motion.div key={`${results.query}:${tab}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: loading ? 0.6 : 1, y: 0 }} transition={{ opacity: { duration: 0.2 }, y: { type: "spring", stiffness: 300, damping: 32 } }}>
             <Correction results={results} />
 
+            {tab === "all" && <FromTheLyrics query={results.query} />}
             {tab === "all" && <AllResults results={results} />}
 
             {tab === "songs" &&

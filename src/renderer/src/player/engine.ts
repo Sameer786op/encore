@@ -5,12 +5,16 @@ import limiterWorklet from "./limiter.worklet.ts?worker&url";
 
 // Two <audio> "decks" feed one Web Audio graph:
 //
-//   deck A ─ level ─ fade ─┐       ┌─ preamp ─ 10 EQ ─┐       ┌─ dry ──────────┐
-//                          ├─ in ──┤                  ├─ mix ─┤                ├─ limiter ─ analyser ─ volume ─ speakers
-//   deck B ─ level ─ fade ─┘       └─ (EQ off) ───────┘       └─ reverb ─ wet ─┘
+//   deck A ─ level ─ fade ─┐       ┌─ preamp ─ 10 EQ ─┐       ┌─ (karaoke off) ─┐         ┌─ dry ──────────┐
+//                          ├─ in ──┤                  ├─ mix ─┤                 ├─ stage ─┤                ├─ limiter ─ analyser ─ volume ─ speakers
+//   deck B ─ level ─ fade ─┘       └─ (EQ off) ───────┘       └─ voice out ─────┘         └─ reverb ─ wet ─┘
 //
 // One deck plays while the other gets the next song ready, so songs can
 // follow each other without a gap or cross-fade into each other.
+//
+// Karaoke takes the voice out of the middle of the mix: what's the same in both speakers goes,
+// except its bass and its very top, and what differs between them stays. Most studio songs keep the
+// lead voice in the middle; a mono recording has nothing but the middle, so it can't be done there.
 //
 // With Pure sound on, songs reach the speakers untouched: no equalizer,
 // levelling, reverb or speed change. Only the limiter stays, and it does
@@ -38,6 +42,38 @@ const CEILING_DB = -0.3;
 const PURE_CEILING_DB = 0;
 /** how long the EQ takes to step in or out of the way, so it never clicks */
 const ROUTE_FADE_S = 0.03;
+/** karaoke: below this the middle of the mix stays (kick, bass), and above this (cymbals, air) */
+const KARAOKE_LOW_HZ = 170;
+const KARAOKE_HIGH_HZ = 9000;
+/** how much of the voice is left: none (a trace, so it doesn't sound hollow) or a faint guide to follow */
+const KARAOKE_BLEED = { none: 0.06, guide: 0.3 } as const;
+/** taking the middle out leaves it quieter; the limiter catches any peak this makes */
+const KARAOKE_MAKEUP = 1.4;
+/** the kept bass is all there, unlike the rest, so it gets less of the makeup and stays as loud as it was */
+const KARAOKE_LOW_GAIN = 0.8;
+/** a lowpass or highpass filter's Q is in decibels in Web Audio: this is the flat (Butterworth) one */
+const FLAT_Q_DB = -3.0103;
+
+/** karaoke's voice: none, a faint guide, or left in full (the big lyrics alone) */
+export type KaraokeVoice = keyof typeof KARAOKE_BLEED | "full";
+
+interface Karaoke {
+  input: GainNode;
+  output: GainNode;
+  bleed: GainNode;
+  /** the middle and the sides, measured to tell a mono recording */
+  midMeter: AnalyserNode;
+  sideMeter: AnalyserNode;
+  connected: boolean;
+  offTimer?: ReturnType<typeof setTimeout>;
+}
+
+function rmsOf(analyser: AnalyserNode, buffer: Float32Array<ArrayBuffer>): number {
+  analyser.getFloatTimeDomainData(buffer);
+  let sum = 0;
+  for (let i = 0; i < buffer.length; i++) sum += buffer[i] * buffer[i];
+  return Math.sqrt(sum / buffer.length);
+}
 
 /**
  * A made-up room for the reverb: stereo noise that dies away and gets darker
@@ -111,6 +147,11 @@ export class AudioEngine {
   private readonly eqPath: GainNode;
   private readonly plainPath: GainNode;
   private readonly mix: GainNode;
+  /** the mix as it goes on to the reverb and the limiter: the plain one, or karaoke's */
+  private readonly voicePath: GainNode;
+  private readonly stage: GainNode;
+  private karaoke: Karaoke | null = null;
+  private meterBuffer: Float32Array<ArrayBuffer> | null = null;
   private readonly dry: GainNode;
   private readonly wet: GainNode;
   private reverb: { node: ConvolverNode; connected: boolean; offTimer?: ReturnType<typeof setTimeout> } | null = null;
@@ -143,6 +184,8 @@ export class AudioEngine {
     this.eqPath.gain.value = 0;
     this.plainPath = ctx.createGain();
     this.mix = ctx.createGain();
+    this.voicePath = ctx.createGain();
+    this.stage = ctx.createGain();
     // catches peaks from EQ boosts and levelling before they clip
     this.limiterIn = ctx.createGain();
     this.fallbackLimiter = ctx.createDynamicsCompressor();
@@ -163,7 +206,8 @@ export class AudioEngine {
     for (const band of this.bands) node = node.connect(band);
     node.connect(this.eqPath).connect(this.mix);
     input.connect(this.plainPath).connect(this.mix);
-    this.mix.connect(this.dry).connect(this.limiterIn);
+    this.mix.connect(this.voicePath).connect(this.stage);
+    this.stage.connect(this.dry).connect(this.limiterIn);
     this.wet.connect(this.limiterIn);
     this.limiterIn.connect(this.fallbackLimiter).connect(this.analyser);
     this.analyser.connect(this.master).connect(ctx.destination);
@@ -215,7 +259,8 @@ export class AudioEngine {
   private listen(deck: Deck): void {
     const { audio } = deck;
     const isActive = () => deck === this.activeDeck;
-    audio.addEventListener("timeupdate", () => isActive() && this.events.onTime(audio.currentTime));
+    // while a deck is still loading toward where it should start, its 0:00 isn't real: say nothing yet
+    audio.addEventListener("timeupdate", () => isActive() && deck.seekOnLoad === null && this.events.onTime(audio.currentTime));
     audio.addEventListener("durationchange", () => isActive() && Number.isFinite(audio.duration) && this.events.onDuration(audio.duration));
     audio.addEventListener("loadedmetadata", () => {
       if (deck.seekOnLoad !== null) {
@@ -334,26 +379,37 @@ export class AudioEngine {
     if (options.autoplay) this.playDeck(target);
   }
 
-  /** get the next song buffered on the idle deck; null forgets it */
-  preload(track: Track | null): void {
-    if (this.crossfade) return;
+  /** get the next song buffered on the idle deck, from `startAt` seconds in; null forgets it.
+   *  False while a crossfade still holds the other deck: ask again once it's done */
+  preload(track: Track | null, startAt = 0): boolean {
+    if (this.crossfade) return false;
     const idle = this.idleDeck;
     if (!track) {
       if (idle.track) idle.clear();
-      return;
+      return true;
     }
-    if (idle.track?.id === track.id) return;
+    if (idle.track?.id === track.id) {
+      this.cue(idle, startAt);
+      return true;
+    }
     this.setFade(idle, 0);
-    idle.open(track, 0, 0);
+    idle.open(track, 0, startAt);
+    return true;
   }
 
-  /** fade the current song out while the next one fades in */
-  crossfadeTo(track: Track, seconds: number): void {
+  /** a loaded deck to `startAt`, or there as soon as it loads */
+  private cue(deck: Deck, startAt: number): void {
+    if (deck.audio.readyState === 0) deck.seekOnLoad = startAt > 0 ? startAt : null;
+    else if (Math.abs(deck.audio.currentTime - startAt) > 0.05) deck.audio.currentTime = startAt;
+  }
+
+  /** fade the current song out while the next one fades in, from `startAt` seconds into it */
+  crossfadeTo(track: Track, seconds: number, startAt = 0): void {
     this.settleCrossfade();
     const from = this.activeDeck;
     const to = this.idleDeck;
-    if (to.track?.id !== track.id) to.open(track, 0, 0);
-    else if (to.audio.currentTime > 0) to.audio.currentTime = 0;
+    if (to.track?.id !== track.id) to.open(track, 0, startAt);
+    else this.cue(to, startAt);
     this.active = this.decks.indexOf(to);
     this.applyLevel(to, true);
 
@@ -368,7 +424,15 @@ export class AudioEngine {
   }
 
   play(): void {
-    this.playDeck(this.activeDeck);
+    const deck = this.activeDeck;
+    // a song that failed (no internet, say) loads afresh from where it was meant to be
+    if (deck.track && deck.audio.error) deck.open(deck.track, 0, this.currentTime);
+    this.playDeck(deck);
+  }
+
+  /** the current song failed to load and is waiting for play() to try again */
+  get failed(): boolean {
+    return !!this.activeDeck.track && this.activeDeck.audio.error !== null;
   }
 
   pause(): void {
@@ -461,7 +525,7 @@ export class AudioEngine {
       }
       clearTimeout(this.reverb.offTimer);
       if (!this.reverb.connected) {
-        this.mix.connect(this.reverb.node);
+        this.stage.connect(this.reverb.node);
         this.reverb.connected = true;
       }
     } else if (this.reverb?.connected) {
@@ -469,13 +533,107 @@ export class AudioEngine {
       const reverb = this.reverb;
       clearTimeout(reverb.offTimer);
       reverb.offTimer = setTimeout(() => {
-        this.mix.disconnect(reverb.node);
+        this.stage.disconnect(reverb.node);
         reverb.connected = false;
       }, REVERB_SECONDS * 1000);
     }
     // the dry signal dips a little as the room fills in, so turning it up doesn't just make it louder
     this.wet.gain.setTargetAtTime(mix * 1.1, now, 0.05);
     this.dry.gain.setTargetAtTime(1 - mix * 0.45, now, 0.05);
+  }
+
+  /** karaoke on with this much of the voice left, or off with null */
+  setKaraoke(choice: KaraokeVoice | null): void {
+    const voice = choice === "full" ? null : choice;
+    if (voice && !this.karaoke) this.karaoke = this.buildKaraoke();
+    const k = this.karaoke;
+    if (!k) return;
+    const now = this.ctx.currentTime;
+    clearTimeout(k.offTimer);
+    if (voice) {
+      if (!k.connected) {
+        this.mix.connect(k.input);
+        k.connected = true;
+      }
+      k.bleed.gain.setTargetAtTime(KARAOKE_BLEED[voice], now, 0.08);
+    }
+    // the plain mix and karaoke's cross over, so switching never clicks
+    for (const [path, level] of [
+      [this.voicePath, voice ? 0 : 1],
+      [k.output, voice ? KARAOKE_MAKEUP : 0],
+    ] as const) {
+      path.gain.cancelScheduledValues(now);
+      path.gain.setValueAtTime(path.gain.value, now);
+      path.gain.linearRampToValueAtTime(level, now + 0.12);
+    }
+    // off, it stops costing anything once the switch has gone through
+    if (!voice && k.connected) {
+      k.offTimer = setTimeout(() => {
+        this.mix.disconnect(k.input);
+        k.connected = false;
+      }, 300);
+    }
+  }
+
+  /** how much of the music is in the sides rather than the middle, while karaoke is on; near 0 for a mono
+   *  recording, whose voice can't be taken out. Null while karaoke is off or nothing is sounding */
+  karaokeWidth(): number | null {
+    const k = this.karaoke;
+    if (!k?.connected) return null;
+    if (this.meterBuffer?.length !== k.midMeter.fftSize) this.meterBuffer = new Float32Array(k.midMeter.fftSize);
+    const mid = rmsOf(k.midMeter, this.meterBuffer);
+    const side = rmsOf(k.sideMeter, this.meterBuffer);
+    return mid < 0.003 ? null : side / mid;
+  }
+
+  private buildKaraoke(): Karaoke {
+    const ctx = this.ctx;
+    const gain = (value: number) => {
+      const node = ctx.createGain();
+      node.gain.value = value;
+      return node;
+    };
+    const filter = (type: BiquadFilterType, frequency: number) => {
+      const node = ctx.createBiquadFilter();
+      node.type = type;
+      node.frequency.value = frequency;
+      node.Q.value = FLAT_Q_DB;
+      return node;
+    };
+    // a mono song comes in as two equal channels
+    const input = ctx.createGain();
+    input.channelCount = 2;
+    input.channelCountMode = "explicit";
+    input.channelInterpretation = "speakers";
+    const split = ctx.createChannelSplitter(2);
+    input.connect(split);
+    // middle = (left + right) / 2, sides = (left - right) / 2
+    const mid = gain(1);
+    const side = gain(1);
+    split.connect(gain(0.5), 0).connect(mid);
+    split.connect(gain(0.5), 1).connect(mid);
+    split.connect(gain(0.5), 0).connect(side);
+    split.connect(gain(-0.5), 1).connect(side);
+    // of the middle, the bass and the very top stay, and a trace of the rest
+    const keep = gain(1);
+    mid.connect(filter("lowpass", KARAOKE_LOW_HZ)).connect(filter("lowpass", KARAOKE_LOW_HZ)).connect(gain(KARAOKE_LOW_GAIN)).connect(keep);
+    mid.connect(filter("highpass", KARAOKE_HIGH_HZ)).connect(gain(0.8)).connect(keep);
+    const bleed = gain(KARAOKE_BLEED.none);
+    mid.connect(bleed).connect(keep);
+    // back to left and right: left = kept + sides, right = kept - sides
+    const merge = ctx.createChannelMerger(2);
+    keep.connect(merge, 0, 0);
+    keep.connect(merge, 0, 1);
+    side.connect(merge, 0, 0);
+    side.connect(gain(-1)).connect(merge, 0, 1);
+    const output = gain(0);
+    merge.connect(output).connect(this.stage);
+    const midMeter = ctx.createAnalyser();
+    const sideMeter = ctx.createAnalyser();
+    midMeter.fftSize = sideMeter.fftSize = 2048;
+    mid.connect(midMeter);
+    side.connect(sideMeter);
+    return { input, output, bleed, midMeter, sideMeter, connected: false };
   }
 
   setEq(eq: EqSettings): void {

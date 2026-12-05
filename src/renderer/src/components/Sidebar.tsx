@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { ChartColumnBig, HardDrive, Heart, History, House, Import, Library, ListMusic, Plus, Search, Settings } from "lucide-react";
+import { ChartColumnBig, HardDrive, Heart, History, House, Import, Library, ListMusic, Plus, Search, Settings, Sparkles } from "lucide-react";
 import { isWaiting, useImports, useLocal } from "@/imports/store";
 import { useLibrary } from "@/library/store";
 import { navigate, useNav, type Route } from "@/nav/store";
@@ -121,6 +121,7 @@ export function Sidebar() {
   const updateReady = useUpdates((s) => s.state === "ready");
   const matching = waitingJobs.some((j) => j.status === "matching");
   const localCount = useLocal((s) => s.state.tracks);
+  const momentCount = useLibrary((s) => s.snapshot.moments.length);
   const isPlaying = usePlayer((s) => s.status === "playing");
   const bars = (id: string) => contextId === id && isPlaying && <PlayingBars />;
   const compact = useCompact();
@@ -157,6 +158,13 @@ export function Sidebar() {
         <div className="flex flex-col gap-px">
           <Item compact={compact} route={{ name: "library" }} icon={<Library className={ICON} />} label="Your Library" />
           <Item compact={compact} route={{ name: "liked" }} icon={<Heart className={ICON} />} label="Liked Songs" trailing={bars("liked")} />
+          <Item
+            compact={compact}
+            route={{ name: "moments" }}
+            icon={<Sparkles className={ICON} />}
+            label="Moments"
+            trailing={bars("moments") || (momentCount > 0 && <span className="text-[11.5px] tabular-nums text-ink-3">{momentCount}</span>)}
+          />
           <Item compact={compact} route={{ name: "history" }} icon={<History className={ICON} />} label="Recently played" />
           <Item compact={compact} route={{ name: "listening" }} icon={<ChartColumnBig className={ICON} />} label="Your listening" />
           <Item

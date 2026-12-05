@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./client", () => ({ getYouTube: () => Promise.reject(new Error("offline in tests")), resetYouTube: () => undefined }));
 
 const { explainProblem, pickAudioFormat } = await import("./streams");
+const { NO_CONNECTION } = await import("@shared/types");
 
 describe("explainProblem", () => {
   it("puts YouTube's refusals into plain words", () => {
@@ -19,6 +20,14 @@ describe("explainProblem", () => {
 
   it("has nothing to add for an unknown failure", () => {
     expect(explainProblem("VISIONOS: no usable audio", true)).toBeNull();
+  });
+
+  it("blames the connection only when no attempt reached YouTube", () => {
+    expect(explainProblem("VISIONOS: fetch failed; ANDROID_VR: fetch failed; IOS: fetch failed", true)).toBe(NO_CONNECTION);
+    expect(explainProblem("getaddrinfo ENOTFOUND music.youtube.com", false)).toBe(NO_CONNECTION);
+    // one answer from YouTube means the internet works and the song is the trouble
+    expect(explainProblem("VISIONOS: fetch failed; ANDROID_VR: no usable audio; IOS: fetch failed", true)).toBeNull();
+    expect(explainProblem("VISIONOS: fetch failed; IOS: This video is unavailable", true)).toBe("it isn't available on YouTube any more");
   });
 });
 

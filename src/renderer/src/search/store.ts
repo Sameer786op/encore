@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { SearchKind, SearchKindResults, SearchResults, SearchTab } from "@shared/types";
+import type { LyricMatch, SearchKind, SearchKindResults, SearchResults, SearchTab } from "@shared/types";
 import { toast } from "@/ui/toast";
 
 const RECENT_KEY = "encore.recentSearches";
@@ -18,6 +18,9 @@ interface SearchStore {
   kind: { query: string; tab: SearchKind; results: SearchKindResults } | null;
   kindLoading: boolean;
   kindError: boolean;
+  /** songs whose lyrics hold the words searched, for a search that reads like a remembered line */
+  lyrics: { query: string; matches: LyricMatch[] } | null;
+  lyricsLoading: boolean;
   setQuery(query: string): void;
   /** search right away, e.g. on Enter */
   submit(query?: string): void;
@@ -60,10 +63,14 @@ function keep<T>(map: Map<string, { results: T; at: number }>, key: string, resu
   map.set(key, { results, at: Date.now() });
   if (map.size > 40) map.delete(map.keys().next().value!);
 }
+const lyricCache = new Map<string, { results: LyricMatch[]; at: number }>();
 const isKind = (tab: SearchTab): tab is SearchKind => tab === "artists" || tab === "albums" || tab === "playlists";
+/** four words or more read like a line of a song (the main process decides the same way) */
+const readsLikeLyrics = (q: string) => q.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length >= 4;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let latest = 0;
 let latestKind = 0;
+let latestLyrics = 0;
 
 export const useSearch = create<SearchStore>((set, get) => {
   async function run(query: string): Promise<void> {
@@ -73,6 +80,7 @@ export const useSearch = create<SearchStore>((set, get) => {
     const hit = fresh(cache, key);
     if (hit) {
       set({ results: hit, loading: false, error: null });
+      void loadLyrics(q);
       return loadKind();
     }
     const ticket = ++latest;
@@ -83,6 +91,8 @@ export const useSearch = create<SearchStore>((set, get) => {
       if (ticket !== latest) return;
       set({ results, loading: false });
       void loadKind();
+      // only once the results are in, so a line still being typed isn't read for at every pause
+      void loadLyrics(q);
     } catch {
       if (ticket === latest) set({ loading: false, error: "Search isn't working right now. Check your connection and try again." });
     }
@@ -107,6 +117,25 @@ export const useSearch = create<SearchStore>((set, get) => {
     }
   }
 
+  /** songs whose lyrics hold the words, read after the results so they never hold the results up */
+  async function loadLyrics(q: string): Promise<void> {
+    const ticket = ++latestLyrics;
+    if (!readsLikeLyrics(q)) return set({ lyrics: null, lyricsLoading: false });
+    const key = q.toLowerCase();
+    const hit = fresh(lyricCache, key);
+    if (hit) return set({ lyrics: { query: q, matches: hit }, lyricsLoading: false });
+    if (get().lyrics?.query.toLowerCase() !== key) set({ lyrics: null });
+    set({ lyricsLoading: true });
+    try {
+      const matches = await window.encore.lyrics.search(q);
+      keep(lyricCache, key, matches);
+      if (ticket === latestLyrics) set({ lyrics: { query: q, matches }, lyricsLoading: false });
+    } catch {
+      // the results are there either way; lyric matches are extra
+      if (ticket === latestLyrics) set({ lyricsLoading: false });
+    }
+  }
+
   function remember(query: string): void {
     const q = query.trim();
     if (!q) return;
@@ -126,13 +155,16 @@ export const useSearch = create<SearchStore>((set, get) => {
     kind: null,
     kindLoading: false,
     kindError: false,
+    lyrics: null,
+    lyricsLoading: false,
     setQuery(query) {
       set({ query });
       clearTimeout(timer);
       if (!query.trim()) {
         latest++;
+        latestLyrics++;
         // a new search starts on All
-        set({ results: null, loading: false, error: null, tab: "all" });
+        set({ results: null, loading: false, error: null, tab: "all", lyrics: null, lyricsLoading: false });
         return;
       }
       set({ loading: !fresh(cache, query.trim().toLowerCase()) });
@@ -151,6 +183,7 @@ export const useSearch = create<SearchStore>((set, get) => {
       if (!q.trim()) return;
       clearTimeout(timer);
       cache.delete(q.trim().toLowerCase());
+      lyricCache.delete(q.trim().toLowerCase());
       if (isKind(tab)) kindCache.delete(`${tab}:${(results?.showingFor ?? q).trim().toLowerCase()}`);
       void run(q);
     },

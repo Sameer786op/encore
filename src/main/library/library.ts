@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { AccountService, AlbumSummary, HistoryEntry, LibrarySnapshot, LikedTrack, Playlist, PlaylistItem, RecentPlays, SavedAlbum, SavedArtist, Track } from "@shared/types";
+import type { AccountService, AlbumSummary, HistoryEntry, LibrarySnapshot, LikedTrack, Playlist, PlaylistItem, RecentPlays, SavedAlbum, SavedArtist, SongMoment, Track } from "@shared/types";
 import { ACCOUNT_NAMES } from "@shared/types";
 import { transaction } from "../db";
 
@@ -122,7 +122,32 @@ export class Library {
       }[]
     ).map((r): SavedArtist => ({ artist: { id: r.artist_id, name: r.name, ...(r.artwork ? { artwork: r.artwork } : {}) }, savedAt: r.followed_at }));
 
-    return { liked, playlists, history, albums, artists };
+    const moments = (
+      this.db
+        .prepare("SELECT t.data, m.start_ms, m.end_ms, m.saved_at FROM moments m JOIN tracks t ON t.id = m.track_id ORDER BY m.saved_at DESC")
+        .all() as unknown as (TrackRow & { start_ms: number; end_ms: number; saved_at: string })[]
+    ).map((r): SongMoment => ({ track: JSON.parse(r.data), start: r.start_ms / 1000, end: r.end_ms / 1000, savedAt: r.saved_at }));
+
+    return { liked, playlists, history, albums, artists, moments };
+  }
+
+  /** mark a song's best part; marking it again moves it */
+  setMoment(track: Track, start: number, end: number): void {
+    this.transaction(() => {
+      this.saveTrack(track);
+      this.db
+        .prepare(
+          `INSERT INTO moments (track_id, start_ms, end_ms, saved_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(track_id) DO UPDATE SET start_ms = excluded.start_ms, end_ms = excluded.end_ms, saved_at = excluded.saved_at`,
+        )
+        .run(track.id, Math.round(start * 1000), Math.round(end * 1000), new Date().toISOString());
+    });
+    this.changed();
+  }
+
+  removeMoment(trackId: string): void {
+    this.db.prepare("DELETE FROM moments WHERE track_id = ?").run(trackId);
+    this.changed();
   }
 
   setAlbumSaved(album: AlbumSummary, saved: boolean): void {

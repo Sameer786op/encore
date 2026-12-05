@@ -323,6 +323,8 @@ export class AccountSync {
           : error instanceof MatchError
             ? "Couldn't reach YouTube Music to find the songs. Vyse Music tries again in a few minutes."
             : `Couldn't reach ${name}. Vyse Music tries again in a few minutes.`;
+      // the message above is for people; the cause is for whoever reads the log
+      console.warn(`[accounts] ${service} sync: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
       this.db.prepare("UPDATE accounts SET last_error = ?, signed_out = ? WHERE service = ?").run(message, signedOut ? 1 : 0, service);
       this.setLive(service, undefined);
     }

@@ -22,7 +22,7 @@ const HANDS_OFF_MS = 3500;
 const SIZES = { small: [19, 25], medium: [22, 31], large: [26, 37] } as const;
 
 /** sung words in ink, the gradient where the singing is, the rest of the line dimmed */
-const FILL =
+export const FILL =
   "linear-gradient(90deg, var(--color-ink) calc(var(--p) - 16%), var(--ramp-1) calc(var(--p) - 8%), var(--ramp-3) var(--p), color-mix(in srgb, var(--color-ink) 42%, transparent) calc(var(--p) + 2%))";
 
 /** the index of the line that is being sung at `time` */
@@ -41,7 +41,7 @@ export function activeLine(lines: LyricLine[], time: number): number {
 }
 
 /** the playback position, smoothed between the player's quarter-second updates */
-function useSmoothPosition(onFrame: (seconds: number) => void): void {
+export function useSmoothPosition(onFrame: (seconds: number) => void): void {
   const sample = useRef({ position: usePlayer.getState().position, at: performance.now() });
   useEffect(
     () =>
@@ -64,7 +64,7 @@ function useSmoothPosition(onFrame: (seconds: number) => void): void {
 }
 
 /** three dots that light up one by one through a pause; --pn is the line's progress, 0..1 */
-function Dots() {
+export function Dots() {
   return (
     <span className="inline-flex items-center gap-2 py-2">
       {[0, 1, 2].map((i) => (
@@ -182,7 +182,7 @@ function Synced({ lines, offset }: { lines: LyricLine[]; offset: number }) {
 }
 
 /** nudge the timing for this song, when the lyrics run early or late */
-function Offset({ offset, setOffset }: { offset: number; setOffset: (value: number) => void }) {
+export function Offset({ offset, setOffset }: { offset: number; setOffset: (value: number) => void }) {
   return (
     <div className="flex items-center gap-0.5 rounded-full bg-[var(--row-on)] p-0.5 text-[11.5px] font-semibold text-ink-2 shadow-[inset_0_0_0_1px_var(--ring)]">
       <button onClick={() => setOffset(offset - 0.5)} aria-label="Show lyrics earlier" title="Earlier" className="grid size-6 place-items-center rounded-full hover:bg-white/10 hover:text-ink">

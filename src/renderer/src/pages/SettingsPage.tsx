@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ExternalLink, FolderOpen, LoaderCircle, RefreshCw } from "lucide-react";
-import type { DiscordStatus, ScrobbleService, ScrobbleStatus, UpdateStatus } from "@shared/types";
+import type { DiscordStatus, ScrobbleService, ScrobbleStatus, StartupStatus, UpdateStatus } from "@shared/types";
 import { Equalizer } from "@/components/Equalizer";
 import { PausedForPureSound } from "@/components/PureSound";
 import { PageTitle, Segmented, Toggle } from "@/components/common";
@@ -33,6 +33,35 @@ function updateBody(status: UpdateStatus): string {
     default:
       return "New versions download by themselves and go in when Vyse Music restarts.";
   }
+}
+
+/** opening Vyse Music quietly in the tray when Windows starts; only installed copies can */
+function StartWithWindowsRow() {
+  const [status, setStatus] = useState<StartupStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    // read afresh each time Settings opens: it can be switched off in Task Manager meanwhile
+    void window.encore.app.startup().then((s) => live && setStatus(s), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!status?.available) return null;
+  return (
+    <Row
+      title="Start with Windows"
+      body="Opens Vyse Music in the system tray when you sign in, with your last song waiting. Nothing plays until you open it or press play."
+    >
+      <Toggle
+        checked={status.on}
+        onChange={(on) => {
+          setStatus({ ...status, on });
+          void window.encore.app.setStartup(on).then(setStatus, () => setStatus(status));
+        }}
+        label="Start with Windows"
+      />
+    </Row>
+  );
 }
 
 /** the quality songs stream at, with what the current one is playing at */
@@ -345,6 +374,16 @@ export function SettingsPage() {
           <Row title="Crossfade inside albums" body="Off keeps albums gapless, the way live records and DJ mixes are meant to flow.">
             <Toggle checked={settings.crossfadeSameAlbum} onChange={(crossfadeSameAlbum) => settings.update({ crossfadeSameAlbum })} label="Crossfade inside albums" />
           </Row>
+          <Row
+            title="Smart transitions"
+            body={
+              settings.crossfadeSeconds > 0
+                ? "Starts the crossfade as a song fades out or goes quiet, instead of a set time before it ends. Songs that stop dead crossfade as usual."
+                : "Skips the silence at the end of a song, so the next one starts when the music stops."
+            }
+          >
+            <Toggle checked={settings.smartTransitions} onChange={(smartTransitions) => settings.update({ smartTransitions })} label="Smart transitions" />
+          </Row>
           <QualityRow />
           <Row
             title="Pure sound"
@@ -370,6 +409,7 @@ export function SettingsPage() {
           <Row title="Keep playing when the window is closed" body="Closing Vyse Music while music plays moves it to the system tray by the clock. Right-click its icon there to quit.">
             <Toggle checked={settings.backgroundPlay} onChange={(backgroundPlay) => settings.update({ backgroundPlay })} label="Keep playing when the window is closed" />
           </Row>
+          <StartWithWindowsRow />
           <Row title="Pause when headphones are unplugged" body="Also when Bluetooth headphones or speakers disconnect, so the music doesn't carry on out loud.">
             <Toggle checked={settings.pauseOnUnplug} onChange={(pauseOnUnplug) => settings.update({ pauseOnUnplug })} label="Pause when headphones are unplugged" />
           </Row>

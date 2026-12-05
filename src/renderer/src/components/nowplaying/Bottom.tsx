@@ -1,8 +1,9 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { AudioLines, ListMusic, MicVocal } from "lucide-react";
+import { AudioLines, ListMusic, MicVocal, Sparkles } from "lucide-react";
 import type { Track } from "@shared/types";
 import { SPRING } from "@/components/common";
+import { MarkingRing, useMomentControl } from "@/components/MomentButton";
 import { EASE } from "@/components/Specimen";
 import { Transport } from "@/components/PlayerBar";
 import { SoundPanel } from "@/components/SoundPanel";
@@ -18,8 +19,8 @@ import { cn } from "@/lib/cn";
 import { formatTime, plural } from "@/lib/format";
 
 // The full-screen player's controls: the buttons, the waveform you seek on,
-// and three chips that say how the lyrics, the queue and the sound stand and
-// open them. Volume lives in the Sound chip's panel.
+// and chips that say how the song's moment, the lyrics, the queue and the
+// sound stand and open them. Volume lives in the Sound chip's panel.
 
 function Chip({ icon, label, note, on, ref, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: ReactNode; label: string; note: string; on?: boolean; ref?: React.Ref<HTMLButtonElement> }) {
   return (
@@ -56,6 +57,32 @@ function LyricsChip({ track }: { track: Track }) {
       aria-pressed={shown}
       onClick={() => useView.getState().setLyrics(!shown)}
       title={hint("lyrics", `Lyrics: ${note}`)}
+    />
+  );
+}
+
+/** marks the song's best part, or jumps to it once it has one */
+function MomentChip({ track }: { track: Track }) {
+  const { state, moment, marking, label, title, onClick, onContextMenu } = useMomentControl(track);
+  const position = usePlayer((s) => s.position);
+  const note =
+    state === "marking" && marking ? `${Math.max(0, Math.round(position - marking.start))} s, press to end` : moment ? `${formatTime(moment.start)} to ${formatTime(moment.end)}` : "mark the best part";
+  return (
+    <Chip
+      icon={
+        <span className="relative grid size-full place-items-center rounded-full">
+          {state === "marking" && <MarkingRing />}
+          <Sparkles className="size-4" fill={state === "saved" ? "currentColor" : "none"} strokeWidth={state === "saved" ? 1.6 : 2} />
+        </span>
+      }
+      label={state === "marking" ? "Marking" : "Moment"}
+      note={note}
+      on={state === "marking"}
+      aria-pressed={state === "marking"}
+      aria-label={label}
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+      title={title}
     />
   );
 }
@@ -113,6 +140,7 @@ export function BottomBar({ track, queueOpen, onQueue }: { track: Track; queueOp
         <span className="w-10 shrink-0 font-display text-[13px] tabular-nums text-ink-3">{formatTime(duration)}</span>
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        <MomentChip track={track} />
         <LyricsChip track={track} />
         <QueueChip open={queueOpen} onClick={onQueue} />
         <SoundChip />

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, session, shell, type IpcMainInvokeEvent } from "electron";
@@ -16,7 +17,7 @@ import type {
   Track,
   WindowState,
 } from "@shared/types";
-import { ACCOUNT_SERVICES, MINI_CORNERS, type AccountService, type MiniConfig, type MiniCorner, type SpotifyAppInfo } from "@shared/types";
+import { ACCOUNT_SERVICES, MINI_CORNERS, MOMENT_MAX_S, MOMENT_MIN_S, type AccountService, type MiniConfig, type MiniCorner, type SpotifyAppInfo } from "@shared/types";
 import { IPC } from "@shared/ipc";
 import { isMoodId } from "@shared/moods";
 import { shouldScrobble } from "@shared/scrobbleRules";
@@ -34,6 +35,7 @@ import { GlobalKeys } from "./globalKeys";
 import { Thumbar } from "./thumbar";
 import { openDatabase } from "./db";
 import { getSetting, setSetting } from "./settings";
+import { openedAtLogin, setStartWithWindows, startupStatus } from "./startup";
 import { BackgroundTray } from "./tray";
 import { DiscordRpc } from "./discord/rpc";
 import { buildActivity, presenceKey } from "./discord/presence";
@@ -44,6 +46,7 @@ import { readSpotify } from "./imports/links";
 import { ImportService } from "./imports/service";
 import { Library } from "./library/library";
 import { LocalLibrary } from "./local/local";
+import { findByLyrics } from "./lyrics/find";
 import { LyricsService } from "./lyrics/lyrics";
 import { MiniPlayer } from "./mini/mini";
 import { Matcher } from "./matching/matcher";
@@ -71,6 +74,10 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let mainWindow: BrowserWindow | null = null;
+/** the Rewind image saved last, the one "Show in folder" opens */
+let lastRewindImage: string | null = null;
+/** how long a Rewind waits for YouTube Music to say what moods its songs suit */
+const REWIND_MOODS_WAIT_MS = 6000;
 let db: DatabaseSync;
 let library: Library;
 let matcher: Matcher;
@@ -105,7 +112,7 @@ let nowPlayingSentFor = "";
 const ORIGINS: ImportOrigin[] = ["spotify", "apple", "youtube", "csv", "encore"];
 
 function windowState(win: BrowserWindow): WindowState {
-  return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), focused: win.isFocused() };
+  return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), focused: win.isFocused(), visible: win.isVisible() };
 }
 
 /** the renderer, at a given view ("" for the main app, "mini" for the mini player) */
@@ -190,7 +197,11 @@ function createWindow(): BrowserWindow {
     },
   });
 
-  win.once("ready-to-show", () => win.show());
+  // opened by Windows at sign-in: it waits in the tray instead of popping up over the desktop
+  if (openedAtLogin) {
+    tray.show();
+    tray.update(nowPlaying);
+  } else win.once("ready-to-show", () => win.show());
 
   win.on("close", (event) => {
     if (quitting || !backgroundPlay || !nowPlaying?.playing) return;
@@ -212,7 +223,7 @@ function createWindow(): BrowserWindow {
   const sendState = () => {
     if (!win.isDestroyed()) win.webContents.send(IPC.windowState, windowState(win));
   };
-  for (const event of ["maximize", "unmaximize", "focus", "blur", "enter-full-screen", "leave-full-screen"] as const) {
+  for (const event of ["maximize", "unmaximize", "focus", "blur", "enter-full-screen", "leave-full-screen", "show", "hide"] as const) {
     win.on(event as "maximize", sendState);
   }
 
@@ -454,6 +465,13 @@ function registerIpc(): void {
     const [source, videoId] = stringArg(trackId, "track id").split(":");
     return source === "youtube" && videoId ? problemWith(videoId) : null;
   });
+  // any answer at all means the internet is back; YouTube's own connectivity check answers with nothing
+  handle(IPC.reachable, () =>
+    fetch("https://www.youtube.com/generate_204", { method: "HEAD", signal: AbortSignal.timeout(6_000) }).then(
+      () => true,
+      () => false,
+    ),
+  );
   handle(IPC.prefetch, async (trackId: unknown) => {
     const [source, videoId] = stringArg(trackId, "track id").split(":");
     if (source === "youtube" && videoId) await resolveAudio(videoId).catch(() => undefined);
@@ -483,6 +501,14 @@ function registerIpc(): void {
   });
   handle(IPC.clearHistory, () => library.clearHistory());
   handle(IPC.setAlbumSaved, (album: unknown, saved: unknown) => library.setAlbumSaved(albumArg(album), saved === true));
+  handle(IPC.setMoment, (track: unknown, start: unknown, end: unknown) => {
+    if (!isTrack(track) || typeof start !== "number" || typeof end !== "number" || !Number.isFinite(start) || !Number.isFinite(end)) {
+      throw new Error("Expected a track, a start and an end");
+    }
+    if (start < 0 || end - start < MOMENT_MIN_S - 0.5 || end - start > MOMENT_MAX_S + 0.5) throw new Error("A moment is 5 to 60 seconds of a song");
+    library.setMoment(track, start, end);
+  });
+  handle(IPC.removeMoment, (trackId: unknown) => library.removeMoment(stringArg(trackId, "song id")));
 
   handle(IPC.accountsList, () => accounts.list());
   handle(IPC.accountsConnect, (service: unknown) => accounts.connect(serviceArg(service)));
@@ -548,6 +574,37 @@ function registerIpc(): void {
     const name = `Your top ${top.length}`;
     return imports.create({ name, origin: "encore", destination: { kind: "playlist", name }, tracks: top.map((s) => (s.track ? { ...s.source, track: s.track } : s.source)) });
   });
+  handle(IPC.historyRewindMonths, () => history.rewindMonths());
+  handle(IPC.historyRewind, async (year: unknown, month: unknown) => {
+    if (!Number.isInteger(year) || !Number.isInteger(month) || (month as number) < 1 || (month as number) > 12 || (year as number) < 1990 || (year as number) > 3000) {
+      throw new Error("Expected a year and a month");
+    }
+    const { moodSongs, ...rewind } = history.rewind(year as number, month as number);
+    // the moods need YouTube Music for songs it hasn't been asked about yet; the story doesn't wait long for them
+    const moods = await Promise.race([feed.moodsOf(moodSongs).catch(() => []), new Promise<[]>((resolve) => setTimeout(() => resolve([]), REWIND_MOODS_WAIT_MS))]);
+    return { ...rewind, moods };
+  });
+  handle(IPC.historySaveRewindImage, async (rect: unknown, name: unknown) => {
+    const r = rect as { x: number; y: number; width: number; height: number };
+    if (!mainWindow || !r || ![r.x, r.y, r.width, r.height].every((v) => typeof v === "number" && Number.isFinite(v)) || r.width < 10 || r.height < 10) {
+      throw new Error("Expected the part of the window to save");
+    }
+    const area = { x: Math.max(0, Math.round(r.x)), y: Math.max(0, Math.round(r.y)), width: Math.round(r.width), height: Math.round(r.height) };
+    const image = await mainWindow.webContents.capturePage(area);
+    const file = `${stringArg(name, "name").replace(/[^\w .,()-]+/g, "").trim().slice(0, 80) || "Vyse Rewind"}.png`;
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      title: "Save your Rewind",
+      defaultPath: join(app.getPath("pictures"), file),
+      filters: [{ name: "PNG image", extensions: ["png"] }],
+    });
+    if (canceled || !filePath) return null;
+    await writeFile(filePath, image.toPNG());
+    lastRewindImage = filePath;
+    return filePath;
+  });
+  handle(IPC.historyShowRewindImage, () => {
+    if (lastRewindImage) shell.showItemInFolder(lastRewindImage);
+  });
   handle(IPC.historyRemoveImported, (origin: unknown) => {
     if (!ORIGINS.includes(origin as ImportOrigin)) throw new Error("Unknown service");
     history.removeOrigin(origin as ImportOrigin);
@@ -577,6 +634,7 @@ function registerIpc(): void {
     if (!isTrack(track)) throw new Error("Expected a track");
     return lyrics.get(track);
   });
+  handle(IPC.lyricsSearch, (query: unknown) => findByLyrics(stringArg(query, "search").slice(0, 300), { searchSongs, lyrics: (track) => lyrics.get(track) }));
 
   handle(IPC.nowPlayingGet, () => nowPlaying, { fromMini: true });
   handle(IPC.miniOpen, () => mini.open());
@@ -637,6 +695,8 @@ function registerIpc(): void {
   });
 
   handle(IPC.appOpenDataFolder, () => void shell.openPath(app.getPath("userData")));
+  handle(IPC.appStartup, () => startupStatus());
+  handle(IPC.appSetStartup, (on: unknown) => setStartWithWindows(on));
   handle(IPC.appConfigure, (config: unknown) => {
     backgroundPlay = (config as { backgroundPlay?: unknown })?.backgroundPlay !== false;
   });
@@ -655,7 +715,7 @@ function registerIpc(): void {
   handle(IPC.updateCheck, () => updates.check());
   handle(IPC.updateInstall, () => updates.install());
 
-  handle(IPC.windowGetState, () => (mainWindow ? windowState(mainWindow) : { maximized: false, fullScreen: false, focused: true }));
+  handle(IPC.windowGetState, () => (mainWindow ? windowState(mainWindow) : { maximized: false, fullScreen: false, focused: true, visible: true }));
 }
 
 app.on("second-instance", () => showMainWindow());

@@ -38,6 +38,7 @@ const api: EncoreApi = {
     loudness: (trackId) => ipcRenderer.invoke(IPC.loudness, trackId),
     quality: (trackId) => ipcRenderer.invoke(IPC.quality, trackId),
     problem: (trackId) => ipcRenderer.invoke(IPC.problem, trackId),
+    reachable: () => ipcRenderer.invoke(IPC.reachable),
   },
   library: {
     get: () => ipcRenderer.invoke(IPC.libraryGet),
@@ -52,6 +53,8 @@ const api: EncoreApi = {
     recordPlay: (track, playedMs) => ipcRenderer.invoke(IPC.recordPlay, track, playedMs),
     clearHistory: () => ipcRenderer.invoke(IPC.clearHistory),
     setAlbumSaved: (album, saved) => ipcRenderer.invoke(IPC.setAlbumSaved, album, saved),
+    setMoment: (track, start, end) => ipcRenderer.invoke(IPC.setMoment, track, start, end),
+    removeMoment: (trackId) => ipcRenderer.invoke(IPC.removeMoment, trackId),
   },
   imports: {
     fromLink: (url) => ipcRenderer.invoke(IPC.importFromLink, url),
@@ -75,6 +78,10 @@ const api: EncoreApi = {
     playsOf: (trackId) => ipcRenderer.invoke(IPC.historyPlaysOf, trackId),
     playlistFromTopSongs: (limit) => ipcRenderer.invoke(IPC.historyTopPlaylist, limit),
     removeImported: (origin) => ipcRenderer.invoke(IPC.historyRemoveImported, origin),
+    rewindMonths: () => ipcRenderer.invoke(IPC.historyRewindMonths),
+    rewind: (year, month) => ipcRenderer.invoke(IPC.historyRewind, year, month),
+    saveRewindImage: (rect, name) => ipcRenderer.invoke(IPC.historySaveRewindImage, rect, name),
+    showRewindImage: () => ipcRenderer.invoke(IPC.historyShowRewindImage),
   },
   local: {
     state: () => ipcRenderer.invoke(IPC.localState),
@@ -87,6 +94,7 @@ const api: EncoreApi = {
   },
   lyrics: {
     get: (track) => ipcRenderer.invoke(IPC.lyricsGet, track),
+    search: (query) => ipcRenderer.invoke(IPC.lyricsSearch, query),
   },
   nowPlaying: {
     publish: (state) => ipcRenderer.send(IPC.nowPlayingPublish, state),
@@ -142,6 +150,8 @@ const api: EncoreApi = {
   },
   app: {
     openDataFolder: () => ipcRenderer.invoke(IPC.appOpenDataFolder),
+    startup: () => ipcRenderer.invoke(IPC.appStartup),
+    setStartup: (on) => ipcRenderer.invoke(IPC.appSetStartup, on),
     toggleFullScreen: () => ipcRenderer.invoke(IPC.appToggleFullScreen),
     configure: (config) => ipcRenderer.invoke(IPC.appConfigure, config),
     setTheme: (theme) => ipcRenderer.invoke(IPC.appSetTheme, theme),

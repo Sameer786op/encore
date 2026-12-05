@@ -1,13 +1,15 @@
 import { create } from "zustand";
-import type { AlbumSummary, ArtistSummary, LibrarySnapshot, Playlist, Track } from "@shared/types";
+import type { AlbumSummary, ArtistSummary, LibrarySnapshot, Playlist, SongMoment, Track } from "@shared/types";
 import { toast } from "@/ui/toast";
-import { plural } from "@/lib/format";
+import { formatTime, plural } from "@/lib/format";
 
 interface LibraryStore {
   snapshot: LibrarySnapshot;
   likedIds: Set<string>;
   savedAlbumIds: Set<string>;
   followedIds: Set<string>;
+  /** each song's marked moment, by song id */
+  momentsById: Map<string, SongMoment>;
   loaded: boolean;
   init(): void;
   setLiked(track: Track, liked: boolean): Promise<void>;
@@ -23,9 +25,12 @@ interface LibraryStore {
   setAlbumSaved(album: AlbumSummary, saved: boolean): Promise<void>;
   /** follow an artist: they show in Your Library and you hear about their new releases */
   setFollowing(artist: ArtistSummary, on: boolean): Promise<void>;
+  /** save a song's best part (replacing any it had), with a way to undo it */
+  setMoment(track: Track, start: number, end: number): Promise<void>;
+  removeMoment(track: Track): Promise<void>;
 }
 
-const empty: LibrarySnapshot = { liked: [], playlists: [], history: [], albums: [], artists: [] };
+const empty: LibrarySnapshot = { liked: [], playlists: [], history: [], albums: [], artists: [], moments: [] };
 
 function withSnapshot(snapshot: LibrarySnapshot) {
   return {
@@ -33,6 +38,7 @@ function withSnapshot(snapshot: LibrarySnapshot) {
     likedIds: new Set(snapshot.liked.map((l) => l.track.id)),
     savedAlbumIds: new Set(snapshot.albums.map((a) => a.album.id)),
     followedIds: new Set(snapshot.artists.map((a) => a.artist.id)),
+    momentsById: new Map(snapshot.moments.map((m) => [m.track.id, m])),
     loaded: true,
   };
 }
@@ -52,6 +58,7 @@ export const useLibrary = create<LibraryStore>((set, get) => ({
   likedIds: new Set(),
   savedAlbumIds: new Set(),
   followedIds: new Set(),
+  momentsById: new Map(),
   loaded: false,
 
   init() {
@@ -128,6 +135,34 @@ export const useLibrary = create<LibraryStore>((set, get) => ({
     } catch {
       toast("Couldn't update who you follow", { kind: "error" });
       void window.encore.library.get().then((s) => set(withSnapshot(s)));
+    }
+  },
+
+  async setMoment(track, start, end) {
+    const before = get().momentsById.get(track.id);
+    try {
+      await window.encore.library.setMoment(track, start, end);
+      toast(`${before ? "Moved" : "Saved"} the moment in "${track.title}": ${formatTime(start)} to ${formatTime(end)}`, {
+        action: {
+          label: "Undo",
+          run: () => void (before ? window.encore.library.setMoment(track, before.start, before.end) : window.encore.library.removeMoment(track.id)).catch(() => undefined),
+        },
+      });
+    } catch {
+      toast("Couldn't save the moment", { kind: "error" });
+    }
+  },
+
+  async removeMoment(track) {
+    const before = get().momentsById.get(track.id);
+    if (!before) return;
+    try {
+      await window.encore.library.removeMoment(track.id);
+      toast(`Removed the moment in "${track.title}"`, {
+        action: { label: "Undo", run: () => void window.encore.library.setMoment(track, before.start, before.end).catch(() => undefined) },
+      });
+    } catch {
+      toast("Couldn't remove the moment", { kind: "error" });
     }
   },
 }));

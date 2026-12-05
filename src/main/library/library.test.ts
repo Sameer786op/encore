@@ -148,4 +148,26 @@ describe("Library", () => {
     db.prepare("INSERT INTO followed_artists (artist_id, name, artwork, followed_at) VALUES (?, ?, ?, ?)").run("UCdua", "Dua Lipa", null, "2026-01-01T00:00:00Z");
     expect(library.snapshot().artists).toEqual([{ artist: { id: "UCdua", name: "Dua Lipa" }, savedAt: "2026-01-01T00:00:00Z" }]);
   });
+
+  it("keeps one moment per song, newest first; marking again moves it, and it outlives clearing history", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    library.setMoment(track(1), 62.04, 92);
+    vi.setSystemTime(new Date("2026-01-02T00:00:00Z"));
+    library.setMoment(track(2), 10, 40.5);
+    vi.useRealTimers();
+    expect(library.snapshot().moments.map((m) => [m.track.title, m.start, m.end])).toEqual([
+      ["Song 2", 10, 40.5],
+      ["Song 1", 62.04, 92],
+    ]);
+
+    library.setMoment(track(2), 100, 130);
+    library.clearHistory();
+    const moments = library.snapshot().moments;
+    expect(moments).toHaveLength(2);
+    expect(moments.find((m) => m.track.id === track(2).id)).toMatchObject({ start: 100, end: 130 });
+
+    library.removeMoment(track(1).id);
+    expect(library.snapshot().moments.map((m) => m.track.title)).toEqual(["Song 2"]);
+  });
 });

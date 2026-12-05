@@ -1,19 +1,21 @@
 import { create } from "zustand";
 import { scrobbleThreshold } from "@shared/scrobbleRules";
-import type { Track } from "@shared/types";
+import { NO_CONNECTION, type SongMoment, type Track } from "@shared/types";
 import { useLibrary } from "@/library/store";
 import { useSettings } from "@/settings/store";
-import { toast } from "@/ui/toast";
+import { toast, useToasts } from "@/ui/toast";
 import type { Command } from "@/jam/protocol";
 import { correction } from "@/jam/timing";
-import { AudioEngine } from "./engine";
-import { fadeLength, levellingDb, shouldCrossfade, shouldPreload } from "./transitions";
+import { AudioEngine, type KaraokeVoice } from "./engine";
+import { outroMove } from "./outro";
+import { fadeLength, levellingDb, sameAlbum, shouldCrossfade, shouldPreload } from "./transitions";
 import {
   addToJam,
   addToQueue,
   clearUpcoming,
   currentItem,
   cycleRepeat,
+  dropClip,
   emptyQueue,
   jumpTo,
   loadQueue,
@@ -25,6 +27,8 @@ import {
   setIndex,
   setShuffle,
   upcomingItems,
+  withClips,
+  type Clip,
   type PlayContext,
   type QueueItem,
   type QueueState,
@@ -43,8 +47,11 @@ interface PlayerStore {
   autoplay: boolean;
   queueOpen: boolean;
   radioLoading: boolean;
+  /** karaoke: how much of the voice is left in, or null while it's off */
+  karaoke: KaraokeVoice | null;
 
-  playTracks(tracks: Track[], startIndex: number, context: PlayContext | null): void;
+  /** play a list from one of its songs; `startAt` starts that song part of the way in, in seconds */
+  playTracks(tracks: Track[], startIndex: number, context: PlayContext | null, startAt?: number): void;
   togglePlay(): void;
   next(): void;
   previous(): void;
@@ -62,20 +69,40 @@ interface PlayerStore {
   startRadio(track: Track): Promise<void>;
   setAutoplay(on: boolean): void;
   setQueueOpen(open: boolean): void;
+  setKaraoke(voice: KaraokeVoice | null): void;
+  /** the Moments mix: the part of each song you marked, one after another, from one of them */
+  playMoments(moments: SongMoment[], startIndex: number): void;
+  /** go to a song's moment: on the song now, or played next from there */
+  playMoment(moment: SongMoment): void;
 }
+
+export const MOMENTS_CONTEXT: PlayContext = { kind: "moments", label: "Moments", id: "moments" };
 
 const STORAGE_KEY = "encore.player.v1";
 const MAX_SAVED_ITEMS = 1000;
 const MAX_FAILURES_IN_A_ROW = 3;
+/** with the internet gone, how often to look for it, and how long a stopped song waits to carry on by itself
+ *  (not for ever: music starting on its own an hour later, say on waking the laptop, would be a surprise) */
+const CONNECTION_CHECK_MS = 10_000;
+const CONNECTION_WAIT_MS = 10 * 60_000;
+const OFFLINE_MESSAGE = "No internet connection. The song carries on when it's back.";
 /** the song counts as "played" for history after this much listening */
 const MIN_LISTEN_MS = 30_000;
+/** a moment flows into the next with a crossfade at least this long and at most the longer one, whatever the setting,
+ *  and never over more than a third of the moment */
+const CLIP_FADE_S = 2;
+const MAX_CLIP_FADE_S = 3;
 
 let engine: AudioEngine | null = null;
 let failuresInARow = 0;
+/** the song that stopped because the internet went, while it waits for the connection */
+let connectionWait: { uid: string; stop(): void } | null = null;
 // queue items we already got ready, faded into, or asked radio about
 let preparedFor = "";
 let crossfadedFrom = "";
 let radioAskedFor = "";
+/** the last moment in the queue that reached its end and moved on */
+let clipEndedFor = "";
 
 // In a Jam, a guest's player follows the host's: its own presses go through
 // these instead, and the host's songs come in through followHost.
@@ -146,23 +173,26 @@ export function playbackClock(): { position: number; rate: number; keepPitch: bo
 }
 
 // how much of the current song was actually heard, for play history and scrobbling
-const listening = { trackId: "", track: null as Track | null, ms: 0, lastPosition: 0, startedAt: 0, scrobbled: false };
+const listening = { trackId: "", track: null as Track | null, ms: 0, lastPosition: 0, startedAt: 0, scrobbled: false, heardLengthMs: 0 };
 
 function startListening(track: Track | null): void {
   finishListening();
+  clipEndedFor = "";
   listening.trackId = track?.id ?? "";
   listening.track = track;
   listening.ms = 0;
   listening.lastPosition = 0;
   listening.startedAt = 0;
   listening.scrobbled = false;
+  listening.heardLengthMs = 0;
 }
 
 /** once enough of the song has been heard, it goes to Last.fm and ListenBrainz (if connected) */
 function maybeScrobble(durationSeconds: number): void {
   const { track } = listening;
-  if (!track || listening.scrobbled) return;
   // songs found through history may not know their length until they play
+  if (track && !track.durationMs && durationSeconds > 0) listening.heardLengthMs = Math.round(durationSeconds * 1000);
+  if (!track || listening.scrobbled) return;
   const durationMs = track.durationMs || Math.round(durationSeconds * 1000);
   const threshold = scrobbleThreshold(durationMs);
   if (threshold === null || listening.ms < threshold) return;
@@ -171,9 +201,10 @@ function maybeScrobble(durationSeconds: number): void {
 }
 
 function finishListening(): void {
-  const { track, ms } = listening;
-  if (track && ms >= Math.min(MIN_LISTEN_MS, (track.durationMs || MIN_LISTEN_MS * 2) / 2)) {
-    useLibrary.getState().recordPlay(track, ms);
+  const { track, ms, heardLengthMs } = listening;
+  if (track && ms >= Math.min(MIN_LISTEN_MS, (track.durationMs || heardLengthMs || MIN_LISTEN_MS * 2) / 2)) {
+    // a song saved without its length gets the one heard, so lists stop showing it blank
+    useLibrary.getState().recordPlay(!track.durationMs && heardLengthMs ? { ...track, durationMs: heardLengthMs } : track, ms);
   }
   listening.track = null;
   listening.ms = 0;
@@ -241,12 +272,12 @@ export const usePlayer = create<PlayerStore>((set, get) => {
   }
 
   /** the song that will play when this one ends on its own, if it's a different one */
-  function upcomingAuto(): { uid: string; track: Track; index: number } | null {
+  function upcomingAuto(): { uid: string; track: Track; index: number; clip?: Clip } | null {
     const queue = get().queue;
     const index = nextIndex(queue, true);
     if (index === null || index === queue.index) return null;
     const item = queue.items[index];
-    return item ? { uid: item.uid, track: item.track, index } : null;
+    return item ? { uid: item.uid, track: item.track, index, clip: item.clip } : null;
   }
 
   /** move to the next song while both play, then let the old one go */
@@ -255,8 +286,13 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     if (!item) return;
     set({ queue: setIndex(get().queue, index) });
     startListening(item.track);
-    getEngine().crossfadeTo(item.track, seconds);
-    set({ status: "playing", position: 0, duration: item.track.durationMs / 1000 });
+    // a moment starts where it was marked
+    const from = item.clip?.start ?? 0;
+    listening.lastPosition = from;
+    // the saved length first: a song the engine already loaded then reports its real one, which wins
+    // (some songs come without a saved length, and theirs would otherwise stay 0)
+    set({ status: "playing", position: from, duration: item.track.durationMs / 1000 });
+    getEngine().crossfadeTo(item.track, seconds, from);
     scheduleSave();
     if (get().queue.context?.kind === "radio" && upcomingItems(get().queue).length <= 2) void extendWithRadio();
   }
@@ -279,8 +315,11 @@ export const usePlayer = create<PlayerStore>((set, get) => {
         if (status !== "playing" || duration <= 0) return;
 
         const current = currentItem(queue);
+        // a moment in the Moments mix ends where it was marked
+        const clip = current?.clip;
+        const end = clip ? Math.min(clip.end, duration) : duration;
         // in real seconds: a sped-up song reaches its end sooner
-        const remaining = (duration - seconds) / getEngine().speed;
+        const remaining = (end - seconds) / getEngine().speed;
         const settings = useSettings.getState();
         let next = upcomingAuto();
 
@@ -289,19 +328,50 @@ export const usePlayer = create<PlayerStore>((set, get) => {
           radioAskedFor = current.uid;
           void extendWithRadio();
         }
-        if (!next) return;
+        if (!next) {
+          // the last moment stops where it was marked (or plays again, on repeat one)
+          if (clip && current && !following && seconds >= end && clipEndedFor !== current.uid) {
+            clipEndedFor = current.uid;
+            void advance(true);
+          }
+          return;
+        }
 
         // get the next song buffered and measured so it starts without a gap
-        if (shouldPreload(remaining, settings.crossfadeSeconds) && preparedFor !== next.uid) {
+        // (not while the last crossfade still holds the other deck: short moments ask during it, so ask again after)
+        if (shouldPreload(remaining, settings.crossfadeSeconds) && preparedFor !== next.uid && getEngine().preload(next.track, next.clip?.start ?? 0)) {
           preparedFor = next.uid;
           void window.encore.catalog.prefetch(next.track.id);
-          getEngine().preload(next.track);
           requestLevel(next.track);
         }
 
         // a Jam guest moves on when the host does
         if (following) return;
+
+        // one moment flows into the next with a short crossfade, even with crossfade off
+        if (clip && current) {
+          const clipFade = Math.min(Math.max(CLIP_FADE_S, Math.min(settings.crossfadeSeconds, MAX_CLIP_FADE_S)), (clip.end - clip.start) / 3);
+          if (remaining <= clipFade && crossfadedFrom !== current.uid) {
+            crossfadedFrom = current.uid;
+            next = upcomingAuto();
+            if (next) startCrossfade(next.index, Math.max(0.3, Math.min(clipFade, remaining)));
+          }
+          return;
+        }
         const fade = fadeLength(settings.crossfadeSeconds, duration, next.track.durationMs / 1000);
+
+        // smart transitions: move on where the song really ends, as it fades out or falls silent.
+        // Albums keep their gapless flow unless they crossfade too
+        if (current && settings.smartTransitions && crossfadedFrom !== current.uid && (settings.crossfadeSameAlbum || !sameAlbum(current.track, next.track))) {
+          const move = outroMove(current.track.id, getEngine().currentTime, duration);
+          // without crossfade only dead air is skipped; a fade-out plays out the way the song has it
+          if (move === "silence" ? remaining >= 1.5 : move === "fading" && fade > 0) {
+            crossfadedFrom = current.uid;
+            next = upcomingAuto();
+            if (next) startCrossfade(next.index, move === "silence" ? Math.min(0.3, remaining) : Math.min(fade, remaining));
+            return;
+          }
+        }
         if (
           current &&
           shouldCrossfade({
@@ -331,17 +401,29 @@ export const usePlayer = create<PlayerStore>((set, get) => {
           toast(`Couldn't play "${track.title}" here`, { kind: "error" });
           return;
         }
-        failuresInARow += 1;
-        if (failuresInARow >= MAX_FAILURES_IN_A_ROW) {
-          failuresInARow = 0;
-          set({ status: "paused" });
-          toast("Playback stopped: several songs in a row wouldn't load. Check your connection.", { kind: "error", durationMs: 6000 });
-          return;
-        }
+        const failed = currentItem(get().queue);
+        // the engine knows where the song was meant to be (a seek into a part that never loaded, say)
+        const position = engine ? engine.currentTime : get().position;
         // the main process knows why, when YouTube gave a reason
         const reason = track.source === "youtube" ? window.encore.catalog.problem(track.id).catch(() => null) : Promise.resolve(null);
-        void reason.then((why) => toast(why ? `Couldn't play "${track.title}": ${why}` : `Couldn't play "${track.title}", skipping`, { kind: "error", durationMs: why ? 7000 : undefined }));
-        void advance(true);
+        void reason.then((why) => {
+          // a press may have moved on while we asked; then there's nothing to skip
+          const stillOn = !!failed && currentItem(get().queue)?.uid === failed.uid;
+          if (why === NO_CONNECTION) {
+            // skipping would only fail again on every song after this one
+            if (stillOn) holdForConnection(failed, position);
+            return;
+          }
+          failuresInARow += 1;
+          if (failuresInARow >= MAX_FAILURES_IN_A_ROW) {
+            failuresInARow = 0;
+            if (stillOn) set({ status: "paused" });
+            toast("Playback stopped: several songs in a row wouldn't load. Check your connection.", { kind: "error", durationMs: 6000 });
+            return;
+          }
+          toast(why ? `Couldn't play "${track.title}": ${why}` : `Couldn't play "${track.title}", skipping`, { kind: "error", durationMs: why ? 7000 : undefined });
+          if (stillOn) void advance(true);
+        });
       },
     });
     engine.setVolume(get().volume, get().muted);
@@ -373,12 +455,53 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       set({ status: "idle", position: 0, duration: 0 });
       return;
     }
+    // a moment in the Moments mix starts where it was marked
+    const from = startAt > 0 ? startAt : (item.clip?.start ?? 0);
     startListening(item.track);
-    listening.lastPosition = startAt;
+    listening.lastPosition = from;
     requestLevel(item.track);
-    e.load(item.track, { autoplay, startAt });
-    set({ status: autoplay ? "loading" : "paused", position: startAt, duration: item.track.durationMs / 1000 });
+    // the saved length first, so a preloaded song's real one (reported as it loads) wins
+    set({ status: autoplay ? "loading" : "paused", position: from, duration: item.track.durationMs / 1000 });
+    e.load(item.track, { autoplay, startAt: from });
     scheduleSave();
+  }
+
+  /** the internet went: stay on the song, say so, and carry on from the same point once YouTube answers again
+   *  (the engine keeps the failed song where it was meant to be, and play() loads it afresh from there) */
+  function holdForConnection(item: QueueItem, position: number): void {
+    set({ status: "paused", position });
+    if (!useToasts.getState().toasts.some((t) => t.message === OFFLINE_MESSAGE)) toast(OFFLINE_MESSAGE, { kind: "error", durationMs: 8000 });
+    if (connectionWait?.uid === item.uid) return;
+    connectionWait?.stop();
+
+    const giveUpAt = Date.now() + CONNECTION_WAIT_MS;
+    let asking = false;
+    const waiting = () => connectionWait === wait && currentItem(get().queue)?.uid === item.uid && get().status === "paused" && getEngine().failed;
+    const check = async () => {
+      // a press since (Play, another song), or gone too long
+      if (!waiting() || Date.now() > giveUpAt) return wait.stop();
+      if (asking) return;
+      asking = true;
+      const back = await window.encore.catalog.reachable().catch(() => false);
+      asking = false;
+      if (back && waiting()) {
+        wait.stop();
+        set({ status: "loading" });
+        getEngine().play();
+      }
+    };
+    const onOnline = () => void check();
+    const timer = window.setInterval(onOnline, CONNECTION_CHECK_MS);
+    window.addEventListener("online", onOnline);
+    const wait = {
+      uid: item.uid,
+      stop() {
+        window.clearInterval(timer);
+        window.removeEventListener("online", onOnline);
+        if (connectionWait === wait) connectionWait = null;
+      },
+    };
+    connectionWait = wait;
   }
 
   async function extendWithRadio(): Promise<number> {
@@ -404,18 +527,22 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       const added = await extendWithRadio();
       if (added > 0) target = nextIndex(get().queue, auto);
     }
+    // a moment goes back to where it starts, a song to its beginning
+    const top = currentItem(get().queue)?.clip?.start ?? 0;
     if (target === null) {
       // end of the queue: stay on the last song, rewound and paused
       finishListening();
       getEngine().pause();
-      getEngine().seek(0);
+      getEngine().seek(top);
       startListening(currentItem(get().queue)?.track ?? null);
-      set({ status: "paused", position: 0 });
+      listening.lastPosition = top;
+      set({ status: "paused", position: top });
       return;
     }
     if (target === get().queue.index) {
       startListening(currentItem(get().queue)?.track ?? null);
-      getEngine().seek(0);
+      listening.lastPosition = top;
+      getEngine().seek(top);
       getEngine().play();
       return;
     }
@@ -491,13 +618,14 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     muted: saved.muted ?? false,
     autoplay: saved.autoplay ?? true,
     queueOpen: false,
+    karaoke: null,
     radioLoading: false,
 
-    playTracks(tracks, startIndex, context) {
+    playTracks(tracks, startIndex, context, startAt = 0) {
       if (tracks.length === 0) return;
       if (jamGuest) return jamGuest.add([tracks[Math.min(Math.max(0, startIndex), tracks.length - 1)]], false);
       set({ queue: loadQueue(get().queue, tracks, startIndex, context) });
-      loadCurrent(true);
+      loadCurrent(true, Math.max(0, startAt));
     },
 
     togglePlay() {
@@ -519,8 +647,9 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     previous() {
       if (jamGuest) return jamGuest.control({ do: "previous" });
       const { position, queue } = get();
-      if (position > 3 || (queue.index <= 0 && queue.repeat === "off")) {
-        get().seek(0);
+      const top = currentItem(queue)?.clip?.start ?? 0;
+      if (position > top + 3 || (queue.index <= 0 && queue.repeat === "off")) {
+        get().seek(top);
         return;
       }
       set({ queue: setIndex(queue, previousIndex(queue)) });
@@ -531,6 +660,9 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       if (jamGuest) return jamGuest.control({ do: "seek", uid: currentItem(get().queue)?.uid ?? "", to: Math.max(0, seconds) });
       const e = getEngine();
       const target = Math.max(0, Math.min(seconds, get().duration || seconds));
+      // going outside a moment of the Moments mix lets that song play on from there
+      const current = currentItem(get().queue);
+      if (current?.clip && (target < current.clip.start - 1 || target >= current.clip.end)) set({ queue: dropClip(get().queue, current.uid) });
       if (!e.currentTrack && get().queue.index >= 0) {
         set({ position: target });
         scheduleSave();
@@ -623,8 +755,38 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       scheduleSave();
     },
 
+    setKaraoke(voice) {
+      if (voice === get().karaoke) return;
+      set({ karaoke: voice });
+      // nothing to take the voice out of until something plays; the engine picks it up then
+      if (engine || voice) getEngine().setKaraoke(voice);
+    },
+
     setQueueOpen(open) {
       set({ queueOpen: open });
+    },
+
+    playMoments(moments, startIndex) {
+      if (moments.length === 0) return;
+      if (jamGuest) return jamGuest.add([moments[Math.min(Math.max(0, startIndex), moments.length - 1)].track], false);
+      const clips = new Map(moments.map((m) => [m.track.id, { start: m.start, end: m.end }]));
+      set({ queue: withClips(loadQueue(get().queue, moments.map((m) => m.track), startIndex, MOMENTS_CONTEXT), clips) });
+      loadCurrent(true);
+    },
+
+    playMoment({ track, start }) {
+      const queue = get().queue;
+      if (currentItem(queue)?.track.id === track.id) {
+        if (!engine?.currentTrack) return loadCurrent(true, start);
+        get().seek(start);
+        if (get().status === "paused") get().togglePlay();
+        return;
+      }
+      if (jamGuest) return jamGuest.add([track], true);
+      if (queue.index < 0) return get().playTracks([track], 0, { kind: "track", label: track.title, id: track.id }, start);
+      // played next, from its moment; the queue carries on after it
+      set({ queue: setIndex(playNext(queue, [track]), queue.index + 1) });
+      loadCurrent(true, start);
     },
   };
 });
@@ -635,6 +797,12 @@ export const useCurrentTrack = () => usePlayer((s) => currentItem(s.queue)?.trac
 /** live audio levels for visuals; null until something has played */
 export const getAnalyser = (): AnalyserNode | null => engine?.analyser ?? null;
 
+/** how much of the music is outside the middle while karaoke is on (near 0 for a mono recording), or null */
+export const getKaraokeWidth = (): number | null => engine?.karaokeWidth() ?? null;
+
+/** where the playing song is, to the millisecond (the store's position moves four times a second) */
+export const getPlaybackTime = (): number => engine?.currentTime ?? usePlayer.getState().position;
+
 // save the position every few seconds while playing (and once after it stops), and on quit
 setInterval(() => {
   if (usePlayer.getState().status === "playing" || savedPlaying) saveNow();
@@ -642,7 +810,28 @@ setInterval(() => {
 
 // carry on where you left off: music that was playing when the app closed continues from the same spot
 if (saved.playing && currentItem(usePlayer.getState().queue) && useSettings.getState().continueOnOpen) {
-  setTimeout(() => usePlayer.getState().status === "paused" && usePlayer.getState().togglePlay(), 300);
+  const resume = () => usePlayer.getState().status === "paused" && usePlayer.getState().togglePlay();
+  void window.encore.app
+    .startup()
+    .catch(() => null)
+    .then((startup) => {
+      if (!startup?.openedAtLogin) return void setTimeout(resume, 300);
+      // Windows opened Vyse Music at sign-in: nothing plays by itself as the desktop appears. The song
+      // carries on when you first open the window, unless you've played or skipped from the tray by then
+      const stopWaiting = () => {
+        offWindow();
+        offPlayer();
+      };
+      const offWindow = window.encore.window.onState((state) => {
+        if (!state.visible) return;
+        stopWaiting();
+        resume();
+      });
+      const first = currentItem(usePlayer.getState().queue)?.uid;
+      const offPlayer = usePlayer.subscribe((s) => {
+        if (s.status !== "paused" || currentItem(s.queue)?.uid !== first) stopWaiting();
+      });
+    });
 }
 
 window.addEventListener("beforeunload", () => {

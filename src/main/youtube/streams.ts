@@ -1,4 +1,5 @@
 import type { Types } from "youtubei.js";
+import { NO_CONNECTION } from "@shared/types";
 import { TimeoutError, withDeadline } from "../deadline";
 import { getYouTube, resetYouTube } from "./client";
 import { hasSignedInAccount, resolvePremium, resolveThroughAccount, type PremiumAudio } from "./premium";
@@ -52,6 +53,9 @@ const MAX_PROBLEMS = 200;
 
 export class StreamUnavailableError extends Error {}
 
+/** how Node's fetch fails when it can't reach a server at all */
+const NETWORK_TROUBLE = /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|UND_ERR_CONNECT|UND_ERR_SOCKET|socket hang up/i;
+
 /** what YouTube's refusal means for the person listening, or null when there's nothing useful to say */
 export function explainProblem(message: string, signedIn: boolean): string | null {
   if (/private/i.test(message)) return "it's private on YouTube";
@@ -60,6 +64,8 @@ export function explainProblem(message: string, signedIn: boolean): string | nul
   if (/LOGIN_REQUIRED|sign in/i.test(message)) return signedIn ? "YouTube won't play it to this account" : "YouTube only plays it to a signed-in account; connect your YouTube Music account in Settings";
   if (/not available|unavailable|removed|no longer/i.test(message)) return "it isn't available on YouTube any more";
   if (/took more than/i.test(message)) return "YouTube didn't answer in time";
+  // every attempt failed before YouTube could say anything: the internet is gone, not the song
+  if (message.split("; ").every((attempt) => NETWORK_TROUBLE.test(attempt))) return NO_CONNECTION;
   return null;
 }
 

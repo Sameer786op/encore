@@ -6,7 +6,7 @@ import type { Track } from "@shared/types";
 export type RepeatMode = "off" | "all" | "one";
 
 export interface PlayContext {
-  kind: "search" | "album" | "artist" | "playlist" | "liked" | "history" | "radio" | "home" | "track" | "mix" | "jam";
+  kind: "search" | "album" | "artist" | "playlist" | "liked" | "history" | "radio" | "home" | "track" | "mix" | "jam" | "moments";
   label: string;
   id?: string;
 }
@@ -16,6 +16,13 @@ export interface QueueItem {
   track: Track;
   /** in a Jam, the name of who added it */
   by?: string;
+  /** play only this part of the song (a marked moment), in seconds, then move on */
+  clip?: Clip;
+}
+
+export interface Clip {
+  start: number;
+  end: number;
 }
 
 export interface QueueState {
@@ -68,6 +75,17 @@ export function loadQueue(state: QueueState, tracks: Track[], startIndex: number
   const first = items[start];
   const rest = shuffled(items.filter((_, i) => i !== start), random);
   return { ...state, items: [first, ...rest], index: 0, unshuffled: items.map((i) => i.uid), context };
+}
+
+/** give the songs these parts to play, by song id: the Moments mix */
+export function withClips(state: QueueState, clips: Map<string, Clip>): QueueState {
+  return { ...state, items: state.items.map((item) => (clips.has(item.track.id) ? { ...item, clip: clips.get(item.track.id) } : item)) };
+}
+
+/** let a song play on past its part, once you've moved outside it */
+export function dropClip(state: QueueState, uid: string): QueueState {
+  if (!state.items.some((i) => i.uid === uid && i.clip)) return state;
+  return { ...state, items: state.items.map((item) => (item.uid === uid ? { uid: item.uid, track: item.track, ...(item.by ? { by: item.by } : {}) } : item)) };
 }
 
 /** where to go when a song ends (auto) or the user presses next; null = nothing left */

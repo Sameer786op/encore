@@ -1,4 +1,8 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { useLibrary } from "@/library/store";
+import { useMoments } from "@/moments/store";
+import { currentItem } from "@/player/queue";
 import { usePlayer } from "@/player/store";
 import { useWaveform } from "@/player/waveform";
 import { barHeights, type Bar } from "@/player/waveShape";
@@ -13,6 +17,8 @@ import { useScrub } from "./Slider";
 // Nothing here repaints while a song plays: the lit copy is uncovered by two
 // equal and opposite slides that the GPU runs, and the bars glide only when
 // many change at once (a new song, a resize), not each time one is measured.
+//
+// The song's marked moment glows behind the bars, and grows with the song while it's being marked.
 
 const BAR = 3;
 const GAP = 2;
@@ -29,6 +35,7 @@ export function WaveSeek({ className, bar = BAR, gap = GAP }: { className?: stri
   const [size, setSize] = useState({ w: 0, h: 0 });
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const { percent, engaged, active, tip, tipPercent, props } = useScrub({ value: position, max: duration, label: "Seek", onCommit: seek, step: 5, formatValue: formatTime });
+  const band = useMomentBand(position);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -74,6 +81,25 @@ export function WaveSeek({ className, bar = BAR, gap = GAP }: { className?: stri
 
   return (
     <div {...props} className={cn("group relative flex cursor-pointer touch-none items-center outline-offset-4", className)}>
+      {band && duration > 0 && (
+        <motion.div
+          key={band.live ? "marking" : `${band.start}-${band.end}`}
+          aria-hidden
+          data-moment={band.live ? "marking" : "saved"}
+          initial={band.live ? false : { opacity: 0, scaleY: 0.4 }}
+          animate={{ opacity: 1, scaleY: 1 }}
+          transition={{ type: "spring", stiffness: 420, damping: 30 }}
+          className={cn(
+            // marked like a selection: a soft fill, and the accent along its top and bottom edges
+            "pointer-events-none absolute -inset-y-1 min-w-3 rounded-[7px] bg-[rgb(var(--accent-rgb)/0.16)]",
+            band.live ? "shadow-[0_0_20px_-4px_rgb(var(--accent-rgb)/0.75)] transition-[width] duration-200 ease-linear" : "shadow-[0_0_14px_-6px_rgb(var(--accent-rgb)/0.6)]",
+          )}
+          style={{ left: `${(band.start / duration) * 100}%`, width: `${(Math.max(0.4, band.end - band.start) / duration) * 100}%` }}
+        >
+          <span className={cn("absolute inset-x-0 top-0 h-[2px] rounded-full bg-accent", band.live && "animate-pulse")} />
+          <span className={cn("absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-accent", band.live && "animate-pulse")} />
+        </motion.div>
+      )}
       <div ref={box} className="absolute inset-0">
         {size.w > 0 && (
           <>
@@ -101,10 +127,22 @@ export function WaveSeek({ className, bar = BAR, gap = GAP }: { className?: stri
       {engaged && duration > 0 && (
         <div className="glass-menu pointer-events-none absolute -top-8 -translate-x-1/2 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ink" style={{ left: `${tipPercent}%` }}>
           {formatTime(tip)}
+          {band && !band.live && tip >= band.start && tip <= band.end && <span className="text-accent-ink"> · moment</span>}
         </div>
       )}
     </div>
   );
+}
+
+/** the part of the song to light: the one being marked, the Moments mix's part, or the song's moment */
+function useMomentBand(position: number): { start: number; end: number; live: boolean } | null {
+  const trackId = usePlayer((s) => currentItem(s.queue)?.track.id ?? null);
+  const clip = usePlayer((s) => currentItem(s.queue)?.clip ?? null);
+  const moment = useLibrary((s) => (trackId ? s.momentsById.get(trackId) : undefined));
+  const marking = useMoments((s) => (s.marking && s.marking.track.id === trackId ? s.marking : null));
+  if (marking) return { start: Math.min(marking.start, position), end: Math.max(marking.start, position), live: true };
+  const part = clip ?? moment;
+  return part ? { start: part.start, end: part.end, live: false } : null;
 }
 
 /** true for a moment after many bars change at once, so they glide to their new heights; one bar filled in as the song plays just appears */

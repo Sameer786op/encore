@@ -16,12 +16,12 @@ Vyse Music keeps itself up to date: it checks every time you open it and every h
 
 ## What works today
 
-- **Search** songs, albums, artists, videos and playlists, with tabs for each. As you type, suggestions show searches and songs, artists, albums and playlists you can open right away. A misspelling gets **Did you mean…** (or is corrected for you), and when nothing holds the words you typed, **related searches** come first; when there are no results at all, they're offered instead. A song that's only an upload is found among the videos and moved up with the songs. **Show more** keeps going past the first page. A search is asked again after 10 minutes so new uploads turn up, and **Refresh** asks right away.
+- **Search** songs, albums, artists, videos and playlists, with tabs for each. As you type, suggestions show searches and songs, artists, albums and playlists you can open right away. A misspelling gets **Did you mean…** (or is corrected for you), and when nothing holds the words you typed, **related searches** come first; when there are no results at all, they're offered instead. A song that's only an upload is found among the videos and moved up with the songs. **Show more** keeps going past the first page. A search is asked again after 10 minutes so new uploads turn up, and **Refresh** asks right away. Remember only a line? Type it, and **From the lyrics** finds the song: the line shows big with the words you typed lit up, and playing it starts just before that line.
 - **Playback** that starts in about a second, with seeking anywhere in the song. Songs stream in the best format YouTube Music offers: Opus at about 130–160 kbps and 48 kHz, or about 256 kbps when the YouTube Music account you connect has Premium. The sound panel shows the format of the song that's playing. Volume, shuffle, repeat (all / one), and a song that won't load is skipped with a message.
 - **Queue**: play now, play next, add to queue, drag to reorder, remove, clear. When the queue runs out, **Autoplay** keeps going with similar songs. **Start radio** works from any song.
 - **Library**: liked songs, playlists (create, rename, delete, add, remove, drag to reorder), and recently played (a song counts after 30 seconds).
 - **Album and artist pages**, plus a home page built from your own listening (see Phase 4) followed by what's new on YouTube Music: new releases, trending songs, new music videos, and charts and playlists you can open, play or save. It refreshes every 10 minutes while it's on screen, and **Check for new songs** at the top asks YouTube Music right away and looks for new releases from your artists. Artist pages are fetched again after 10 minutes, so a new single shows up without a restart. Songs never have to be added by hand: everything comes straight from YouTube Music when you look.
-- **Windows integration**: media keys and the Windows media overlay, native window buttons with snap layouts, and a taskbar icon.
+- **Windows integration**: media keys and the Windows media overlay, native window buttons with snap layouts, and a taskbar icon. **Start with Windows** (Settings → Playback) opens Vyse Music in the system tray when you sign in, with your last song waiting; nothing plays until you press play.
 - **It remembers**: the queue, the current song and its position, and the volume all survive a restart. If music was playing when you closed it, it carries on from the same spot when you open it again (Settings → Playback → Continue where you left off).
 
 ### Bring your music in (Phase 2)
@@ -43,13 +43,17 @@ Songs from Spotify, Apple Music and CSVs are matched to YouTube Music by title, 
 
 Imported history is saved straight away and powers **Your listening**: total plays and time, plays by year, your top songs and artists across every service and Vyse Music itself, and a one-click playlist of your top 50.
 
+**Rewind** (on Your listening) tells any month as a story over the whole window: how long you listened, your song and artist of the month, your top songs, the hours you listen at, the month's mood and the songs that were new to you. It ends on a poster you can save as a picture or play from. Click or press → to go on, Space to hold it, Esc to close.
+
 ### Look and sound (Phase 3)
 
 - **Full-screen player** (click the cover, or press F): the song as a specimen in the middle (see Design below), synced lyrics in a tile on the left, the artist and what's up next on the right, and the controls in a glass bar along the bottom. The cover springs forward when the music plays and sits back when you pause. With **Settings → Appearance → Background** set to **Artwork**, it keeps the moving background painted from the cover's colours that breathes with the bass.
 - **Synced lyrics** (press L): lines light up word by word as they're sung, the view follows the song, long instrumental breaks show animated dots, and clicking a line jumps there. Per-song timing can be nudged if lyrics run early or late. Lyrics come from LRCLIB, a free and open lyrics library, with YouTube Music's plain lyrics as a fallback. Local files use a matching `.lrc` file or lyrics inside their tags.
+- **Karaoke** (press K, or the Karaoke pill next to Edge light in the full-screen player): the voice is taken out of the song, or left in quietly as a **Guide**, and the words fill the middle of the screen, each line lighting up as it's sung, with dots counting you in before the first line and through long breaks. The bass stays at full strength. A mono recording has no voice to separate, and Vyse Music says so.
 - **Edge light**: while the full-screen player shows lyrics, a neon line of light runs round the window. Its colours travel round the edge, it swells with the bass and flashes on the beat, and it dims while paused. Settings → Lyrics has the colours (six presets, rainbow, the cover's colours, or two of your own), speed, glow and the pulse, with a live preview.
 - **Equalizer**: 10 bands, a preamp and 11 presets, with a live response curve. A look-ahead peak limiter keeps boosts from clipping: it sees a peak 5 ms before it plays and turns down only that moment, smoothly, and leaves everything under the ceiling bit for bit as it was.
-- **Crossfade** from 1 to 12 seconds, or **gapless** playback when it's off: the next song is buffered ahead of time and starts the moment the last one ends. Albums play through without fading unless you ask.
+- **Crossfade** from 1 to 12 seconds, or **gapless** playback when it's off: the next song is buffered ahead of time and starts the moment the last one ends. Albums play through without fading unless you ask. **Smart transitions** (on by default) listens to how each song really ends: the crossfade starts as it fades out or goes quiet instead of a set time before the end, and with crossfade off the silence at the end is skipped.
+- **Song Moments**: while a song plays, press B (or the sparkle next to its name) where the best part starts and again where it ends, from 5 seconds to a minute. The seek bar lights the moment up, the song's menu can jump straight to it, and the **Moments** page plays them all back to back as a mix, each one fading into the next. Seek outside a moment and the song simply plays on.
 - **Volume levelling**: every song plays at about the same loudness, using YouTube's loudness data or ReplayGain tags in your files.
 - **Pure sound** (Settings → Playback, or the Speed & sound panel): songs play exactly as they come, with the equalizer, levelling, speed and reverb stepped aside. Their settings wait and come back when you turn it off. Songs already stream at the best quality YouTube Music offers you (Opus at about 130 to 160 kbps and 48 kHz, or about 256 kbps with a connected Premium account), and your own files play at their full quality.
 - **Mini player**: a small always-on-top window with the cover, controls and progress. Drag it anywhere; it remembers where. It can open on its own when you minimise Vyse Music.
@@ -115,6 +119,8 @@ Every number on screen is real: it comes from your history, the music as it play
 | Ctrl + N | New playlist |
 | F | Full-screen player |
 | L | Lyrics |
+| K | Karaoke |
+| B | Mark the best part of a song (press where it starts, then where it ends) |
 | F11 | Make the window full screen |
 | Ctrl + , | Settings |
 | Alt + ← / → | Back / forward |

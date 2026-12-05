@@ -7,6 +7,7 @@ import { CountUp, EmptyState, PageTitle, SectionTitle } from "@/components/commo
 import { Chip, Glow, Tile } from "@/components/home/Tile";
 import { ORIGIN_COLOR, ORIGIN_LABEL, yearRange } from "@/imports/labels";
 import { navigate } from "@/nav/store";
+import { RewindShelf } from "@/rewind/RewindShelf";
 import { usePlayer } from "@/player/store";
 import { useSearch } from "@/search/store";
 import { classifyScore } from "@shared/matching";
@@ -232,6 +233,8 @@ export function ListeningPage() {
         <Stat label={one(totals.artists, "artist", "artists")} value={totals.artists} index={3} />
         <Stat label="listening since" value={since} format={(n) => String(Math.round(n))} index={4} />
       </div>
+
+      <RewindShelf className="mt-9" />
 
       {insights.years.length > 1 && (
         <section className="mt-9">

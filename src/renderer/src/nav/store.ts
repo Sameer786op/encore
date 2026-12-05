@@ -5,6 +5,7 @@ export type Route =
   | { name: "search" }
   | { name: "library" }
   | { name: "liked" }
+  | { name: "moments" }
   | { name: "history" }
   | { name: "playlist"; id: string }
   | { name: "album"; id: string }

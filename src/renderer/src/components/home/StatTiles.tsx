@@ -14,8 +14,9 @@ import { Glow, TileHead, Texture, Tile } from "./Tile";
 
 const percent = (change: number) => `${Math.round(Math.abs(change) * 100)}%`;
 
-function versus(change: number | null): string {
+function versus(minutes: number, change: number | null): string {
   if (change === null) return "This month so far";
+  if (minutes === 0) return "Nothing yet this month";
   if (Math.abs(change) < 0.005) return "Same as last month";
   return `${change > 0 ? "Up" : "Down"} ${percent(change)} on last month`;
 }
@@ -41,7 +42,7 @@ export function MinutesStat({ month, faces, height, index = 0 }: { month: MonthM
             ))}
           </div>
         )}
-        <span className="text-[11.5px] font-semibold leading-[1.3] text-ink-2">{versus(month.change)}</span>
+        <span className="text-[11.5px] font-semibold leading-[1.3] text-ink-2">{versus(month.minutes, month.change)}</span>
       </div>
     </Tile>
   );

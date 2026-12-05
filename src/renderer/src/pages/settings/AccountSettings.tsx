@@ -17,7 +17,7 @@ import { needsSpotifyApp, SpotifyAppSetup, useSpotifyApp, type SpotifyApp } from
 const WHAT: Record<AccountService, string> = {
   spotify: "Your playlists and Liked Songs, kept up to date here.",
   youtube: "Your playlists and Liked Music, kept up to date here.",
-  apple: "Your library playlists, kept up to date here.",
+  apple: "Your library playlists, kept up to date here. Needs an Apple Music subscription.",
 };
 
 function statusLine(account: AccountStatus): string {

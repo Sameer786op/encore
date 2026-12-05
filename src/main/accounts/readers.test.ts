@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AppleProvider } from "./apple";
+import { AppleProvider, NO_SUBSCRIPTION } from "./apple";
 import type { ApiAuth, Fetch } from "./http";
 import { AccountRefusedError, SignedOutError } from "./provider";
 import { SpotifyProvider } from "./spotify";
@@ -130,5 +130,19 @@ describe("AppleProvider", () => {
   it("is signed out when the storefront can't be read", async () => {
     await expect(new AppleProvider(tokens(), fakeFetch({ [`${AMP}/v1/me/storefront`]: 403 })).whoAmI()).rejects.toBeInstanceOf(SignedOutError);
     expect(await new AppleProvider(tokens(), fakeFetch({ [`${AMP}/v1/me/storefront`]: { data: [{ id: "in" }] } })).whoAmI()).toEqual({});
+  });
+
+  it("says so when the Apple ID has no Apple Music subscription, which Apple needs to share a library", async () => {
+    const fetch = fakeFetch({
+      [`${AMP}/v1/me/storefront`]: { data: [{ id: "in" }] },
+      [`${AMP}/v1/me/account?meta=subscription`]: { data: [], meta: { subscription: { active: false, storefront: "in" } } },
+    });
+    await expect(new AppleProvider(tokens(), fetch).whoAmI()).rejects.toThrow(NO_SUBSCRIPTION);
+    await expect(new AppleProvider(tokens(), fetch).whoAmI()).rejects.toBeInstanceOf(AccountRefusedError);
+    const subscribed = fakeFetch({
+      [`${AMP}/v1/me/storefront`]: { data: [{ id: "in" }] },
+      [`${AMP}/v1/me/account?meta=subscription`]: { data: [], meta: { subscription: { active: true } } },
+    });
+    expect(await new AppleProvider(tokens(), subscribed).whoAmI()).toEqual({});
   });
 });

@@ -122,6 +122,9 @@ try {
   );
 
   // gapless: no fade, the next song is ready and starts right as this one ends
+  // (Smart transitions off for this: it rightly moves on early through a silent ending; it has its own test)
+  const smart = win.locator('[role="switch"][aria-label="Smart transitions"]');
+  if ((await smart.getAttribute("aria-checked")) === "true") await smart.click();
   await win.locator('input[aria-label="Crossfade length"]').fill("0");
   await sleep(300);
   const beforeGapless = await state();

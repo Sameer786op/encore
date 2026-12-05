@@ -13,6 +13,7 @@ export const IPC = {
   loudness: "catalog:loudness",
   quality: "catalog:quality",
   problem: "catalog:problem",
+  reachable: "catalog:reachable",
 
   libraryGet: "library:get",
   libraryChanged: "library:changed",
@@ -26,6 +27,8 @@ export const IPC = {
   reorderPlaylist: "library:reorder-playlist",
   recordPlay: "library:record-play",
   clearHistory: "library:clear-history",
+  setMoment: "library:set-moment",
+  removeMoment: "library:remove-moment",
 
   importFromLink: "imports:from-link",
   importPickFile: "imports:pick-file",
@@ -45,6 +48,10 @@ export const IPC = {
   historyPlaysOf: "history:plays-of",
   historyTopPlaylist: "history:top-playlist",
   historyRemoveImported: "history:remove-imported",
+  historyRewindMonths: "history:rewind-months",
+  historyRewind: "history:rewind",
+  historySaveRewindImage: "history:save-rewind-image",
+  historyShowRewindImage: "history:show-rewind-image",
 
   localState: "local:state",
   localStateChanged: "local:state-changed",
@@ -55,6 +62,7 @@ export const IPC = {
   localShowInFolder: "local:show-in-folder",
 
   lyricsGet: "lyrics:get",
+  lyricsSearch: "lyrics:search",
 
   nowPlayingPublish: "now-playing:publish",
   nowPlayingUpdate: "now-playing:update",
@@ -103,6 +111,8 @@ export const IPC = {
   scrobbleDisconnect: "scrobble:disconnect",
 
   appOpenDataFolder: "app:open-data-folder",
+  appStartup: "app:startup",
+  appSetStartup: "app:set-startup",
   appToggleFullScreen: "app:toggle-full-screen",
   appConfigure: "app:configure",
   appSetTheme: "app:set-theme",

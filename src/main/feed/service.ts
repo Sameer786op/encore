@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AlbumSummary, ArtistDetails, ArtistSummary, DailyMix, FeedStatus, HomeFeed, ReleaseItem, RemotePlaylist, Track } from "@shared/types";
 import { trackId } from "@shared/types";
-import { moodById, type Mood, type MoodId } from "@shared/moods";
+import { MOODS, moodById, type Mood, type MoodId } from "@shared/moods";
 import type { Library } from "../library/library";
 import type { Matcher } from "../matching/matcher";
 import { classify } from "../matching/score";
@@ -437,6 +437,18 @@ export class FeedService {
     const home = this.stored();
     if (home) this.changed(home);
     return mix;
+  }
+
+  /** which moods these songs suit, weighted by how often each was played: biggest first, each with its share */
+  async moodsOf(songs: { track: Track; plays: number }[]): Promise<{ id: MoodId; share: number }[]> {
+    const tagged = await mapLimit(songs, 3, async (song) => ({ ...song, tags: await this.songMoods(song.track.sourceId) }));
+    const known = tagged.filter((s) => s.tags.length > 0);
+    const total = known.reduce((sum, s) => sum + s.plays, 0);
+    if (total === 0) return [];
+    return MOODS.map((mood) => ({ id: mood.id, share: known.filter((s) => suits(s, mood)).reduce((sum, s) => sum + s.plays, 0) / total }))
+      .filter((m) => m.share > 0)
+      .sort((a, b) => b.share - a.share)
+      .slice(0, 3);
   }
 
   /** the tuning chips for a song, kept for a month since a song's moods don't change */

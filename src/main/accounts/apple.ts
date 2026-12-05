@@ -1,10 +1,14 @@
 import { getJson, type ApiAuth, type Fetch } from "./http";
-import { SignedOutError, type AccountProvider, type RemotePlaylist, type RemoteSong } from "./provider";
+import { AccountRefusedError, SignedOutError, type AccountProvider, type RemotePlaylist, type RemoteSong } from "./provider";
 
 // Reads an Apple Music library through the same API music.apple.com uses, with
 // the tokens that page holds once you've signed in there.
 
 const API = "https://amp-api.music.apple.com";
+
+/** Apple shares a library only with a subscription; without one every library call answers 400 "Insufficient Privileges" */
+export const NO_SUBSCRIPTION =
+  "Apple only shares your library with an Apple Music subscription, and this Apple ID doesn't have one. You can still bring Apple Music playlists over from Import: paste a playlist link, or add your Apple data export.";
 
 interface Page<T> {
   data?: T[];
@@ -60,6 +64,9 @@ export class AppleProvider implements AccountProvider {
     // Apple's web API doesn't share your name; being able to read your storefront means you're signed in
     const storefront = await this.get<Page<unknown>>("/v1/me/storefront");
     if (!storefront?.data?.length) throw new SignedOutError("No Apple Music account");
+    // a signed-in Apple ID isn't enough: say so plainly rather than failing on the library later
+    const account = await this.get<{ meta?: { subscription?: { active?: boolean } } }>("/v1/me/account?meta=subscription").catch(() => null);
+    if (account?.meta?.subscription?.active === false) throw new AccountRefusedError(NO_SUBSCRIPTION);
     return {};
   }
 

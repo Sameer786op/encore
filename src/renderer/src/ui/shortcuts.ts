@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { GLOBAL_COMMANDS, globalKeysFor, parseCombo, type GlobalCommand, type GlobalKeyState } from "@shared/shortcuts";
 import { SEARCH_INPUT_ID } from "@/components/TopBar";
 import { useLibrary } from "@/library/store";
+import { useMoments } from "@/moments/store";
 import { navigate, useNav } from "@/nav/store";
 import { currentItem } from "@/player/queue";
 import { usePlayer } from "@/player/store";
@@ -47,6 +48,7 @@ export const COMMANDS: ShortcutCommand[] = [
   { id: "shuffle", label: "Shuffle on or off", group: "Playback", keys: ["Ctrl+S"], run: () => player().toggleShuffle() },
   { id: "repeat", label: "Repeat", group: "Playback", keys: ["Ctrl+R"], run: () => player().cycleRepeat() },
   { id: "like", label: "Like the song that's playing", group: "Playback", keys: ["Ctrl+Shift+L"], run: toggleLikeCurrent },
+  { id: "moment", label: "Mark the best part (press where it starts, then where it ends)", group: "Playback", keys: ["B"], run: () => useMoments.getState().toggleMark() },
   { id: "volumeUp", label: "Volume up", group: "Volume", keys: ["Ctrl+ArrowUp"], run: () => player().setVolume(player().volume + 0.05) },
   { id: "volumeDown", label: "Volume down", group: "Volume", keys: ["Ctrl+ArrowDown"], run: () => player().setVolume(player().volume - 0.05) },
   { id: "mute", label: "Mute", group: "Volume", keys: ["M"], run: () => player().toggleMute() },
@@ -60,6 +62,20 @@ export const COMMANDS: ShortcutCommand[] = [
       const view = useView.getState();
       if (view.fullscreen && view.lyrics) view.closeFullscreen();
       else view.openFullscreen(true);
+    },
+  },
+  {
+    id: "karaoke",
+    label: "Karaoke",
+    group: "View",
+    keys: ["K"],
+    run: () => {
+      const view = useView.getState();
+      const { karaoke, setKaraoke } = player();
+      // in karaoke already: back to the full-screen player as it was
+      if (karaoke !== null && view.fullscreen) return setKaraoke(null);
+      setKaraoke("none");
+      view.openFullscreen(true);
     },
   },
   {

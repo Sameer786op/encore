@@ -69,6 +69,10 @@ const TrackRow = memo(function TrackRow({ track, index, isCurrent, isPlaying, nu
       className={cn(
         // no stripes: a soft fill under the pointer, and the playing song lit in the accent from the left
         "group grid items-center gap-4 rounded-[14px] px-3 py-[5px] outline-none transition-colors duration-200 hover:bg-[var(--row-hover)] focus-visible:bg-[var(--row-hover)]",
+        // rows off screen are skipped when the page repaints (hover, covers arriving), which kept long lists
+        // from scrolling at the screen's rate; a row's content is 40px tall (50px with its padding), so the
+        // page keeps its true height and the scrollbar never jumps
+        "[contain-intrinsic-size:auto_40px] [content-visibility:auto]",
         isCurrent && "bg-[linear-gradient(90deg,rgb(var(--accent-rgb)/0.16),rgb(var(--accent-rgb)/0.03)_55%,transparent)] shadow-[inset_0_0_0_1px_rgb(var(--accent-rgb)/0.16)]",
         showAlbum ? "grid-cols-[28px_minmax(0,4fr)_minmax(0,3fr)_auto_auto_auto]" : "grid-cols-[28px_minmax(0,1fr)_auto_auto_auto]",
       )}

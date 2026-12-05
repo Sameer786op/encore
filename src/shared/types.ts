@@ -156,6 +156,19 @@ export interface Playlist {
   synced?: { service: AccountService; remoteId: string };
 }
 
+/** opening Vyse Music when Windows starts */
+export interface StartupStatus {
+  /** an installed copy, which can do this (not one from the Microsoft Store, run from source, or under test) */
+  available: boolean;
+  /** Windows opens it at sign-in */
+  on: boolean;
+  /** this run was opened that way, so nothing starts playing by itself */
+  openedAtLogin: boolean;
+}
+
+/** the reason a song couldn't play when nothing could reach YouTube at all: the player waits on the song instead of skipping */
+export const NO_CONNECTION = "there's no internet connection";
+
 // ---- connected accounts: playlists brought over from Spotify, YouTube Music and Apple Music ----
 
 export type AccountService = "spotify" | "youtube" | "apple";
@@ -236,7 +249,21 @@ export interface LibrarySnapshot {
   history: HistoryEntry[];
   albums: SavedAlbum[];
   artists: SavedArtist[];
+  /** the best part of each song you marked, newest first */
+  moments: SongMoment[];
 }
+
+/** the part of a song you marked as its best (the drop, a verse): where it starts and ends, in seconds */
+export interface SongMoment {
+  track: Track;
+  start: number;
+  end: number;
+  savedAt: string;
+}
+
+/** how short and how long a moment can be, in seconds */
+export const MOMENT_MIN_S = 5;
+export const MOMENT_MAX_S = 60;
 
 
 // ---- importing music from other services ----
@@ -333,6 +360,35 @@ export interface TopSong {
   source: SourceTrack;
 }
 
+/** a month you listened in, for Rewind */
+export interface RewindMonth {
+  year: number;
+  /** 1 to 12 */
+  month: number;
+  ms: number;
+  plays: number;
+}
+
+/** a month of your listening, told as a story */
+export interface Rewind {
+  year: number;
+  month: number;
+  totals: { ms: number; plays: number; songs: number; artists: number; days: number };
+  /** how long you listened the month before, or null when you didn't */
+  previousMs: number | null;
+  topSongs: TopSong[];
+  /** each with the cover of their song you played most, when there is one */
+  topArtists: { name: string; plays: number; ms: number; artwork?: string }[];
+  /** the day you listened most, as a local date (2026-11-14) */
+  bestDay: { date: string; ms: number } | null;
+  /** plays at each hour of the day, 0 to 23, your time */
+  hours: number[];
+  /** songs you played for the first time ever this month, and the one you played most */
+  discoveries: { count: number; top: TopSong | null };
+  /** the moods YouTube Music says your top songs suit, biggest first, each with its share of those plays */
+  moods: { id: MoodId; share: number }[];
+}
+
 export interface ListeningInsights {
   totals: { plays: number; ms: number; songs: number; artists: number; firstAt?: string; lastAt?: string };
   sources: HistorySource[];
@@ -366,6 +422,24 @@ export interface Lyrics {
   /** time-synced lines, when we have them */
   synced: LyricLine[] | null;
   plain: string | null;
+}
+
+/** a word of a lyric line, marked when it's one of the words searched for */
+export interface LyricWord {
+  text: string;
+  hit: boolean;
+}
+
+/** a song found by a line of its lyrics */
+export interface LyricMatch {
+  track: Track;
+  /** the line or lines that hold the words searched */
+  lines: LyricWord[][];
+  /** the lines sung just before and after, for context */
+  before: string | null;
+  after: string | null;
+  /** seconds into the song where the first of those lines is sung; null when the lyrics have no timing */
+  time: number | null;
 }
 
 // ---- what's playing, shared with the mini player and Discord ----
@@ -487,6 +561,8 @@ export interface WindowState {
   maximized: boolean;
   fullScreen: boolean;
   focused: boolean;
+  /** on screen, not hidden in the tray */
+  visible: boolean;
 }
 
 /** everything the UI can ask the main process for, exposed as `window.encore` */
@@ -509,8 +585,10 @@ export interface EncoreApi {
     quality(trackId: string): Promise<StreamQuality | null>;
     /** resolves and caches the stream ahead of time so the next track starts instantly */
     prefetch(trackId: string): Promise<void>;
-    /** why a YouTube song couldn't play, in plain words, or null when there's nothing to say */
+    /** why a YouTube song couldn't play, in plain words, or null when there's nothing to say; NO_CONNECTION when the internet is gone */
     problem(trackId: string): Promise<string | null>;
+    /** whether YouTube answers at all, to know when the internet is back */
+    reachable(): Promise<boolean>;
   };
   library: {
     get(): Promise<LibrarySnapshot>;
@@ -525,6 +603,9 @@ export interface EncoreApi {
     recordPlay(track: Track, playedMs: number): Promise<void>;
     clearHistory(): Promise<void>;
     setAlbumSaved(album: AlbumSummary, saved: boolean): Promise<void>;
+    /** mark a song's best part; a song has one, so this replaces any it had */
+    setMoment(track: Track, start: number, end: number): Promise<void>;
+    removeMoment(trackId: string): Promise<void>;
   };
   imports: {
     /** read a Spotify, Apple Music or YouTube link and start matching it */
@@ -553,6 +634,13 @@ export interface EncoreApi {
     /** how long you listened each time you played a song, in ms, newest first */
     playsOf(trackId: string): Promise<number[]>;
     playlistFromTopSongs(limit: number): Promise<ImportJob>;
+    /** the months you listened in, newest first */
+    rewindMonths(): Promise<RewindMonth[]>;
+    rewind(year: number, month: number): Promise<Rewind>;
+    /** save part of the window (the Rewind poster) as a PNG the user picks a place for; the path, or null when cancelled */
+    saveRewindImage(rect: { x: number; y: number; width: number; height: number }, name: string): Promise<string | null>;
+    /** show the last saved Rewind image in its folder */
+    showRewindImage(): Promise<void>;
     removeImported(origin: ImportOrigin): Promise<void>;
   };
   local: {
@@ -566,6 +654,8 @@ export interface EncoreApi {
   };
   lyrics: {
     get(track: Track): Promise<Lyrics | null>;
+    /** songs whose lyrics hold a remembered line, best first; empty when the words don't read like one */
+    search(query: string): Promise<LyricMatch[]>;
   };
   nowPlaying: {
     /** the main window shares what's playing */
@@ -637,6 +727,9 @@ export interface EncoreApi {
   };
   app: {
     openDataFolder(): Promise<void>;
+    /** whether Vyse Music opens when Windows starts, and whether this run was opened that way */
+    startup(): Promise<StartupStatus>;
+    setStartup(on: boolean): Promise<StartupStatus>;
     /** true when the window is now full screen */
     toggleFullScreen(): Promise<boolean>;
     /** backgroundPlay: closing the window while music plays keeps it going from the system tray */

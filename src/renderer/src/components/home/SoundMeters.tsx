@@ -5,7 +5,6 @@ import { PlayingBars } from "@/components/PlayingBars";
 import { soundLabel } from "@/player/quality";
 import { usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
-import { cn } from "@/lib/cn";
 import { rampAt } from "@/ui/ramp";
 import { TileHead, Tile } from "./Tile";
 import { useLiveLevels } from "./hooks";
@@ -14,6 +13,11 @@ import { useLiveLevels } from "./hooks";
 // sound chain at a glance (it opens Speed & sound).
 
 const SEGMENTS = 16;
+/** how often the meters move; quick enough to feel live without a fade between readings */
+const METER_FPS = 30;
+/** unlit segments are dimmed by colour, never by opacity: switching opacity on and off makes Chromium rebuild
+ *  the whole page's layers on every reading, which cost Home about a quarter of its frames */
+const UNLIT = "color-mix(in srgb, var(--color-ink-3) 25%, transparent)";
 
 function Meter({ icon, label, hint, level }: { icon: React.ReactNode; label: string; hint: string; level: number }) {
   const lit = Math.round(level * SEGMENTS);
@@ -23,7 +27,7 @@ function Meter({ icon, label, hint, level }: { icon: React.ReactNode; label: str
       <b className="w-[58px] text-[12.5px] font-bold">{label}</b>
       <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)} className="ml-auto flex gap-[2.5px]">
         {Array.from({ length: SEGMENTS }, (_, i) => (
-          <i key={i} className={cn("h-[18px] w-[5px] rounded-[2px] transition-[opacity] duration-100", i >= lit && "opacity-25")} style={{ background: i < lit ? rampAt(i / (SEGMENTS - 1)) : "var(--color-ink-3)" }} />
+          <i key={i} className="h-[18px] w-[5px] rounded-[2px]" style={{ background: i < lit ? rampAt(i / (SEGMENTS - 1)) : UNLIT }} />
         ))}
       </div>
     </div>
@@ -34,7 +38,7 @@ export function SoundMeters({ height, index = 0 }: { height: number; index?: num
   const status = usePlayer((s) => s.status);
   const pure = useSettings((s) => s.pureSound);
   const levelling = useSettings((s) => s.levelling);
-  const levels = useLiveLevels();
+  const levels = useLiveLevels(METER_FPS);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);

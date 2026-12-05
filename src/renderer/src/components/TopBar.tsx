@@ -40,6 +40,10 @@ function SearchBox() {
   const submit = useSearch((s) => s.submit);
   const input = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
+  // focused for you (Search in the sidebar, the shortcut) over results already showing: the list waits
+  // until you type, click into the box or press ↓, so it doesn't cover what you came back to
+  const [quiet, setQuiet] = useState(false);
+  const pointerFocus = useRef(false);
   const [suggestions, setSuggestions] = useState<SearchSuggestions>(NO_SUGGESTIONS);
   const [highlight, setHighlight] = useState(-1);
   const searchKeys = keysFor(useSettings((s) => s.shortcuts)).search[0];
@@ -47,7 +51,7 @@ function SearchBox() {
   // fetch suggestions as the user types
   useEffect(() => {
     const q = query.trim();
-    if (!q || !focused) return setSuggestions(NO_SUGGESTIONS);
+    if (!q || !focused || quiet) return setSuggestions(NO_SUGGESTIONS);
     let cancelled = false;
     const timer = setTimeout(() => {
       window.encore.catalog
@@ -59,13 +63,13 @@ function SearchBox() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, focused]);
+  }, [query, focused, quiet]);
 
   // searches YouTube Music suggests, then songs, artists, albums and playlists to open right away
   const options: Option[] = query.trim()
     ? [...suggestions.queries.map((value) => ({ type: "query" as const, value })), ...suggestions.items.map((item) => ({ type: "item" as const, item }))]
     : recent.slice(0, 6).map((value) => ({ type: "query" as const, value }));
-  const open = focused && options.length > 0;
+  const open = focused && !quiet && options.length > 0;
   const firstItem = options.findIndex((o) => o.type === "item");
   useEffect(() => setHighlight(-1), [query, focused]);
 
@@ -106,14 +110,32 @@ function SearchBox() {
           value={query}
           placeholder="Search songs, artists, albums"
           spellCheck={false}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setTimeout(() => setFocused(false), 120)}
+          onMouseDown={() => {
+            pointerFocus.current = true;
+            setQuiet(false);
+          }}
+          onFocus={(e) => {
+            const forYou = !pointerFocus.current && query.trim() !== "";
+            setQuiet(forYou);
+            // typing then starts a new search, as after Ctrl+K, rather than adding to the start of the old one
+            if (forYou) e.currentTarget.select();
+            pointerFocus.current = false;
+            setFocused(true);
+          }}
+          onBlur={() => {
+            pointerFocus.current = false;
+            setTimeout(() => setFocused(false), 120);
+          }}
           onChange={(e) => {
+            setQuiet(false);
             setQuery(e.target.value);
             if (route.name !== "search") navigate({ name: "search" });
           }}
           onKeyDown={(e) => {
-            if (e.key === "ArrowDown" && open) {
+            if (e.key === "ArrowDown" && quiet) {
+              e.preventDefault();
+              setQuiet(false);
+            } else if (e.key === "ArrowDown" && open) {
               e.preventDefault();
               setHighlight((h) => Math.min(options.length - 1, h + 1));
             } else if (e.key === "ArrowUp" && open) {
@@ -125,7 +147,7 @@ function SearchBox() {
               input.current?.blur();
             }
           }}
-          className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3"
+          className="h-full min-w-0 flex-1 truncate bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3"
         />
         {query && (
           <button

@@ -8,6 +8,8 @@ export interface Settings {
   crossfadeSeconds: number;
   /** when off, songs from the same album play back to back without fading */
   crossfadeSameAlbum: boolean;
+  /** the next song starts where this one really ends (a fade-out or silence), not a set time before the end of the file */
+  smartTransitions: boolean;
   /** play every song at about the same loudness */
   levelling: boolean;
   /** play songs exactly as they come: the EQ, levelling, speed and reverb step aside (and keep their settings) */
@@ -64,6 +66,7 @@ const STORAGE_KEY = "encore.settings.v1";
 export const DEFAULT_SETTINGS: Settings = {
   crossfadeSeconds: 0,
   crossfadeSameAlbum: false,
+  smartTransitions: true,
   levelling: true,
   pureSound: false,
   eq: DEFAULT_EQ,
