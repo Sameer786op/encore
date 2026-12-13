@@ -14,7 +14,7 @@ Store copies are signed by Microsoft, so nobody sees "Windows protected your PC"
 
    Set `appx.displayName` to the name you reserved.
 2. Run `npm run dist:store`. It makes `release/Vyse-Music-Store-<version>.appx`.
-3. `npm run icons` re-makes the Store logos in `build/appx` (with the app icon) from `resources/logo-source.webp` if the logo changes.
+3. `npm run icons` re-makes the Store logos in `build/appx` (with the white app icon) from `resources/logo-white.webp` if the logo changes.
 
 The package isn't signed on this computer, so it can't be installed by double-clicking. The Store signs it when you submit.
 

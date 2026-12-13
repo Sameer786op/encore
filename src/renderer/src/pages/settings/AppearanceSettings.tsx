@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { Check, ImagePlus, Pipette, Trash2 } from "lucide-react";
+import { APP_ICONS } from "@shared/types";
 import { Logo } from "@/components/Logo";
 import { Segmented } from "@/components/common";
 import { cn } from "@/lib/cn";
@@ -10,8 +11,8 @@ import { ACCENTS } from "@/ui/colors";
 import { toast } from "@/ui/toast";
 
 // Settings → Appearance: Ember (dark) or Moss (light), the accent colour
-// (which also recolours the logo and the signature gradient), what fills the
-// background, and how the glass looks.
+// (which also recolours the signature gradient), the app icon (white or
+// black), what fills the background, and how the glass looks.
 
 /** a setting whose control needs the full width, below its title */
 function Block({ title, body, action, children }: { title: string; body?: ReactNode; action?: ReactNode; children?: ReactNode }) {
@@ -157,9 +158,12 @@ function AccentPicker() {
 
   return (
     <div className="flex items-center gap-5">
-      <div className="relative shrink-0">
-        <Logo className="size-14 drop-shadow-[0_8px_18px_rgb(var(--accent-rgb)/0.45)]" />
-      </div>
+      {/* the signature gradient in this accent */}
+      <div
+        aria-hidden
+        className="relative size-14 shrink-0 rounded-full shadow-[0_8px_22px_rgb(var(--accent-rgb)/0.45),inset_0_1px_1px_rgb(255_255_255/0.45),inset_0_-6px_14px_rgb(0_0_0/0.25)] transition-[background] duration-500"
+        style={{ background: "radial-gradient(60% 50% at 32% 26%, rgb(255 255 255 / 0.5), transparent 70%), linear-gradient(135deg, var(--logo-1), var(--logo-2) 55%, var(--logo-3))" }}
+      />
       <div className="min-w-0 flex-1">
         <div role="radiogroup" aria-label="Accent color" className="flex flex-wrap items-center gap-3">
           {ACCENTS.map((a) => (
@@ -193,6 +197,34 @@ function AccentPicker() {
           {accent === "custom" && <span className="ml-1.5 font-mono uppercase">{custom}</span>}
         </div>
       </div>
+    </div>
+  );
+}
+
+const ICON_NAMES = { white: "White", black: "Black" } as const;
+
+/** the white tile or the black one, for the logo here and the icon on the taskbar, tray and shortcuts */
+function AppIconPicker() {
+  const picked = useSettings((s) => s.appIcon);
+  const update = useSettings((s) => s.update);
+  return (
+    <div role="radiogroup" aria-label="App icon" className="flex gap-4">
+      {APP_ICONS.map((icon) => {
+        const on = picked === icon;
+        return (
+          <button key={icon} role="radio" aria-checked={on} onClick={() => !on && update({ appIcon: icon })} className="pressable group flex flex-col items-center">
+            <div className={cn("rounded-[19px] p-[3px] ring-2 transition-[box-shadow] duration-300", on ? "ring-accent" : "ring-transparent group-hover:ring-white/15")}>
+              <motion.div animate={{ scale: on ? 1 : 0.94 }} transition={{ type: "spring", stiffness: 380, damping: 26 }}>
+                <Logo icon={icon} className="size-[72px] drop-shadow-[0_8px_16px_rgb(0_0_0/0.35)]" />
+              </motion.div>
+            </div>
+            <div className={cn("mt-2 flex items-center gap-1.5 text-[12.5px] font-medium", on ? "text-ink" : "text-ink-2")}>
+              {on && <Check className="size-3.5 text-accent-ink" strokeWidth={3} />}
+              {ICON_NAMES[icon]}
+            </div>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -361,6 +393,9 @@ export function AppearanceSettings() {
       </Block>
       <Block title="Color" body="Recolours buttons and highlights.">
         <AccentPicker />
+      </Block>
+      <Block title="App icon" body="The logo in the app, and the icon on the taskbar, in the tray and on the Start menu and desktop shortcuts.">
+        <AppIconPicker />
       </Block>
       <BackgroundSettings />
       <GlassSettings />

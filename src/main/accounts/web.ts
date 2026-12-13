@@ -53,7 +53,7 @@ export class AccountWeb {
   private windows = new Set<BrowserWindow>();
   private disposed = false;
 
-  constructor(private readonly options: { parent: () => BrowserWindow | null; icon: string }) {}
+  constructor(private readonly options: { parent: () => BrowserWindow | null; icon: () => string }) {}
 
   private session(service: WebService): Session {
     const existing = this.sessions.get(service);
@@ -116,7 +116,7 @@ export class AccountWeb {
       minWidth: 420,
       minHeight: 560,
       title: `Sign in to ${ACCOUNT_NAMES[service]} · Vyse Music`,
-      icon: this.options.icon,
+      icon: this.options.icon(),
       autoHideMenuBar: true,
       backgroundColor: "#ffffff",
       webPreferences: { ...SECURE, session: ses },

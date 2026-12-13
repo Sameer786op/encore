@@ -38,6 +38,12 @@ export class BackgroundTray {
     this.refresh();
   }
 
+  /** the app icon changed */
+  setIcon(path: string): void {
+    this.options.icon = path;
+    this.tray?.setImage(trayImage(path));
+  }
+
   hide(): void {
     this.tray?.destroy();
     this.tray = null;

@@ -103,7 +103,10 @@ export function connectAppearance({ mini = false }: { mini?: boolean } = {}): ()
     applyGlass(settings);
   };
   applyAll();
-  if (!mini) void window.encore.app.setTheme(useSettings.getState().theme);
+  if (!mini) {
+    void window.encore.app.setTheme(useSettings.getState().theme);
+    void window.encore.app.setIcon(useSettings.getState().appIcon);
+  }
 
   const onSystemChange = () => applyAll();
   reduceTransparency?.addEventListener("change", onSystemChange);
@@ -113,6 +116,7 @@ export function connectAppearance({ mini = false }: { mini?: boolean } = {}): ()
     if (themeChanged || s.accent !== prev.accent || s.customAccent !== prev.customAccent || s.glass !== prev.glass || s.glassAreas !== prev.glassAreas) applyAll();
     if (mini) return;
     if (themeChanged) void window.encore.app.setTheme(s.theme);
+    if (s.appIcon !== prev.appIcon) void window.encore.app.setIcon(s.appIcon);
   });
   return () => {
     stop();

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { GlobalKeysConfig } from "@shared/shortcuts";
-import type { MiniConfig } from "@shared/types";
+import type { AppIconChoice, MiniConfig } from "@shared/types";
 import { DEFAULT_EQ, type EqSettings } from "@/audio/eq";
 
 export interface Settings {
@@ -35,6 +35,8 @@ export interface Settings {
   /** with custom glass: how see-through (0-100) and how blurred (px) each area is */
   glassAreas: Record<GlassArea, { opacity: number; blur: number }>;
   theme: "dark" | "light" | "system";
+  /** the logo in the app and the icon on the taskbar, in the tray and on the shortcuts: the white tile or the black one */
+  appIcon: AppIconChoice;
   /** a preset id from ui/colors, or "custom" for customAccent */
   accent: string;
   customAccent: string;
@@ -84,6 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
     panels: { opacity: 30, blur: 22 },
   },
   theme: "dark",
+  appIcon: "white",
   accent: "ember",
   customAccent: "#ff5a1f",
   background: "signature",

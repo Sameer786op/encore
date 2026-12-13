@@ -736,6 +736,8 @@ export interface EncoreApi {
     configure(config: { backgroundPlay: boolean }): Promise<void>;
     /** the window frame, title bar buttons and native dialogs follow this */
     setTheme(theme: ThemeSetting): Promise<void>;
+    /** the icon on the taskbar, in the tray and on the Start menu and desktop shortcuts */
+    setIcon(icon: AppIconChoice): Promise<void>;
     /** asks for a picture and keeps a copy; resolves to its address, or null if none was picked */
     pickWallpaper(): Promise<string | null>;
     clearWallpaper(): Promise<void>;
@@ -762,6 +764,10 @@ export interface EncoreApi {
 export const MEDIA_SCHEME = "encore-media";
 
 export type ThemeSetting = "dark" | "light" | "system";
+
+/** the app icon: the white tile the program comes with, or the black one */
+export type AppIconChoice = "white" | "black";
+export const APP_ICONS: AppIconChoice[] = ["white", "black"];
 
 /** the URL the audio element plays; the main process proxies it to the real stream */
 export function mediaUrl(track: Pick<Track, "source" | "sourceId">, attempt = 0): string {

@@ -61,6 +61,7 @@ import { configureYouTube, createYouTube } from "./youtube/client";
 import { usePremiumAccount } from "./youtube/premium";
 import { problemWith, resolveAudio } from "./youtube/streams";
 import icon from "../../resources/icon.png?asset";
+import iconBlack from "../../resources/icon-black.png?asset";
 
 registerMediaScheme();
 
@@ -161,7 +162,7 @@ function notifyReleases(releases: ReleaseItem[]): void {
       releases.length === 1
         ? `${first.album.title}${first.album.kind ? ` \u00b7 ${first.album.kind}` : ""}`
         : `From ${artists.slice(0, 3).join(", ")}${artists.length > 3 ? " and more" : ""}`,
-    icon,
+    icon: appearance.iconPath,
     silent: false,
   });
   notification.on("click", () => {
@@ -175,7 +176,7 @@ function notifyReleases(releases: ReleaseItem[]): void {
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     title: "Vyse Music",
-    icon,
+    icon: appearance.iconPath,
     width: 1320,
     height: 840,
     minWidth: 960,
@@ -215,7 +216,7 @@ function createWindow(): BrowserWindow {
       new Notification({
         title: "Vyse Music is still playing",
         body: "It's in the system tray by the clock. Click it to come back, or right-click it to quit. You can turn this off in Settings.",
-        icon,
+        icon: appearance.iconPath,
       }).show();
     }
   });
@@ -351,7 +352,7 @@ function setSpotifyApp(value: unknown): SpotifyAppInfo {
 /** the real sign-ins and readers, or the stand-ins automated tests use */
 function accountConnections(): { providers: Record<AccountService, AccountProvider>; auth: Record<AccountService, AccountAuth> } {
   if (process.env.ENCORE_ACCOUNTS_STANDIN) return standinAccounts(process.env.ENCORE_ACCOUNTS_STANDIN);
-  const web = new AccountWeb({ parent: () => mainWindow, icon });
+  const web = new AccountWeb({ parent: () => mainWindow, icon: () => appearance.iconPath });
   accountWeb = web;
   // Spotify used to sign in inside a window of Vyse Music's own; nothing from that sign-in is kept
   if (!getSetting(db, "accounts.spotify.windowCleared")) {
@@ -701,6 +702,7 @@ function registerIpc(): void {
     backgroundPlay = (config as { backgroundPlay?: unknown })?.backgroundPlay !== false;
   });
   handle(IPC.appSetTheme, (theme: unknown) => appearance.setTheme(theme));
+  handle(IPC.appSetIcon, (choice: unknown) => appearance.setIcon(choice));
   handle(IPC.appPickWallpaper, () => (mainWindow ? appearance.pickWallpaper(mainWindow) : null));
   handle(IPC.appClearWallpaper, () => appearance.clearWallpaper());
   handle(IPC.appSetGlobalKeys, (config: unknown) => globalKeys.configure(config));
@@ -737,12 +739,19 @@ app.whenReady().then(() => {
   appearance = new Appearance({
     db,
     userData,
+    icons: { white: icon, black: iconBlack },
     onTheme: () => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       mainWindow.setTitleBarOverlay(appearance.titleBarOverlay);
       mainWindow.setBackgroundColor(appearance.backgroundColor);
     },
+    onIcon: (path) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setIcon(path);
+      mini?.setIcon(path);
+      tray.setIcon(path);
+    },
   });
+  tray.setIcon(appearance.iconPath);
   library = new Library(db);
   matcher = new Matcher(db, { searchSongs, searchVideos, trackById });
   imports = new ImportManager(db, library, matcher);
@@ -759,7 +768,7 @@ app.whenReady().then(() => {
   updates = new Updater(app.isPackaged && !fromStore && (!process.env.ENCORE_USER_DATA || process.env.ENCORE_UPDATES === "1"), fromStore);
   mini = new MiniPlayer({
     preload: join(import.meta.dirname, "../preload/index.cjs"),
-    icon,
+    icon: appearance.iconPath,
     stateFile: join(userData, "mini-player.json"),
     load: (win) => loadRenderer(win, "mini"),
     onVisible: (visible) => send(IPC.miniVisible, visible),
@@ -788,6 +797,8 @@ app.whenReady().then(() => {
   registerIpc();
   registerPlayerSync();
   mainWindow = createWindow();
+  // an update makes the Start menu and desktop shortcuts again, with the program's own icon
+  setTimeout(() => void appearance.syncShortcuts(), 5000);
   thumbar = new Thumbar(mainWindow, (command) => mainWindow?.webContents.send(IPC.playerCommandForward, command));
   mini.follow(mainWindow);
   mainWindow.on("closed", () => {

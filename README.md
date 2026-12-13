@@ -150,7 +150,7 @@ Other scripts:
 | `npm run release` | Build the installer and publish it as a GitHub release (see below) |
 | `npm run dist:store` | Build the Microsoft Store package into `release/` (see [store/README.md](store/README.md)) |
 | `npm run probe` | Check which YouTube clients serve full audio from this machine |
-| `npm run icons` | Cut the V mark out of `resources/logo-source.webp` and make the app icon, the logo in the app and the Microsoft Store logos in `build/appx` |
+| `npm run icons` | Make every icon from the white and black logo pictures (`resources/logo-white.webp`, `logo-black.webp`): the desktop icons, the logo in the app, the Microsoft Store logos in `build/appx` and the iPhone icons in `ios/Resources` |
 
 If Electron or the installer tools download slowly from GitHub, set `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` and `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`. Downloads are still checked against their published checksums.
 

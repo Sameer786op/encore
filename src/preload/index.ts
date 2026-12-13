@@ -155,6 +155,7 @@ const api: EncoreApi = {
     toggleFullScreen: () => ipcRenderer.invoke(IPC.appToggleFullScreen),
     configure: (config) => ipcRenderer.invoke(IPC.appConfigure, config),
     setTheme: (theme) => ipcRenderer.invoke(IPC.appSetTheme, theme),
+    setIcon: (icon) => ipcRenderer.invoke(IPC.appSetIcon, icon),
     pickWallpaper: () => ipcRenderer.invoke(IPC.appPickWallpaper),
     clearWallpaper: () => ipcRenderer.invoke(IPC.appClearWallpaper),
     setGlobalKeys: (config) => ipcRenderer.invoke(IPC.appSetGlobalKeys, config),

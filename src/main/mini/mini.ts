@@ -41,6 +41,12 @@ export class MiniPlayer {
 
   constructor(private readonly options: MiniOptions) {}
 
+  /** the app icon changed */
+  setIcon(path: string): void {
+    this.options.icon = path;
+    if (this.win && !this.win.isDestroyed()) this.win.setIcon(path);
+  }
+
   owns(sender: WebContents): boolean {
     return !!this.win && !this.win.isDestroyed() && this.win.webContents === sender;
   }

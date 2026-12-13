@@ -8,6 +8,9 @@ directories:
 files:
   - out/**
   - package.json
+  # the app icons the window, tray, notifications and shortcuts use (white, or black from Settings)
+  - resources/icon.png
+  - resources/icon-black.png
 npmRebuild: false
 win:
   target:

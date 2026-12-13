@@ -3,11 +3,12 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, wri
 import { extname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { BrowserWindow, dialog, nativeTheme } from "electron";
-import { MEDIA_SCHEME, type ThemeSetting } from "@shared/types";
+import { APP_ICONS, MEDIA_SCHEME, type AppIconChoice, type ThemeSetting } from "@shared/types";
 import { getSetting, setSetting } from "./settings";
+import { shortcutFolders, updateShortcutIcons, writeIco } from "./shortcutIcons";
 
 // The parts of Settings → Appearance that live outside the page: the light or
-// dark window frame and the wallpaper file.
+// dark window frame, the app icon (white or black) and the wallpaper file.
 
 const THEMES: ThemeSetting[] = ["dark", "light", "system"];
 export const WALLPAPER_TYPES: Record<string, string> = {
@@ -24,8 +25,12 @@ const MAX_WALLPAPER_BYTES = 40 * 1024 * 1024;
 interface AppearanceOptions {
   db: DatabaseSync;
   userData: string;
+  /** the app icon pictures (PNG) */
+  icons: Record<AppIconChoice, string>;
   /** light or dark changed; the window frame should follow */
   onTheme(): void;
+  /** the app icon changed; windows, the tray and notifications should use the picture at this path */
+  onIcon(path: string): void;
 }
 
 export class Appearance {
@@ -39,6 +44,39 @@ export class Appearance {
     const saved = getSetting(options.db, "appearance.theme") as ThemeSetting | null;
     nativeTheme.themeSource = saved && THEMES.includes(saved) ? saved : "dark";
     nativeTheme.on("updated", () => options.onTheme());
+  }
+
+  /** white (the icon the program comes with) or black */
+  get icon(): AppIconChoice {
+    const saved = getSetting(this.options.db, "appearance.icon") as AppIconChoice | null;
+    return saved && APP_ICONS.includes(saved) ? saved : "white";
+  }
+
+  get iconPath(): string {
+    return this.options.icons[this.icon];
+  }
+
+  setIcon(icon: unknown): void {
+    if (!APP_ICONS.includes(icon as AppIconChoice)) throw new Error("Unknown app icon");
+    if (icon === this.icon) return;
+    setSetting(this.options.db, "appearance.icon", icon as string);
+    this.options.onIcon(this.iconPath);
+    void this.syncShortcuts();
+  }
+
+  /** the Start menu, desktop and pinned shortcuts show the picked icon; says how many changed */
+  async syncShortcuts(): Promise<number> {
+    const folders = shortcutFolders();
+    if (!folders) return 0;
+    try {
+      if (this.icon === "white") return await updateShortcutIcons(folders, { path: process.execPath, index: 0 });
+      const ico = join(this.options.userData, "icons", "vyse-black.ico");
+      writeIco(this.options.icons.black, ico);
+      return await updateShortcutIcons(folders, { path: ico, index: 0 });
+    } catch (error) {
+      console.warn("couldn't update the shortcut icons", error);
+      return 0;
+    }
   }
 
   get dark(): boolean {

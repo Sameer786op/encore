@@ -851,7 +851,7 @@ export function RewindStory() {
           ) : (
             <div className="grid size-full place-items-center">
               <div className="flex flex-col items-center gap-5">
-                <motion.div animate={{ rotate: -360 }} transition={{ duration: 1.6, repeat: Infinity, ease: "linear" }}>
+                <motion.div animate={{ scale: [1, 1.08, 1], opacity: [0.85, 1, 0.85] }} transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}>
                   <Logo className="size-14" />
                 </motion.div>
                 <div className="text-[15px] font-semibold text-snow/70">Rewinding {monthName(open.year, open.month)}…</div>

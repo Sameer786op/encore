@@ -116,6 +116,7 @@ export const IPC = {
   appToggleFullScreen: "app:toggle-full-screen",
   appConfigure: "app:configure",
   appSetTheme: "app:set-theme",
+  appSetIcon: "app:set-icon",
   appPickWallpaper: "app:pick-wallpaper",
   appClearWallpaper: "app:clear-wallpaper",
   appSetGlobalKeys: "app:set-global-keys",
