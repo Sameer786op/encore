@@ -3,6 +3,7 @@ import { ExternalLink, FolderOpen, LoaderCircle, RefreshCw } from "lucide-react"
 import type { DiscordStatus, ScrobbleService, ScrobbleStatus, StartupStatus, UpdateStatus } from "@shared/types";
 import { Equalizer } from "@/components/Equalizer";
 import { PausedForPureSound } from "@/components/PureSound";
+import { SPACE_OPTIONS, SPEED_OPTIONS, spaceNote } from "@/components/SpaceSound";
 import { PageTitle, Segmented, Toggle } from "@/components/common";
 import { describeQuality, useStreamQuality } from "@/player/quality";
 import { useCurrentTrack, usePlayer } from "@/player/store";
@@ -387,7 +388,7 @@ export function SettingsPage() {
           <QualityRow />
           <Row
             title="Pure sound"
-            body="Plays every song exactly as it comes, with nothing in the way: no equalizer, volume levelling, speed or reverb. Their settings come back when you turn it off."
+            body="Plays every song exactly as it comes, with nothing in the way: no equalizer, volume levelling, speed or reverb. Their settings come back when you turn it off. Spatial sound still works with it."
           >
             <Toggle checked={settings.pureSound} onChange={(pureSound) => settings.update({ pureSound })} label="Pure sound" />
           </Row>
@@ -397,6 +398,24 @@ export function SettingsPage() {
           >
             <Toggle checked={settings.levelling} onChange={(levelling) => settings.update({ levelling })} label="Volume levelling" disabled={settings.pureSound} />
           </Row>
+          <Row title="Spatial sound" body={spaceNote(settings.space)}>
+            <Segmented
+              label="Spatial sound"
+              value={settings.space.mode}
+              options={SPACE_OPTIONS.map((o) => ({ value: o.value, label: o.value === "spatial" ? "Spatial Audio" : o.name }))}
+              onChange={(mode) => settings.update({ space: { ...settings.space, mode } })}
+            />
+          </Row>
+          {settings.space.mode === "8d" && (
+            <Row title="8D speed" body="How fast the sound goes round your head.">
+              <Segmented
+                label="8D speed"
+                value={settings.space.speed}
+                options={SPEED_OPTIONS.map((o) => ({ value: o.value, label: o.name }))}
+                onChange={(speed) => settings.update({ space: { ...settings.space, speed } })}
+              />
+            </Row>
+          )}
           <Row title="Autoplay" body="Keep playing similar songs when your queue ends.">
             <Toggle checked={autoplay} onChange={setAutoplay} label="Autoplay" />
           </Row>

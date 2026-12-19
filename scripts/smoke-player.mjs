@@ -1,6 +1,6 @@
 // End-to-end test of Phase 3 against the real services: the audio graph,
-// lyrics, the full-screen player, equalizer, crossfade, gapless playback,
-// volume levelling and the mini player. Run `npm run build` first.
+// lyrics, the full-screen player, equalizer, Spatial Audio and 8D, crossfade,
+// gapless playback, volume levelling and the mini player. Run `npm run build` first.
 // Usage: npm run smoke:player   (SMOKE_SHOTS=<folder> saves screenshots,
 // SMOKE_EXE=release/win-unpacked/Encore.exe tests the packaged app)
 import { _electron as electron } from "playwright-core";
@@ -47,6 +47,8 @@ try {
   const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: ["."], cwd: process.cwd() };
   app = await electron.launch({ ...target, env: { ...process.env, ENCORE_USER_DATA: profile } });
   win = await app.firstWindow();
+  // the window opens over whatever is on screen: let real clicks pass through it
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.setIgnoreMouseEvents(true)));
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));
   // remember every message the app shows, to tell a deliberate skip from a bug
@@ -106,6 +108,35 @@ try {
   const eq = await win.evaluate(() => JSON.parse(localStorage.getItem("encore.settings.v1") ?? "{}").eq);
   check("an equalizer preset applies without interrupting playback", s.playing && eq?.enabled && eq?.preset === "Bass boost", `preset ${eq?.preset}, preamp ${eq?.preamp}`);
   await shot(win, "p3-02-settings");
+
+  // Spatial Audio and 8D: each switches in without stopping the song, and 8D's speed and Pure sound apply
+  const space = () => win.evaluate(() => ({ mode: document.documentElement.dataset.space, saved: JSON.parse(localStorage.getItem("encore.settings.v1") ?? "{}").space }));
+  let at = (await state()).position;
+  await win.getByRole("radiogroup", { name: "Spatial sound" }).getByRole("radio", { name: "Spatial Audio" }).click();
+  await sleep(2500);
+  s = await state();
+  let sp = await space();
+  check("Spatial Audio switches in while the song plays", sp.mode === "spatial" && sp.saved?.mode === "spatial" && s.playing && s.position > at + 1, `${sp.mode}, ${at}s → ${s.position}s`);
+  at = s.position;
+  await win.getByRole("radiogroup", { name: "Spatial sound" }).getByRole("radio", { name: "8D", exact: true }).click();
+  await win.getByRole("radiogroup", { name: "8D speed" }).getByRole("radio", { name: "Fast" }).click();
+  await sleep(2500);
+  s = await state();
+  sp = await space();
+  const barSays8d = await win.evaluate(() => !!document.querySelector('footer button[aria-label*="8D, fast"]'));
+  check("8D circles at the chosen speed and the player bar says so", sp.mode === "8d" && sp.saved?.speed === "fast" && barSays8d && s.playing && s.position > at + 1, `${sp.mode} ${sp.saved?.speed}, bar ${barSays8d}`);
+  const pureBefore = await win.evaluate(() => JSON.parse(localStorage.getItem("encore.settings.v1") ?? "{}").pureSound === true);
+  if (!pureBefore) await win.getByRole("switch", { name: "Pure sound" }).first().click();
+  await sleep(1500);
+  at = (await state()).position;
+  await sleep(2500);
+  s = await state();
+  const underPure = (await space()).mode;
+  if (!pureBefore) await win.getByRole("switch", { name: "Pure sound" }).first().click();
+  check("8D keeps going with Pure sound on", underPure === "8d" && s.playing && s.position > at + 1, `${underPure}, ${at}s → ${s.position}s`);
+  await win.getByRole("radiogroup", { name: "Spatial sound" }).getByRole("radio", { name: "Off", exact: true }).click();
+  await sleep(800);
+  check("spatial sound switches off again", (await space()).mode === "off");
 
   // crossfade: set 4 seconds, then let a song run into the next one
   await win.locator('input[aria-label="Crossfade length"]').fill("4");

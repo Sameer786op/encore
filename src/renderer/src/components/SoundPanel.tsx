@@ -7,10 +7,11 @@ import { useCurrentTrack, usePlayer } from "@/player/store";
 import { useSettings, type Settings } from "@/settings/store";
 import { cn } from "@/lib/cn";
 import { PausedForPureSound } from "./PureSound";
+import { SpaceControl } from "./SpaceSound";
 import { Slider } from "./Slider";
 import { Toggle } from "./common";
 
-// Speed, key lock, reverb and Pure sound, from a button in the player bar. The presets
+// Speed, key lock, reverb, spatial sound and Pure sound, from a button in the player bar. The presets
 // are the popular edits people make of songs: slowed + reverb, sped up and
 // nightcore.
 
@@ -83,6 +84,7 @@ function VolumeRow() {
 
 function Panel({ anchor, onClose, volume }: { anchor: HTMLElement; onClose: () => void; volume: boolean }) {
   const sound = useSettings((s) => s.sound);
+  const space = useSettings((s) => s.space);
   const pure = useSettings((s) => s.pureSound);
   const update = useSettings((s) => s.update);
   const ref = useRef<HTMLDivElement>(null);
@@ -137,8 +139,8 @@ function Panel({ anchor, onClose, volume }: { anchor: HTMLElement; onClose: () =
       <div className="flex items-center justify-between">
         <h2 className="text-[14px] font-semibold text-ink">Speed &amp; sound</h2>
         <button
-          onClick={() => set({ speed: 1, reverb: 0 })}
-          disabled={isNormalSound(sound)}
+          onClick={() => update({ sound: { ...useSettings.getState().sound, speed: 1, reverb: 0 }, space: { ...space, mode: "off" } })}
+          disabled={isNormalSound(sound) && space.mode === "off"}
           className="rounded-full px-2 py-0.5 text-[12.5px] font-medium text-accent-ink transition-opacity hover:bg-white/[0.06] disabled:opacity-0"
         >
           Reset
@@ -202,6 +204,9 @@ function Panel({ anchor, onClose, volume }: { anchor: HTMLElement; onClose: () =
           <Toggle checked={sound.keepPitch} onChange={(keepPitch) => set({ keepPitch })} label="Key lock" />
         </div>
       </div>
+
+      {/* spatial sound works with Pure sound too */}
+      <SpaceControl space={space} onChange={(next) => update({ space: next })} />
 
       <div className="flex items-center gap-3 border-t border-white/[0.08] pt-3">
         <div className="min-w-0 flex-1">

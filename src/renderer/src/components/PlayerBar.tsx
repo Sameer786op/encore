@@ -18,6 +18,7 @@ import { Slider } from "./Slider";
 import { WaveSeek } from "./WaveSeek";
 import { JamPanel, useJamGuest } from "./JamPanel";
 import { formatSpeed, isNormalSound, SoundPanel } from "./SoundPanel";
+import { spaceLabel } from "./SpaceSound";
 import { trackMenu } from "./trackMenu";
 
 /** a borderless glyph button; a soft round highlight appears under it on hover */
@@ -169,28 +170,38 @@ function Seek() {
   );
 }
 
-/** opens speed, key lock and reverb; shows the speed while it isn't normal */
+/** opens speed, key lock, reverb and spatial sound; shows the speed while it isn't normal, or 8D while that's on */
 function SoundButton() {
   const sound = useSettings((s) => s.sound);
+  const space = useSettings((s) => s.space);
   const pure = useSettings((s) => s.pureSound);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
-  const changed = !pure && !isNormalSound(sound);
+  const spaced = space.mode !== "off";
+  const changed = (!pure && !isNormalSound(sound)) || spaced;
   const showSpeed = !pure && sound.speed !== 1;
+  const show8d = !showSpeed && space.mode === "8d";
+  const says = [pure ? "Pure sound" : !isNormalSound(sound) ? formatSpeed(sound.speed) : "", spaced ? spaceLabel(space) : ""].filter(Boolean);
   return (
     <>
       <Glyph
         ref={setAnchor}
         onClick={() => setOpen(!open)}
         active={changed || pure || open}
-        aria-label={`Speed and sound${pure ? ": Pure sound" : changed ? `: ${formatSpeed(sound.speed)}` : ""}`}
+        aria-label={`Speed and sound${says.length ? `: ${says.join(", ")}` : ""}`}
         aria-expanded={open}
         aria-haspopup="dialog"
         title="Speed & sound"
-        className={showSpeed ? "w-auto px-2" : undefined}
+        className={showSpeed || show8d ? "w-auto px-2" : undefined}
       >
-        {showSpeed ? <span className="text-[11.5px] font-semibold tabular-nums">{formatSpeed(sound.speed)}</span> : <Gauge className="size-[17px]" />}
+        {showSpeed ? (
+          <span className="text-[11.5px] font-semibold tabular-nums">{formatSpeed(sound.speed)}</span>
+        ) : show8d ? (
+          <span className="text-[11.5px] font-semibold">8D</span>
+        ) : (
+          <Gauge className="size-[17px]" />
+        )}
       </Glyph>
       <SoundPanel anchor={anchor} open={open} onClose={close} />
     </>

@@ -433,6 +433,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     engine.setLevelling(settings.levelling);
     engine.setSpeed(settings.sound.speed, settings.sound.keepPitch);
     engine.setReverb(settings.sound.reverb);
+    engine.setSpace(settings.space);
     useSettings.subscribe((s, before) => {
       if (s.pureSound !== before.pureSound) engine?.setPure(s.pureSound);
       if (s.eq !== before.eq) engine?.setEq(s.eq);
@@ -441,6 +442,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
         engine?.setSpeed(s.sound.speed, s.sound.keepPitch);
         engine?.setReverb(s.sound.reverb);
       }
+      if (s.space !== before.space) engine?.setSpace(s.space);
     });
     return engine;
   }

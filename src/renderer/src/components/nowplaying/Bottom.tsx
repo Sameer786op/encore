@@ -7,6 +7,7 @@ import { MarkingRing, useMomentControl } from "@/components/MomentButton";
 import { EASE } from "@/components/Specimen";
 import { Transport } from "@/components/PlayerBar";
 import { SoundPanel } from "@/components/SoundPanel";
+import { SpaceGlyph } from "@/components/SpaceSound";
 import { WaveSeek } from "@/components/WaveSeek";
 import { useLyrics } from "@/lyrics/useLyrics";
 import { upcomingItems } from "@/player/queue";
@@ -97,17 +98,21 @@ function SoundChip() {
   const muted = usePlayer((s) => s.muted || s.volume === 0);
   const pure = useSettings((s) => s.pureSound);
   const levelling = useSettings((s) => s.levelling);
+  const space = useSettings((s) => s.space);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const label = soundLabel(loading, pure, levelling);
+  // Spatial Audio and 8D say so here, and 8D's dot goes round with the sound
+  const spaced = !loading && space.mode !== "off";
+  const note = muted ? "muted" : spaced ? (space.mode === "8d" ? `8D, ${space.speed}` : "spatial audio") : label.charAt(0).toLowerCase() + label.slice(1);
   return (
     <>
       <Chip
         ref={setAnchor}
-        icon={<AudioLines className="size-4" />}
+        icon={spaced ? <SpaceGlyph mode={space.mode} speed={space.speed} className="size-[17px]" /> : <AudioLines className="size-4" />}
         label="Sound"
-        note={muted ? "muted" : label.charAt(0).toLowerCase() + label.slice(1)}
+        note={note}
         on={open}
         aria-expanded={open}
         aria-haspopup="dialog"

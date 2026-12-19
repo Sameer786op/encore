@@ -1,13 +1,16 @@
 import { mediaUrl, type Track } from "@shared/types";
 import { BAND_Q, bandType, EQ_FREQUENCIES, type EqSettings } from "@/audio/eq";
+import { SpaceStage, type SpaceSettings } from "./spatial";
 import { dbToGain, fadeCurve } from "./transitions";
 import limiterWorklet from "./limiter.worklet.ts?worker&url";
 
 // Two <audio> "decks" feed one Web Audio graph:
 //
-//   deck A ─ level ─ fade ─┐       ┌─ preamp ─ 10 EQ ─┐       ┌─ (karaoke off) ─┐         ┌─ dry ──────────┐
-//                          ├─ in ──┤                  ├─ mix ─┤                 ├─ stage ─┤                ├─ limiter ─ analyser ─ volume ─ speakers
-//   deck B ─ level ─ fade ─┘       └─ (EQ off) ───────┘       └─ voice out ─────┘         └─ reverb ─ wet ─┘
+//   deck A ─ level ─ fade ─┐       ┌─ preamp ─ 10 EQ ─┐       ┌─ (karaoke off) ─┐                 ┌─ dry ──────────┐
+//                          ├─ in ──┤                  ├─ mix ─┤                 ├─ stage ─ space ─┤                ├─ limiter ─ analyser ─ volume ─ speakers
+//   deck B ─ level ─ fade ─┘       └─ (EQ off) ───────┘       └─ voice out ─────┘                 └─ reverb ─ wet ─┘
+//
+// The space is plain, Spatial Audio or 8D (spatial.ts).
 //
 // One deck plays while the other gets the next song ready, so songs can
 // follow each other without a gap or cross-fade into each other.
@@ -17,7 +20,7 @@ import limiterWorklet from "./limiter.worklet.ts?worker&url";
 // lead voice in the middle; a mono recording has nothing but the middle, so it can't be done there.
 //
 // With Pure sound on, songs reach the speakers untouched: no equalizer,
-// levelling, reverb or speed change. Only the limiter stays, and it does
+// levelling, reverb or speed change. Spatial sound stays on if it's on. Only the limiter stays, and it does
 // nothing unless a sample would clip.
 
 export interface EngineEvents {
@@ -150,6 +153,8 @@ export class AudioEngine {
   /** the mix as it goes on to the reverb and the limiter: the plain one, or karaoke's */
   private readonly voicePath: GainNode;
   private readonly stage: GainNode;
+  /** Spatial Audio and 8D, between the stage and the reverb */
+  private readonly space: SpaceStage;
   private karaoke: Karaoke | null = null;
   private meterBuffer: Float32Array<ArrayBuffer> | null = null;
   private readonly dry: GainNode;
@@ -207,7 +212,9 @@ export class AudioEngine {
     node.connect(this.eqPath).connect(this.mix);
     input.connect(this.plainPath).connect(this.mix);
     this.mix.connect(this.voicePath).connect(this.stage);
-    this.stage.connect(this.dry).connect(this.limiterIn);
+    this.space = new SpaceStage(ctx);
+    this.stage.connect(this.space.input);
+    this.space.output.connect(this.dry).connect(this.limiterIn);
     this.wet.connect(this.limiterIn);
     this.limiterIn.connect(this.fallbackLimiter).connect(this.analyser);
     this.analyser.connect(this.master).connect(ctx.destination);
@@ -525,7 +532,7 @@ export class AudioEngine {
       }
       clearTimeout(this.reverb.offTimer);
       if (!this.reverb.connected) {
-        this.stage.connect(this.reverb.node);
+        this.space.output.connect(this.reverb.node);
         this.reverb.connected = true;
       }
     } else if (this.reverb?.connected) {
@@ -533,13 +540,19 @@ export class AudioEngine {
       const reverb = this.reverb;
       clearTimeout(reverb.offTimer);
       reverb.offTimer = setTimeout(() => {
-        this.stage.disconnect(reverb.node);
+        this.space.output.disconnect(reverb.node);
         reverb.connected = false;
       }, REVERB_SECONDS * 1000);
     }
     // the dry signal dips a little as the room fills in, so turning it up doesn't just make it louder
     this.wet.gain.setTargetAtTime(mix * 1.1, now, 0.05);
     this.dry.gain.setTargetAtTime(1 - mix * 0.45, now, 0.05);
+  }
+
+  /** Spatial Audio, 8D (and how fast it goes round), or neither; Pure sound leaves it as it is */
+  setSpace(space: SpaceSettings): void {
+    this.space.set(space.mode, space.speed);
+    document.documentElement.dataset.space = space.mode;
   }
 
   /** karaoke on with this much of the voice left, or off with null */
@@ -661,7 +674,7 @@ export class AudioEngine {
     }
   }
 
-  /** play songs exactly as they come, skipping the EQ, levelling, reverb and speed; those settings wait for later */
+  /** play songs exactly as they come, skipping the EQ, levelling, reverb and speed; those settings wait for later (spatial sound stays) */
   setPure(on: boolean): void {
     if (on === this.pure) return;
     this.pure = on;

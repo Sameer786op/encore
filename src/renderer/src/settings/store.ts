@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { GlobalKeysConfig } from "@shared/shortcuts";
 import type { AppIconChoice, MiniConfig } from "@shared/types";
 import { DEFAULT_EQ, type EqSettings } from "@/audio/eq";
+import { DEFAULT_SPACE, normalizeSpace, type SpaceSettings } from "@/player/spatial";
 
 export interface Settings {
   /** 0 means songs follow each other without a gap */
@@ -12,11 +13,13 @@ export interface Settings {
   smartTransitions: boolean;
   /** play every song at about the same loudness */
   levelling: boolean;
-  /** play songs exactly as they come: the EQ, levelling, speed and reverb step aside (and keep their settings) */
+  /** play songs exactly as they come: the EQ, levelling, speed and reverb step aside (and keep their settings); spatial sound stays */
   pureSound: boolean;
   eq: EqSettings;
   /** playback speed (1 is normal), whether the key stays put when it changes, and reverb from 0 to 1 */
   sound: { speed: number; keepPitch: boolean; reverb: number };
+  /** Spatial Audio (the song as from speakers in a room) or 8D (going round your head), for headphones; works with Pure sound too */
+  space: SpaceSettings;
   lyricsSize: "small" | "medium" | "large";
   /** the Finish-rate gauge and the Bass, Loudness and stream readings pinned round the playing song's cover, on Home and in the full-screen player */
   songDetails: boolean;
@@ -73,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pureSound: false,
   eq: DEFAULT_EQ,
   sound: { speed: 1, keepPitch: false, reverb: 0 },
+  space: DEFAULT_SPACE,
   lyricsSize: "medium",
   songDetails: true,
   edgeLight: { enabled: true, colors: "neon", custom: ["#ff2fd0", "#3a8bff"], speed: 50, glow: 50, pulse: true },
@@ -120,6 +124,7 @@ function load(): Settings {
       ...saved,
       eq: { ...DEFAULT_SETTINGS.eq, ...saved.eq },
       sound: { ...DEFAULT_SETTINGS.sound, ...saved.sound },
+      space: normalizeSpace(saved.space),
       edgeLight: { ...DEFAULT_SETTINGS.edgeLight, ...saved.edgeLight },
       miniPlayer: { ...DEFAULT_SETTINGS.miniPlayer, ...saved.miniPlayer },
       discord: { ...DEFAULT_SETTINGS.discord, ...saved.discord },
