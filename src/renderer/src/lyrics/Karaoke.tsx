@@ -66,12 +66,14 @@ function SingAlong({ lines: given, offset }: { lines: LyricLine[]; offset: numbe
         const time = seconds - offset;
         const index = activeLine(lines, time);
         setActive((prev) => (prev === index ? prev : index));
-        const box = container.current;
-        if (box && index >= 0) {
+        // progress goes on the sung line alone: set on the whole list, every line's style is worked out again
+        // each frame, and the garbage that leaves piled up to a few hundred MB with the full-screen player open
+        const line = index >= 0 ? lineRefs.current[index] : null;
+        if (line) {
           const length = Math.max(0.3, (lines[index + 1]?.time ?? lines[index].time + 4) - lines[index].time);
           const progress = Math.min(1, Math.max(0, (time - lines[index].time) / length));
-          box.style.setProperty("--p", `${(progress * 100).toFixed(1)}%`);
-          box.style.setProperty("--pn", progress.toFixed(3));
+          line.style.setProperty("--p", `${(progress * 100).toFixed(1)}%`);
+          line.style.setProperty("--pn", progress.toFixed(3));
         }
       },
       [lines, offset],

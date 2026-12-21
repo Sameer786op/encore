@@ -33,6 +33,8 @@ export interface Settings {
   discord: { enabled: boolean; clientId: string; showWhenPaused: boolean };
   /** a desktop notification when an artist you listen to puts out something new */
   releaseAlerts: boolean;
+  /** a desktop notification when a month's highlights or the year's Wrap is ready */
+  highlightAlerts: boolean;
   /** Liquid Glass look: clear lets more of the picture through, tinted is easier to read, custom is set per area */
   glass: "clear" | "tinted" | "custom";
   /** with custom glass: how see-through (0-100) and how blurred (px) each area is */
@@ -83,6 +85,7 @@ export const DEFAULT_SETTINGS: Settings = {
   miniPlayer: { showOnMinimize: false, alwaysOnTop: true, corner: "remember" },
   discord: { enabled: false, clientId: "", showWhenPaused: false },
   releaseAlerts: true,
+  highlightAlerts: true,
   glass: "clear",
   glassAreas: {
     sidebar: { opacity: 30, blur: 22 },

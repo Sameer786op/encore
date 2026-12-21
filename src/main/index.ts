@@ -2,16 +2,18 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, session, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Notification, powerMonitor, session, shell, type IpcMainInvokeEvent } from "electron";
 import type {
   AlbumSummary,
   ArtistSummary,
   DiscordConfig,
   ExportChoices,
+  HighlightSummary,
   ImportOrigin,
   NowPlaying,
   PlayerCommand,
   ReleaseItem,
+  Rewind,
   ScrobbleService,
   SourceTrack,
   Track,
@@ -40,14 +42,16 @@ import { BackgroundTray } from "./tray";
 import { DiscordRpc } from "./discord/rpc";
 import { buildActivity, presenceKey } from "./discord/presence";
 import { FeedService } from "./feed/service";
+import { Highlights, parsePeriod } from "./history/highlights";
 import { ListeningHistory } from "./history/history";
+import { PhoneShareServer } from "./share/phone";
 import { ImportManager } from "./imports/manager";
 import { readSpotify } from "./imports/links";
 import { ImportService } from "./imports/service";
 import { Library } from "./library/library";
 import { LocalLibrary } from "./local/local";
 import { findByLyrics } from "./lyrics/find";
-import { LyricsService } from "./lyrics/lyrics";
+import { cleanLines, editOf, LyricsService } from "./lyrics/lyrics";
 import { MiniPlayer } from "./mini/mini";
 import { Matcher } from "./matching/matcher";
 import { classify } from "./matching/score";
@@ -56,7 +60,8 @@ import { Lastfm, ListenBrainz } from "./scrobble/clients";
 import { Scrobbler } from "./scrobble/scrobbler";
 import { Updater } from "./updates/updater";
 import { electronVault } from "./scrobble/vault";
-import { album, artist, home, lyricsText, moodPlaylists, moodRadio, playlist, radio, remotePlaylist, search, searchArtists, searchKind, searchMore, searchSongs, searchVideos, songMoods, suggestions, trackById } from "./youtube/catalog";
+import { album, artist, home, moodPlaylists, moodRadio, playlist, radio, remotePlaylist, search, searchArtists, searchKind, searchMore, searchSongs, searchVideos, songMoods, suggestions, trackById } from "./youtube/catalog";
+import { youtubeLyrics } from "./youtube/timedLyrics";
 import { configureYouTube, createYouTube } from "./youtube/client";
 import { usePremiumAccount } from "./youtube/premium";
 import { problemWith, resolveAudio } from "./youtube/streams";
@@ -75,10 +80,23 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let mainWindow: BrowserWindow | null = null;
-/** the Rewind image saved last, the one "Show in folder" opens */
-let lastRewindImage: string | null = null;
-/** how long a Rewind waits for YouTube Music to say what moods its songs suit */
-const REWIND_MOODS_WAIT_MS = 6000;
+/** the picture saved last, the one "Show in folder" opens */
+let lastSavedPicture: string | null = null;
+/** highlights are made in the background, so they can wait longer for the moods */
+const HIGHLIGHT_MOODS_WAIT_MS = 20_000;
+/** the time now; ENCORE_CLOCK sets a test clock that starts at that time and runs on from there */
+const clockStart = process.env.ENCORE_CLOCK ? Date.parse(process.env.ENCORE_CLOCK) : NaN;
+const processStart = Date.now();
+const now = () => (Number.isFinite(clockStart) ? new Date(clockStart + (Date.now() - processStart)) : new Date());
+let highlights: Highlights;
+let highlightsTimer: ReturnType<typeof setTimeout> | null = null;
+/** highlights notifications still on screen or in the notification centre, kept so their clicks still arrive */
+const liveNotifications = new Set<Notification>();
+const phoneShare = new PhoneShareServer({
+  opened: () => mainWindow?.webContents.send(IPC.sharePhoneOpened),
+  // tests serve on this computer only (a home-network address would ask the firewall)
+  address: process.env.ENCORE_SHARE_ADDRESS ? () => process.env.ENCORE_SHARE_ADDRESS! : undefined,
+});
 let db: DatabaseSync;
 let library: Library;
 let matcher: Matcher;
@@ -104,16 +122,23 @@ let quitting = false;
 const tray = new BackgroundTray({
   icon,
   show: () => showMainWindow(),
-  command: (command) => mainWindow?.webContents.send(IPC.playerCommandForward, command),
+  // Play from the tray before the window was ever opened: it's built, unseen, and plays
+  command: (command) => sendToWindow(IPC.playerCommandForward, command),
   quit: () => app.quit(),
 });
+/** the page in the main window has started (it said what's playing); until then sends wait in line */
+let rendererReady = false;
+let waitingSends: (() => void)[] = [];
 let lastPresence = "";
 let nowPlayingSentFor = "";
 
 const ORIGINS: ImportOrigin[] = ["spotify", "apple", "youtube", "csv", "encore"];
 
+/** windows closed to the tray, or built unseen to play from it, until they're shown again (not minimized ones) */
+const inTray = new WeakSet<BrowserWindow>();
+
 function windowState(win: BrowserWindow): WindowState {
-  return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), focused: win.isFocused(), visible: win.isVisible() };
+  return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), focused: win.isFocused(), visible: win.isVisible(), inTray: inTray.has(win) };
 }
 
 /** the renderer, at a given view ("" for the main app, "mini" for the mini player) */
@@ -133,18 +158,44 @@ function updatePresence(force = false): void {
 // mini and show are handled here; the rest are player actions for the main window
 const globalKeys = new GlobalKeys((command) => {
   if (command === "show") return showMainWindow();
-  if (command === "mini") return mini.visible ? mini.close() : mini.open();
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appGlobalCommand, command);
+  if (command === "mini") {
+    if (!mainWindow) openWindow(false);
+    return mini.visible ? mini.close() : mini.open();
+  }
+  sendToWindow(IPC.appGlobalCommand, command);
 });
+
+/**
+ * Send to the main window's page, once it has started; with no window yet (Vyse Music was opened by
+ * Windows at sign-in and waits in the tray without one), it's built unseen first. Building the window only
+ * when it's needed keeps a Vyse Music that sits in the tray at about a quarter of the memory.
+ */
+function sendToWindow(channel: string, value?: unknown): void {
+  if (!mainWindow) openWindow(false);
+  const send = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, value);
+  };
+  if (rendererReady) send();
+  else waitingSends.push(send);
+}
 
 /** bring the main window to the front, for notification clicks and second launches */
 function showMainWindow(): void {
-  if (!mainWindow) return;
+  if (!mainWindow) {
+    openWindow(true);
+    tray.hide();
+    updates?.checkIfStale();
+    void feed?.checkReleasesOnOpen();
+    accounts?.syncIfStale();
+    void highlights?.check();
+    return;
+  }
   // opening it again from the tray or the Start menu counts as opening the app
   if (!mainWindow.isVisible() || mainWindow.isMinimized()) {
     updates?.checkIfStale();
     void feed?.checkReleasesOnOpen();
     accounts?.syncIfStale();
+    void highlights?.check();
   }
   tray.hide();
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -168,12 +219,50 @@ function notifyReleases(releases: ReleaseItem[]): void {
   notification.on("click", () => {
     showMainWindow();
     // one release opens its page; several open the home page where they're listed
-    mainWindow?.webContents.send(IPC.feedOpenAlbum, releases.length === 1 ? first.album.id : "");
+    sendToWindow(IPC.feedOpenAlbum, releases.length === 1 ? first.album.id : "");
   });
   notification.show();
 }
 
-function createWindow(): BrowserWindow {
+/** a month's highlights or the year's Wrap, from history, with the moods YouTube Music gives its top songs */
+async function makeHighlight(year: number, month: number): Promise<Rewind> {
+  const { moodSongs, ...story } = month === 0 ? history.wrap(year) : history.rewind(year, month);
+  const moods = await Promise.race([feed.moodsOf(moodSongs).catch(() => []), new Promise<[]>((resolve) => setTimeout(() => resolve([]), HIGHLIGHT_MOODS_WAIT_MS))]);
+  return { ...story, moods };
+}
+
+function notifyHighlight(highlight: HighlightSummary, story: Rewind): void {
+  if (!Notification.isSupported() || getSetting(db, "notifications.highlights") === "off") return;
+  const minutes = Math.round(story.totals.ms / 60_000).toLocaleString();
+  const song = story.topSongs[0];
+  const month = highlight.month ? new Date(highlight.year, highlight.month - 1, 1).toLocaleString(undefined, { month: "long" }) : "";
+  const notification = new Notification({
+    title: highlight.month ? `Your ${month} highlights are ready` : `Your ${highlight.year} Wrap is here`,
+    body: song ? `${minutes} minutes of music, and your song of the ${highlight.month ? "month" : "year"}: ${song.title}` : `${minutes} minutes of music`,
+    icon: appearance.iconPath,
+  });
+  notification.on("click", () => {
+    showMainWindow();
+    sendToWindow(IPC.highlightsShow, highlight.period);
+    liveNotifications.delete(notification);
+  });
+  notification.on("close", () => liveNotifications.delete(notification));
+  liveNotifications.add(notification);
+  notification.show();
+}
+
+/** look for highlights that are due now and again just after each midnight (sleep can stretch a timer, so waking looks too) */
+function scheduleHighlights(): void {
+  if (highlightsTimer) clearTimeout(highlightsTimer);
+  const at = now();
+  const next = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1, 0, 0, 30);
+  highlightsTimer = setTimeout(() => {
+    void highlights.check();
+    scheduleHighlights();
+  }, next.getTime() - at.getTime());
+}
+
+function createWindow(show: boolean): BrowserWindow {
   const win = new BrowserWindow({
     title: "Vyse Music",
     icon: appearance.iconPath,
@@ -198,11 +287,11 @@ function createWindow(): BrowserWindow {
     },
   });
 
-  // opened by Windows at sign-in: it waits in the tray instead of popping up over the desktop
-  if (openedAtLogin) {
-    tray.show();
-    tray.update(nowPlaying);
-  } else win.once("ready-to-show", () => win.show());
+  if (show) win.once("ready-to-show", () => win.show());
+  else inTray.add(win);
+  // before the state is sent on these
+  win.on("hide", () => inTray.add(win));
+  win.on("show", () => inTray.delete(win));
 
   win.on("close", (event) => {
     if (quitting || !backgroundPlay || !nowPlaying?.playing) return;
@@ -243,10 +332,66 @@ function createWindow(): BrowserWindow {
   win.webContents.on("render-process-gone", (_event, details) => {
     if (details.reason === "clean-exit" || win.isDestroyed() || Date.now() - lastCrash < 60_000) return;
     lastCrash = Date.now();
+    // sends wait again until the page is back
+    rendererReady = false;
     loadRenderer(win);
   });
 
   loadRenderer(win);
+  return win;
+}
+
+/** how long after the window is hidden to ask Chromium for memory back: the page has put itself away by then */
+const RELIEVE_AFTER_MS = 9000;
+let relieveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * A while after the window was hidden (closed to the tray while music plays, or built unseen to play from it),
+ * tell its page what Windows would when memory runs short: Chromium then gives back the caches and the
+ * graphics memory the page no longer needs. Measured: about 85 MB less on top of the page putting itself away.
+ */
+function relieveMemorySoon(win: BrowserWindow): void {
+  clearTimeout(relieveTimer);
+  relieveTimer = setTimeout(async () => {
+    if (win.isDestroyed() || win.isVisible()) return;
+    const dbg = win.webContents.debugger;
+    try {
+      if (!dbg.isAttached()) dbg.attach("1.3");
+      await dbg.sendCommand("Memory.simulatePressureNotification", { level: "critical" });
+      await dbg.sendCommand("HeapProfiler.collectGarbage");
+    } catch {
+      // the developer tools have the debugger: nothing to give back this time
+    } finally {
+      try {
+        dbg.detach();
+      } catch {
+        // wasn't attached
+      }
+    }
+  }, RELIEVE_AFTER_MS);
+}
+
+/** the main window, built now if there isn't one yet (shown, or unseen to play from the tray) */
+function openWindow(show: boolean): BrowserWindow {
+  if (mainWindow) return mainWindow;
+  rendererReady = false;
+  const win = createWindow(show);
+  mainWindow = win;
+  thumbar = new Thumbar(win, (command) => mainWindow?.webContents.send(IPC.playerCommandForward, command));
+  mini.follow(win);
+  win.on("hide", () => relieveMemorySoon(win));
+  if (!show) win.webContents.once("did-finish-load", () => relieveMemorySoon(win));
+  win.on("closed", () => {
+    mainWindow = null;
+    thumbar = null;
+    rendererReady = false;
+    waitingSends = [];
+    // the mini player can't play anything on its own
+    mini.destroy();
+    // nor can the hidden windows accounts use; they'd keep the app from quitting
+    accounts.dispose();
+    accountWeb?.dispose();
+  });
   return win;
 }
 
@@ -266,6 +411,15 @@ function registerPlayerSync(): void {
   // the main window says what's playing; the mini player and Discord follow
   ipcMain.on(IPC.nowPlayingPublish, (event, state: NowPlaying) => {
     if (!mainWindow || event.sender !== mainWindow.webContents || !state || typeof state !== "object") return;
+    // the page is up: whatever was waiting for it goes now
+    if (!rendererReady) {
+      rendererReady = true;
+      const waiting = waitingSends;
+      waitingSends = [];
+      for (const send of waiting) send();
+    }
+    // the last song, for the tray when Windows opens Vyse Music at sign-in without its window
+    if (state.track?.id !== nowPlaying?.track?.id) setSetting(db, "player.last", state.track ? JSON.stringify(state.track) : null);
     nowPlaying = state;
     tray.update(state);
     thumbar?.update(state);
@@ -500,7 +654,12 @@ function registerIpc(): void {
     if (!isTrack(track) || typeof playedMs !== "number") throw new Error("Expected a track and a duration");
     library.recordPlay(track, playedMs);
   });
-  handle(IPC.clearHistory, () => library.clearHistory());
+  handle(IPC.clearHistory, () => {
+    library.clearHistory();
+    // the highlights were made from it; any from imported history come back on the next check
+    highlights.clear();
+    void highlights.check();
+  });
   handle(IPC.setAlbumSaved, (album: unknown, saved: unknown) => library.setAlbumSaved(albumArg(album), saved === true));
   handle(IPC.setMoment, (track: unknown, start: unknown, end: unknown) => {
     if (!isTrack(track) || typeof start !== "number" || typeof end !== "number" || !Number.isFinite(start) || !Number.isFinite(end)) {
@@ -575,36 +734,37 @@ function registerIpc(): void {
     const name = `Your top ${top.length}`;
     return imports.create({ name, origin: "encore", destination: { kind: "playlist", name }, tracks: top.map((s) => (s.track ? { ...s.source, track: s.track } : s.source)) });
   });
-  handle(IPC.historyRewindMonths, () => history.rewindMonths());
-  handle(IPC.historyRewind, async (year: unknown, month: unknown) => {
-    if (!Number.isInteger(year) || !Number.isInteger(month) || (month as number) < 1 || (month as number) > 12 || (year as number) < 1990 || (year as number) > 3000) {
-      throw new Error("Expected a year and a month");
+  const periodArg = (value: unknown) => {
+    if (typeof value !== "string" || !parsePeriod(value)) throw new Error("Expected a month or a year");
+    return value;
+  };
+  handle(IPC.highlightsList, () => highlights.list());
+  handle(IPC.highlightsOpen, (period: unknown) => highlights.open(periodArg(period)));
+  handle(IPC.highlightsSeen, (period: unknown) => highlights.seen(periodArg(period)));
+  handle(IPC.highlightsSetNotifications, (on: unknown) => setSetting(db, "notifications.highlights", on === true ? "on" : "off"));
+
+  const pngArg = (value: unknown) => {
+    // a PNG made by the share card: the signature, and not absurdly big
+    if (!(value instanceof Uint8Array) || value.length < 8 || value.length > 30_000_000 || value[0] !== 0x89 || value[1] !== 0x50 || value[2] !== 0x4e || value[3] !== 0x47) {
+      throw new Error("Expected a PNG picture");
     }
-    const { moodSongs, ...rewind } = history.rewind(year as number, month as number);
-    // the moods need YouTube Music for songs it hasn't been asked about yet; the story doesn't wait long for them
-    const moods = await Promise.race([feed.moodsOf(moodSongs).catch(() => []), new Promise<[]>((resolve) => setTimeout(() => resolve([]), REWIND_MOODS_WAIT_MS))]);
-    return { ...rewind, moods };
-  });
-  handle(IPC.historySaveRewindImage, async (rect: unknown, name: unknown) => {
-    const r = rect as { x: number; y: number; width: number; height: number };
-    if (!mainWindow || !r || ![r.x, r.y, r.width, r.height].every((v) => typeof v === "number" && Number.isFinite(v)) || r.width < 10 || r.height < 10) {
-      throw new Error("Expected the part of the window to save");
-    }
-    const area = { x: Math.max(0, Math.round(r.x)), y: Math.max(0, Math.round(r.y)), width: Math.round(r.width), height: Math.round(r.height) };
-    const image = await mainWindow.webContents.capturePage(area);
-    const file = `${stringArg(name, "name").replace(/[^\w .,()-]+/g, "").trim().slice(0, 80) || "Vyse Rewind"}.png`;
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-      title: "Save your Rewind",
-      defaultPath: join(app.getPath("pictures"), file),
-      filters: [{ name: "PNG image", extensions: ["png"] }],
-    });
+    return value;
+  };
+  handle(IPC.shareToPhone, (png: unknown, title: unknown) => phoneShare.start(pngArg(png), stringArg(title, "title").slice(0, 120)));
+  handle(IPC.shareStopPhone, () => phoneShare.stop());
+  handle(IPC.shareCopyImage, (png: unknown) => clipboard.write([new ClipboardItem({ "image/png": new Blob([Buffer.from(pngArg(png))], { type: "image/png" }) })]));
+  handle(IPC.shareSaveImage, async (png: unknown, name: unknown) => {
+    const picture = pngArg(png);
+    const file = `${stringArg(name, "name").replace(/[^\w .,()-]+/g, "").trim().slice(0, 80) || "Vyse Music"}.png`;
+    const options = { title: "Save the picture", defaultPath: join(app.getPath("pictures"), file), filters: [{ name: "PNG image", extensions: ["png"] }] };
+    const { canceled, filePath } = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
     if (canceled || !filePath) return null;
-    await writeFile(filePath, image.toPNG());
-    lastRewindImage = filePath;
+    await writeFile(filePath, picture);
+    lastSavedPicture = filePath;
     return filePath;
   });
-  handle(IPC.historyShowRewindImage, () => {
-    if (lastRewindImage) shell.showItemInFolder(lastRewindImage);
+  handle(IPC.shareShowSaved, () => {
+    if (lastSavedPicture) shell.showItemInFolder(lastSavedPicture);
   });
   handle(IPC.historyRemoveImported, (origin: unknown) => {
     if (!ORIGINS.includes(origin as ImportOrigin)) throw new Error("Unknown service");
@@ -634,6 +794,15 @@ function registerIpc(): void {
   handle(IPC.lyricsGet, (track: unknown) => {
     if (!isTrack(track)) throw new Error("Expected a track");
     return lyrics.get(track);
+  });
+  handle(IPC.lyricsSaveMyTiming, (track: unknown, lines: unknown) => {
+    const kept = cleanLines(lines);
+    if (!isTrack(track) || !kept) throw new Error("Expected a track and its timed lines");
+    return lyrics.saveMyTiming(track, kept);
+  });
+  handle(IPC.lyricsClearMyTiming, (track: unknown) => {
+    if (!isTrack(track)) throw new Error("Expected a track");
+    return lyrics.clearMyTiming(track);
   });
   handle(IPC.lyricsSearch, (query: unknown) => findByLyrics(stringArg(query, "search").slice(0, 300), { searchSongs, lyrics: (track) => lyrics.get(track) }));
 
@@ -717,13 +886,14 @@ function registerIpc(): void {
   handle(IPC.updateCheck, () => updates.check());
   handle(IPC.updateInstall, () => updates.install());
 
-  handle(IPC.windowGetState, () => (mainWindow ? windowState(mainWindow) : { maximized: false, fullScreen: false, focused: true, visible: true }));
+  handle(IPC.windowGetState, () => (mainWindow ? windowState(mainWindow) : { maximized: false, fullScreen: false, focused: true, visible: true, inTray: false }));
 }
 
 app.on("second-instance", () => showMainWindow());
 app.on("before-quit", () => {
   quitting = true;
   tray.hide();
+  phoneShare.stop();
 });
 app.on("will-quit", () => globalKeys.dispose());
 
@@ -758,7 +928,16 @@ app.whenReady().then(() => {
   history = new ListeningHistory(db, matcher);
   importService = new ImportService(imports, history, { playlist, album, trackById });
   local = new LocalLibrary(db, join(userData, "artwork"));
-  lyrics = new LyricsService(db, { youtubeLyrics: lyricsText, localPath: (id) => local.pathOf(id) });
+  lyrics = new LyricsService(db, {
+    youtubeLyrics,
+    // the original of a slowed or sped-up edit: the first song result that isn't itself an edit
+    originalOf: async (title, artistName) => {
+      const songs = await searchSongs(artistName ? `${title} ${artistName}` : title);
+      const original = songs.find((s) => !editOf(s.title) && s.durationMs > 0);
+      return original ? { videoId: original.sourceId, title: original.title, artist: original.artists[0]?.name ?? "", durationMs: original.durationMs } : null;
+    },
+    localPath: (id) => local.pathOf(id),
+  });
   feed = new FeedService(db, library, matcher, { searchArtists, artist, radio, songMoods, moodRadio, moodPlaylists, playlist }, notifyReleases);
   accounts = new AccountSync({ db, library, matcher, ...accountConnections(), follow: (artists, lookups) => feed.followFromAccount(artists, lookups) });
   scrobbler = new Scrobbler(db, { lastfm: new Lastfm(), listenbrainz: new ListenBrainz() }, electronVault, (url) => void shell.openExternal(url));
@@ -787,6 +966,20 @@ app.whenReady().then(() => {
   scrobbler.onStatus((status) => send(IPC.scrobbleStatusChanged, status));
   updates.onStatus((status) => send(IPC.updateStatusChanged, status));
   accounts.onChange((list) => send(IPC.accountsChanged, list));
+  highlights = new Highlights(db, {
+    now,
+    months: () => history.rewindMonths().map(({ year, month }) => ({ year, month })),
+    make: makeHighlight,
+    notify: notifyHighlight,
+    changed: (list) => send(IPC.highlightsChanged, list),
+  });
+  // once the app has settled, then just after each midnight and after the computer wakes
+  setTimeout(() => void highlights.check(), 8000);
+  scheduleHighlights();
+  powerMonitor.on("resume", () => {
+    void highlights.check();
+    scheduleHighlights();
+  });
 
   handleMediaProtocol({
     localPath: (id) => local.pathOf(id),
@@ -796,20 +989,21 @@ app.whenReady().then(() => {
   });
   registerIpc();
   registerPlayerSync();
-  mainWindow = createWindow();
+  if (openedAtLogin) {
+    // opened by Windows at sign-in: it waits in the tray, with the last song, and builds its window only when
+    // it's opened or asked to play
+    let track: unknown = null;
+    try {
+      track = JSON.parse(getSetting(db, "player.last") ?? "null");
+    } catch {
+      // a damaged setting only costs the song's name in the tray
+    }
+    if (isTrack(track)) nowPlaying = { track, playing: false, position: 0, duration: track.durationMs / 1000, liked: false, at: Date.now() };
+    tray.show();
+    tray.update(nowPlaying);
+  } else openWindow(true);
   // an update makes the Start menu and desktop shortcuts again, with the program's own icon
   setTimeout(() => void appearance.syncShortcuts(), 5000);
-  thumbar = new Thumbar(mainWindow, (command) => mainWindow?.webContents.send(IPC.playerCommandForward, command));
-  mini.follow(mainWindow);
-  mainWindow.on("closed", () => {
-    mainWindow = null;
-    thumbar = null;
-    // the mini player can't play anything on its own
-    mini.destroy();
-    // nor can the hidden windows accounts use; they'd keep the app from quitting
-    accounts.dispose();
-    accountWeb?.dispose();
-  });
   imports.resume();
   local.start();
   feed.start();

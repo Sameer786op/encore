@@ -49,6 +49,9 @@ try {
   win = await app.firstWindow();
   // the window opens over whatever is on screen: let real clicks pass through it
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.setIgnoreMouseEvents(true)));
+  // and quietly: the sound still runs through the whole graph (the analyser hears it), just not out of the speakers.
+  // SMOKE_SOUND=1 plays it out loud
+  if (!process.env.SMOKE_SOUND) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.setAudioMuted(true)));
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));
   // remember every message the app shows, to tell a deliberate skip from a bug
@@ -94,7 +97,8 @@ try {
   await seekToRemaining((await state()).duration - 70);
   await sleep(2500);
   const activeAt70 = await win.evaluate(() => [...document.querySelectorAll('[aria-label="Now playing"] button.font-display')].find((b) => b.className.includes("opacity-100"))?.textContent);
-  check("the highlighted line follows the song", !!activeAt70 && activeAt70.length > 2, `at ~70s: "${activeAt70}"`);
+  // the line's length only: a song's words never go in test output
+  check("the highlighted line follows the song", !!activeAt70 && activeAt70.length > 2, `at ~70s: a line of ${activeAt70?.length ?? 0} characters`);
   await shot(win, "p3-01-fullscreen-lyrics");
   await win.keyboard.press("Escape");
   await sleep(600);
@@ -134,6 +138,13 @@ try {
   const underPure = (await space()).mode;
   if (!pureBefore) await win.getByRole("switch", { name: "Pure sound" }).first().click();
   check("8D keeps going with Pure sound on", underPure === "8d" && s.playing && s.position > at + 1, `${underPure}, ${at}s → ${s.position}s`);
+  at = (await state()).position;
+  await win.getByRole("radiogroup", { name: "Spatial sound" }).getByRole("radio", { name: "8D + Spatial" }).click();
+  await sleep(2500);
+  s = await state();
+  sp = await space();
+  const barSaysBoth = await win.evaluate(() => !!document.querySelector('footer button[aria-label*="8D + Spatial, fast"]'));
+  check("8D and Spatial Audio go on together", sp.mode === "both" && sp.saved?.mode === "both" && barSaysBoth && s.playing && s.position > at + 1, `${sp.mode}, bar ${barSaysBoth}`);
   await win.getByRole("radiogroup", { name: "Spatial sound" }).getByRole("radio", { name: "Off", exact: true }).click();
   await sleep(800);
   check("spatial sound switches off again", (await space()).mode === "off");

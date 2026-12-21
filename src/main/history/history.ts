@@ -35,6 +35,8 @@ const TOP_SONGS = 100;
 const TOP_ARTISTS = 24;
 /** how many songs and artists a month's Rewind names */
 const REWIND_TOP = 5;
+/** how many songs a year's Wrap names */
+const WRAP_TOP = 10;
 /** how many of the month's top songs say what mood it was */
 const MOOD_SONGS = 12;
 
@@ -53,6 +55,24 @@ interface MonthPlay {
 
 /** a local date as 2026-11-14 */
 const dayOf = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+
+/** the most days in a row among these local dates (repeats are fine), the earliest such run */
+export function longestStreak(dates: string[]): { days: number; from: string; to: string } | null {
+  // whole days counted in UTC, so a change of clocks in the middle doesn't break a run
+  const dayNumber = (date: string) => {
+    const [y, m, d] = date.split("-").map(Number);
+    return Date.UTC(y, m - 1, d) / 86_400_000;
+  };
+  const sorted = [...new Set(dates)].sort();
+  let best: { days: number; from: string; to: string } | null = null;
+  let start = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && dayNumber(sorted[i]) - dayNumber(sorted[i - 1]) !== 1) start = i;
+    const days = i - start + 1;
+    if (!best || days > best.days) best = { days, from: sorted[start], to: sorted[i] };
+  }
+  return best;
+}
 
 export class ListeningHistory {
   constructor(
@@ -200,8 +220,34 @@ export class ListeningHistory {
   /** a month of listening as a story: how long, what, who, when, and what was new. The moods come from the feed,
    *  which asks YouTube Music about `moodSongs` */
   rewind(year: number, month: number): Omit<Rewind, "moods"> & { moodSongs: { track: Track; plays: number }[] } {
-    const from = new Date(year, month - 1, 1);
-    const to = new Date(year, month, 1);
+    const { story } = this.tell(new Date(year, month - 1, 1), new Date(year, month, 1), new Date(year, month - 2, 1), REWIND_TOP);
+    return { year, month, ...story };
+  }
+
+  /** a whole year as a story, the Wrap: the month's story told bigger, with the year's shape (each month,
+   *  the longest run of days in a row) and the song it started with */
+  wrap(year: number): Omit<Rewind, "moods"> & { moodSongs: { track: Track; plays: number }[] } {
+    const { story, plays, songs } = this.tell(new Date(year, 0, 1), new Date(year + 1, 0, 1), new Date(year - 1, 0, 1), WRAP_TOP);
+    const months = Array.from({ length: 12 }, () => 0);
+    for (const p of plays) months[p.at.getMonth()] += p.ms;
+    const first = plays.reduce<MonthPlay | null>((best, p) => (!best || p.at < best.at ? p : best), null);
+    const song = first ? songs.get(first.key) : undefined;
+    return {
+      year,
+      month: 0,
+      ...story,
+      months,
+      streak: longestStreak(plays.map((p) => dayOf(p.at))),
+      firstSong: first && song ? { ...this.topSong(song), at: first.at.toISOString() } : null,
+    };
+  }
+
+  private topSong(song: Song): TopSong {
+    return { key: song.key, title: song.title, artist: song.artist, plays: song.plays, ms: song.ms, track: this.knownTrack(song), source: this.sourceOf(song) };
+  }
+
+  /** the numbers behind a story over [from, to); `previousFrom` starts the stretch before it, to compare with */
+  private tell(from: Date, to: Date, previousFrom: Date, top: number) {
     const plays = this.playsBetween(from, to);
 
     const songs = new Map<string, Song>();
@@ -236,9 +282,9 @@ export class ListeningHistory {
     }
 
     const ranked = [...songs.values()].sort((a, b) => b.plays - a.plays || b.ms - a.ms);
-    const toTopSong = (song: Song): TopSong => ({ key: song.key, title: song.title, artist: song.artist, plays: song.plays, ms: song.ms, track: this.knownTrack(song), source: this.sourceOf(song) });
+    const toTopSong = (song: Song) => this.topSong(song);
 
-    // songs first heard this month: none of their plays, in either history, came before it
+    // songs first heard in it: none of their plays, in either history, came before it
     const before = from.toISOString();
     const heardBefore = new Set<string>([
       ...(
@@ -255,12 +301,10 @@ export class ListeningHistory {
     // the first month you have any history for isn't full of discoveries, just of the start of the history
     const anyBefore = heardBefore.size > 0;
 
-    const previous = this.playsBetween(new Date(year, month - 2, 1), from);
+    const previous = this.playsBetween(previousFrom, from);
     const best = [...days.entries()].sort((a, b) => b[1] - a[1])[0];
 
-    return {
-      year,
-      month,
+    const story = {
       totals: {
         ms: plays.reduce((s, p) => s + p.ms, 0),
         plays: plays.reduce((s, p) => s + p.plays, 0),
@@ -269,7 +313,7 @@ export class ListeningHistory {
         days: days.size,
       },
       previousMs: previous.length > 0 ? previous.reduce((s, p) => s + p.ms, 0) : null,
-      topSongs: ranked.slice(0, REWIND_TOP).map(toTopSong),
+      topSongs: ranked.slice(0, top).map(toTopSong),
       topArtists: [...artists.values()]
         .sort((a, b) => b.plays - a.plays || b.ms - a.ms)
         .slice(0, REWIND_TOP)
@@ -282,6 +326,7 @@ export class ListeningHistory {
         .filter((s): s is { track: Track; plays: number } => s.track?.source === "youtube")
         .slice(0, MOOD_SONGS),
     };
+    return { story, plays, songs };
   }
 
   insights(): ListeningInsights {

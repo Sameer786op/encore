@@ -1,9 +1,10 @@
-import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from "electron";
 import type {
   AccountStatus,
   DiscordStatus,
   EncoreApi,
   FeedStatus,
+  HighlightSummary,
   HomeFeed,
   ImportJob,
   LibrarySnapshot,
@@ -78,10 +79,6 @@ const api: EncoreApi = {
     playsOf: (trackId) => ipcRenderer.invoke(IPC.historyPlaysOf, trackId),
     playlistFromTopSongs: (limit) => ipcRenderer.invoke(IPC.historyTopPlaylist, limit),
     removeImported: (origin) => ipcRenderer.invoke(IPC.historyRemoveImported, origin),
-    rewindMonths: () => ipcRenderer.invoke(IPC.historyRewindMonths),
-    rewind: (year, month) => ipcRenderer.invoke(IPC.historyRewind, year, month),
-    saveRewindImage: (rect, name) => ipcRenderer.invoke(IPC.historySaveRewindImage, rect, name),
-    showRewindImage: () => ipcRenderer.invoke(IPC.historyShowRewindImage),
   },
   local: {
     state: () => ipcRenderer.invoke(IPC.localState),
@@ -94,6 +91,8 @@ const api: EncoreApi = {
   },
   lyrics: {
     get: (track) => ipcRenderer.invoke(IPC.lyricsGet, track),
+    saveMyTiming: (track, lines) => ipcRenderer.invoke(IPC.lyricsSaveMyTiming, track, lines),
+    clearMyTiming: (track) => ipcRenderer.invoke(IPC.lyricsClearMyTiming, track),
     search: (query) => ipcRenderer.invoke(IPC.lyricsSearch, query),
   },
   nowPlaying: {
@@ -162,6 +161,22 @@ const api: EncoreApi = {
     pauseGlobalKeys: (paused) => ipcRenderer.invoke(IPC.appPauseGlobalKeys, paused),
     onGlobalCommand: (listener) => subscribe<GlobalCommand>(IPC.appGlobalCommand, listener),
   },
+  highlights: {
+    list: () => ipcRenderer.invoke(IPC.highlightsList),
+    open: (period) => ipcRenderer.invoke(IPC.highlightsOpen, period),
+    seen: (period) => ipcRenderer.invoke(IPC.highlightsSeen, period),
+    setNotifications: (on) => ipcRenderer.invoke(IPC.highlightsSetNotifications, on),
+    onChange: (listener) => subscribe<HighlightSummary[]>(IPC.highlightsChanged, listener),
+    onShow: (listener) => subscribe<string>(IPC.highlightsShow, listener),
+  },
+  share: {
+    toPhone: (png, title) => ipcRenderer.invoke(IPC.shareToPhone, png, title),
+    stopPhone: () => ipcRenderer.invoke(IPC.shareStopPhone),
+    onPhoneOpened: (listener) => subscribe<void>(IPC.sharePhoneOpened, listener),
+    copyImage: (png) => ipcRenderer.invoke(IPC.shareCopyImage, png),
+    saveImage: (png, name) => ipcRenderer.invoke(IPC.shareSaveImage, png, name),
+    showSaved: () => ipcRenderer.invoke(IPC.shareShowSaved),
+  },
   updates: {
     status: () => ipcRenderer.invoke(IPC.updateStatus),
     onStatus: (listener) => subscribe<UpdateStatus>(IPC.updateStatusChanged, listener),
@@ -171,6 +186,7 @@ const api: EncoreApi = {
   window: {
     getState: () => ipcRenderer.invoke(IPC.windowGetState),
     onState: (listener) => subscribe<WindowState>(IPC.windowState, listener),
+    trimMemory: () => webFrame.clearCache(),
   },
 };
 

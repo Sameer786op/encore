@@ -7,9 +7,8 @@ import { codecName, useLoudness, useStreamQuality } from "@/player/quality";
 import { usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
 import { useView } from "@/ui/view";
-import { Callout, CALLOUT_H, FinishGauge, LeaderLines, leader, Pin, Rings, ScanLine, signed } from "@/components/Specimen";
+import { Callout, CALLOUT_H, FinishGauge, LeaderLines, leader, LiveBassCallout, Pin, Rings, ScanLine, signed } from "@/components/Specimen";
 import { Chip, Glow, Tile } from "./Tile";
-import { useLiveLevels } from "./hooks";
 
 // The song that's playing, shown like a specimen under a scanner: the cover
 // floats in its rings while a scan line passes over it, with live readings
@@ -80,7 +79,6 @@ export function NowPlayingSpecimen({ track, live, onResume, height, index = 0 }:
   const status = usePlayer((s) => s.status);
   const quality = useStreamQuality(track);
   const loudness = useLoudness(track);
-  const levels = useLiveLevels(8);
   const details = useSettings((s) => s.songDetails);
   const playing = live && status === "playing";
 
@@ -206,14 +204,7 @@ export function NowPlayingSpecimen({ track, live, onResume, height, index = 0 }:
               <LeaderLines paths={lines} />
 
               {live && (
-                <Callout
-                  ref={bassRef}
-                  delay={0.5}
-                  style={{ right: 22, top: 28 }}
-                  icon={<AudioLines className="size-4" />}
-                  title={`Bass ${levels.bass.toFixed(2)}`}
-                  note={playing ? "live" : "when it plays"}
-                />
+                <LiveBassCallout ref={bassRef} delay={0.5} style={{ right: 22, top: 28 }} icon={<AudioLines className="size-4" />} note={playing ? "live" : "when it plays"} />
               )}
               <Callout
                 ref={streamRef}

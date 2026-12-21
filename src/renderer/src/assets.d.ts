@@ -3,6 +3,12 @@ declare module "*.png" {
   export default url;
 }
 
+/** an asset built into the script as a data: URL, which a canvas can draw without becoming unreadable */
+declare module "*?inline" {
+  const url: string;
+  export default url;
+}
+
 /** a script built on its own by Vite, for a worker or an audio worklet */
 declare module "*?worker&url" {
   const url: string;

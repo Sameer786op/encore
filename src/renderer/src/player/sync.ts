@@ -75,15 +75,24 @@ export function connectPlayerSync(): () => void {
 
   // the main process needs these settings even before the Settings page is opened
   const pushSettings = () => {
-    const { discord, miniPlayer, releaseAlerts, backgroundPlay } = useSettings.getState();
+    const { discord, miniPlayer, releaseAlerts, highlightAlerts, backgroundPlay } = useSettings.getState();
     void window.encore.app.configure({ backgroundPlay });
     void window.encore.discord.configure(discord);
     void window.encore.mini.configure(miniPlayer);
     void window.encore.feed.setNotifications(releaseAlerts);
+    void window.encore.highlights.setNotifications(highlightAlerts);
   };
   pushSettings();
   const stopSettings = useSettings.subscribe((s, before) => {
-    if (s.discord !== before.discord || s.miniPlayer !== before.miniPlayer || s.releaseAlerts !== before.releaseAlerts || s.backgroundPlay !== before.backgroundPlay) pushSettings();
+    if (
+      s.discord !== before.discord ||
+      s.miniPlayer !== before.miniPlayer ||
+      s.releaseAlerts !== before.releaseAlerts ||
+      s.highlightAlerts !== before.highlightAlerts ||
+      s.backgroundPlay !== before.backgroundPlay
+    ) {
+      pushSettings();
+    }
   });
 
   publish();

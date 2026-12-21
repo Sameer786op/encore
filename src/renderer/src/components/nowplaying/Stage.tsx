@@ -5,7 +5,7 @@ import type { Track } from "@shared/types";
 import { Artwork } from "@/components/Artwork";
 import { LikeButton } from "@/components/common";
 import { useLiveLevels } from "@/components/home/hooks";
-import { Callout, CALLOUT_H, EASE, FinishGauge, LeaderLines, leader, Pin, Rings, ScanLine, signed } from "@/components/Specimen";
+import { Callout, CALLOUT_H, EASE, FinishGauge, LeaderLines, leader, LiveBassCallout, Pin, Rings, ScanLine, signed } from "@/components/Specimen";
 import { navigate } from "@/nav/store";
 import { codecName, useLoudness, useStreamQuality } from "@/player/quality";
 import { usePlayer } from "@/player/store";
@@ -53,6 +53,12 @@ export function stageLayout(width: number, height: number, details = true) {
   };
 }
 
+/** for the smoke test: sound is reaching the analyser. Its own component, so the live reading re-renders only this */
+function EnergyProbe() {
+  const { energy } = useLiveLevels(4);
+  return <span hidden data-energy={energy.toFixed(3)} />;
+}
+
 export function Stage({ track }: { track: Track }) {
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ width: 0, height: 0 });
@@ -62,7 +68,6 @@ export function Stage({ track }: { track: Track }) {
   const details = useSettings((s) => s.songDetails);
   const quality = useStreamQuality(track);
   const loudness = useLoudness(track);
-  const levels = useLiveLevels(8);
   const playing = status === "playing";
   // the cover leans back while paused and springs forward when the music starts, like Apple Music
   const forward = playing || status === "loading";
@@ -94,8 +99,7 @@ export function Stage({ track }: { track: Track }) {
 
   return (
     <div ref={box} className="relative h-full min-w-0 flex-1">
-      {/* for the smoke test: sound is reaching the analyser */}
-      <span hidden data-energy={levels.energy.toFixed(3)} />
+      <EnergyProbe />
       {room.width > 0 && (
         <>
           <Rings x={at.x + at.size / 2} y={at.y + at.size / 2} size={at.size} playing={playing} />
@@ -155,11 +159,10 @@ export function Stage({ track }: { track: Track }) {
                     <Pin x={at.pins.stream.x} y={at.pins.stream.y} delay={1} />
                     {loudness !== null && <Pin x={at.pins.loudness.x} y={at.pins.loudness.y} delay={0.5} />}
                     <LeaderLines paths={lines} />
-                    <Callout
+                    <LiveBassCallout
                       delay={0.45}
                       style={{ left: at.right, top: at.bassTop }}
                       icon={<AudioLines className="size-4" />}
-                      title={`Bass ${levels.bass.toFixed(2)}`}
                       note={playing ? "live, as it plays" : "when it plays"}
                     />
                     {loudness !== null && (

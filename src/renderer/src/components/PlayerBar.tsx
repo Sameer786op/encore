@@ -181,7 +181,7 @@ function SoundButton() {
   const spaced = space.mode !== "off";
   const changed = (!pure && !isNormalSound(sound)) || spaced;
   const showSpeed = !pure && sound.speed !== 1;
-  const show8d = !showSpeed && space.mode === "8d";
+  const show8d = !showSpeed && (space.mode === "8d" || space.mode === "both");
   const says = [pure ? "Pure sound" : !isNormalSound(sound) ? formatSpeed(sound.speed) : "", spaced ? spaceLabel(space) : ""].filter(Boolean);
   return (
     <>

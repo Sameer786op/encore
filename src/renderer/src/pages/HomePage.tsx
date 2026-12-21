@@ -9,6 +9,7 @@ import { SEARCH_INPUT_ID } from "@/components/TopBar";
 import { useFeed } from "@/feed/store";
 import { useLibrary } from "@/library/store";
 import { navigate } from "@/nav/store";
+import { HighlightsCard } from "@/rewind/HighlightsCard";
 import { greeting } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { toast } from "@/ui/toast";
@@ -153,6 +154,8 @@ export function HomePage() {
           {refreshing ? "Checking…" : "Check for new songs"}
         </button>
       </div>
+
+      <HighlightsCard />
 
       {isNew && (
         <motion.div

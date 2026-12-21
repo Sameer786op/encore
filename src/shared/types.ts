@@ -369,9 +369,10 @@ export interface RewindMonth {
   plays: number;
 }
 
-/** a month of your listening, told as a story */
+/** a month of your listening, or a whole year of it (the Wrap), told as a story */
 export interface Rewind {
   year: number;
+  /** 1 to 12, or 0 for the whole year: the Wrap */
   month: number;
   totals: { ms: number; plays: number; songs: number; artists: number; days: number };
   /** how long you listened the month before, or null when you didn't */
@@ -387,6 +388,39 @@ export interface Rewind {
   discoveries: { count: number; top: TopSong | null };
   /** the moods YouTube Music says your top songs suit, biggest first, each with its share of those plays */
   moods: { id: MoodId; share: number }[];
+  /** the Wrap only: how long you listened in each month, January first */
+  months?: number[];
+  /** the Wrap only: the most days in a row you listened, as local dates */
+  streak?: { days: number; from: string; to: string } | null;
+  /** the Wrap only: the first song you played that year, and when (an ISO time) */
+  firstSong?: (TopSong & { at: string }) | null;
+}
+
+/** a month's highlights or a year's Wrap, made once and kept */
+export interface HighlightSummary {
+  /** "2026-11" for a month, "2026" for a year */
+  period: string;
+  year: number;
+  /** 1 to 12, or 0 for a year's Wrap */
+  month: number;
+  ms: number;
+  plays: number;
+  /** when it was made, an ISO time */
+  madeAt: string;
+  /** false while the year is still being counted, on 31 December */
+  final: boolean;
+  /** opened, or put away from Home without opening */
+  seen: boolean;
+  /** the covers of its top songs, for the Home card */
+  artwork: string[];
+}
+
+/** a picture offered to phones on the same network */
+export interface PhoneShare {
+  /** what the QR code holds */
+  url: string;
+  /** when it stops being offered, ms since 1970 */
+  expiresAt: number;
 }
 
 export interface ListeningInsights {
@@ -422,7 +456,20 @@ export interface Lyrics {
   /** time-synced lines, when we have them */
   synced: LyricLine[] | null;
   plain: string | null;
+  /**
+   * how the lines got their times: as published for this very recording ("exact", the default); the
+   * original song's, stretched to a slowed or sped-up edit's length ("stretched"); or tapped in by you ("mine")
+   */
+  timing?: LyricsTiming;
+  /** who the words come from, when the source says (LyricFind, Musixmatch) */
+  provider?: string;
+  /** a stretched timing's original song */
+  original?: { title: string; artist: string };
+  /** a song with nothing to sing */
+  instrumental?: boolean;
 }
+
+export type LyricsTiming = "exact" | "stretched" | "mine";
 
 /** a word of a lyric line, marked when it's one of the words searched for */
 export interface LyricWord {
@@ -563,6 +610,8 @@ export interface WindowState {
   focused: boolean;
   /** on screen, not hidden in the tray */
   visible: boolean;
+  /** closed to the tray, or built unseen to play from it, until it's shown again (minimized isn't) */
+  inTray: boolean;
 }
 
 /** everything the UI can ask the main process for, exposed as `window.encore` */
@@ -634,13 +683,6 @@ export interface EncoreApi {
     /** how long you listened each time you played a song, in ms, newest first */
     playsOf(trackId: string): Promise<number[]>;
     playlistFromTopSongs(limit: number): Promise<ImportJob>;
-    /** the months you listened in, newest first */
-    rewindMonths(): Promise<RewindMonth[]>;
-    rewind(year: number, month: number): Promise<Rewind>;
-    /** save part of the window (the Rewind poster) as a PNG the user picks a place for; the path, or null when cancelled */
-    saveRewindImage(rect: { x: number; y: number; width: number; height: number }, name: string): Promise<string | null>;
-    /** show the last saved Rewind image in its folder */
-    showRewindImage(): Promise<void>;
     removeImported(origin: ImportOrigin): Promise<void>;
   };
   local: {
@@ -654,6 +696,10 @@ export interface EncoreApi {
   };
   lyrics: {
     get(track: Track): Promise<Lyrics | null>;
+    /** keep the times you tapped in for the song's lines; they win over any timing found */
+    saveMyTiming(track: Track, lines: LyricLine[]): Promise<Lyrics | null>;
+    /** forget the times you tapped in, and go back to the ones found */
+    clearMyTiming(track: Track): Promise<Lyrics | null>;
     /** songs whose lyrics hold a remembered line, best first; empty when the words don't read like one */
     search(query: string): Promise<LyricMatch[]>;
   };
@@ -747,6 +793,31 @@ export interface EncoreApi {
     pauseGlobalKeys(paused: boolean): Promise<Partial<Record<GlobalCommand, GlobalKeyState>>>;
     onGlobalCommand(listener: (command: GlobalCommand) => void): () => void;
   };
+  highlights: {
+    /** every month's highlights and year's Wrap made so far, newest first */
+    list(): Promise<HighlightSummary[]>;
+    /** one of them to show, marked seen; a Wrap still being counted comes up to date first */
+    open(period: string): Promise<Rewind>;
+    /** put it away from Home without opening it */
+    seen(period: string): Promise<void>;
+    /** a notification when highlights are ready */
+    setNotifications(on: boolean): Promise<void>;
+    onChange(listener: (list: HighlightSummary[]) => void): () => void;
+    /** a highlights notification was clicked: show that story */
+    onShow(listener: (period: string) => void): () => void;
+  };
+  share: {
+    /** offer a PNG to phones on the same Wi-Fi for a few minutes, through a QR code */
+    toPhone(png: Uint8Array, title: string): Promise<PhoneShare>;
+    stopPhone(): Promise<void>;
+    /** a phone opened the picture */
+    onPhoneOpened(listener: () => void): () => void;
+    copyImage(png: Uint8Array): Promise<void>;
+    /** save a PNG where the user picks; the path, or null when cancelled */
+    saveImage(png: Uint8Array, name: string): Promise<string | null>;
+    /** show the picture saved last in its folder */
+    showSaved(): Promise<void>;
+  };
   updates: {
     status(): Promise<UpdateStatus>;
     onStatus(listener: (status: UpdateStatus) => void): () => void;
@@ -758,6 +829,8 @@ export interface EncoreApi {
   window: {
     getState(): Promise<WindowState>;
     onState(listener: (state: WindowState) => void): () => void;
+    /** let go of memory the page no longer uses (images it showed, caches), once it has put most of itself away */
+    trimMemory(): void;
   };
 }
 

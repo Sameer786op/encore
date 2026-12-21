@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MotionConfig, motion } from "motion/react";
 import { Backdrop } from "@/components/Backdrop";
 import { ContextMenu } from "@/components/ContextMenu";
 import { FullscreenPlayer } from "@/components/FullscreenPlayer";
 import { RewindStory } from "@/rewind/RewindStory";
+import { connectHighlights } from "@/rewind/store";
 import { Modals } from "@/components/Modals";
 import { PlayerBar } from "@/components/PlayerBar";
 import { QueuePanel } from "@/components/QueuePanel";
@@ -75,6 +76,40 @@ function Page({ route }: { route: Route }) {
   }
 }
 
+/**
+ * false a few seconds after the window was closed to the tray, and from the start in a window built unseen to
+ * play from it: then the whole page is put away and its memory let go, and the music, which doesn't live in
+ * the page, plays on.
+ * Showing the window again brings it straight back. A minimized window keeps its page, so it comes back
+ * instantly from the taskbar.
+ */
+function useAwake(): boolean {
+  const [awake, setAwake] = useState(true);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const apply = (inTray: boolean, atStart = false) => {
+      clearTimeout(timer);
+      if (!inTray) return setAwake(true);
+      // built unseen to play from the tray: nothing has been on screen to keep
+      if (atStart) return setAwake(false);
+      timer = setTimeout(() => {
+        setAwake(false);
+        timer = setTimeout(() => window.encore.window.trimMemory(), 1500);
+      }, HIDDEN_AFTER_MS);
+    };
+    void window.encore.window.getState().then((s) => apply(s.inTray, true));
+    const stop = window.encore.window.onState((s) => apply(s.inTray));
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, []);
+  return awake;
+}
+
+/** how long a hidden window keeps its page, so a quick close and reopen doesn't rebuild it */
+const HIDDEN_AFTER_MS = 4000;
+
 /** the queue panel's width, plus the gap on each side of it */
 export const QUEUE_SPACE = 352 + 8;
 
@@ -85,6 +120,9 @@ export default function App() {
   const covered = useView((s) => s.covered);
   const scroller = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
+  const awake = useAwake();
+  // where the page was scrolled to, so it comes back from the tray at the same place
+  const scrollTop = useRef(0);
 
   useEffect(() => {
     useLibrary.getState().init();
@@ -98,6 +136,7 @@ export default function App() {
     const stopMedia = connectMediaSession();
     const stopOutputWatch = connectOutputWatch();
     const stopWaveform = connectWaveform();
+    const stopHighlights = connectHighlights();
     const stopShortcuts = connectShortcuts();
     const stopGlobalKeys = connectGlobalKeys();
     const stopMini = window.encore.mini.onVisible((miniOpen) => useView.setState({ miniOpen }));
@@ -113,6 +152,7 @@ export default function App() {
       stopMedia();
       stopOutputWatch();
       stopWaveform();
+      stopHighlights();
       stopShortcuts();
       stopGlobalKeys();
       stopMini();
@@ -125,6 +165,13 @@ export default function App() {
     scroller.current?.scrollTo({ top: 0 });
     setScrolled(false);
   }, [index]);
+
+  useLayoutEffect(() => {
+    if (awake && scroller.current) scroller.current.scrollTop = scrollTop.current;
+  }, [awake]);
+
+  // closed to the tray: nothing on screen to keep; the music plays on without it
+  if (!awake) return <div className="h-full" />;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -139,7 +186,10 @@ export default function App() {
           <main className="absolute inset-0">
             <div
               ref={scroller}
-              onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}
+              onScroll={(e) => {
+                scrollTop.current = e.currentTarget.scrollTop;
+                setScrolled(e.currentTarget.scrollTop > 8);
+              }}
               className="absolute inset-y-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
               style={{ left: "calc(var(--sidebar-w) + 8px)", right: queueOpen ? QUEUE_SPACE : 0 }}
             >

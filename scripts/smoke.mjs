@@ -24,6 +24,8 @@ async function launch() {
   app.on("close", () => running.delete(app));
   const win = await app.firstWindow();
   lastWindow = win;
+  // songs play through the whole graph but not out of the speakers; SMOKE_SOUND=1 plays them out loud
+  if (!process.env.SMOKE_SOUND) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.setAudioMuted(true)));
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));
   win.on("console", (m) => m.type() === "error" && console.log(`  [renderer] ${m.text()}`));

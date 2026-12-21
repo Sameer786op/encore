@@ -4,9 +4,9 @@ import { pickBest } from "./lyrics";
 
 describe("LRC", () => {
   it("reads timestamps in every common form", () => {
-    expect(parseLrc("[00:13.13] Yeah\n[00:27.1]I've been tryna call\n[1:02] Short\n[00:30.123] Millis")).toEqual([
+    expect(parseLrc("[00:13.13] Yeah\n[00:27.1]It's a made-up line\n[1:02] Short\n[00:30.123] Millis")).toEqual([
       { time: 13.13, text: "Yeah" },
-      { time: 27.1, text: "I've been tryna call" },
+      { time: 27.1, text: "It's a made-up line" },
       { time: 30.123, text: "Millis" },
       { time: 62, text: "Short" },
     ]);

@@ -200,6 +200,30 @@ const MIGRATIONS: Record<number, string> = {
       saved_at TEXT NOT NULL
     );
   `,
+  8: `
+    -- a month's highlights ("2026-11") or a year's Wrap ("2026"), kept as it was made; data is the story as JSON.
+    -- final is 0 while the year's Wrap is still being counted, on 31 December
+    CREATE TABLE highlights (
+      period TEXT PRIMARY KEY,
+      made_at TEXT NOT NULL,
+      final INTEGER NOT NULL,
+      data TEXT NOT NULL,
+      seen_at TEXT,
+      notified_at TEXT
+    );
+  `,
+  9: `
+    -- which generation of lyrics sources found a cached result: words without times (or nothing) found by an
+    -- older one get looked up again, now that there are more places to find times
+    ALTER TABLE lyrics_cache ADD COLUMN sources INTEGER NOT NULL DEFAULT 1;
+    -- lyric times you tapped in for a song (timing 'mine'); they stay until the lyrics they were made for change
+    CREATE TABLE lyrics_timing (
+      track_id TEXT PRIMARY KEY,
+      timing TEXT NOT NULL,
+      lines TEXT NOT NULL,
+      saved_at TEXT NOT NULL
+    );
+  `,
 };
 
 export const SCHEMA_VERSION = Math.max(...Object.keys(MIGRATIONS).map(Number));

@@ -4,7 +4,7 @@ import type { Track } from "@shared/types";
 import { openDatabase } from "../db";
 import { Library } from "../library/library";
 import type { Matcher } from "../matching/matcher";
-import { ListeningHistory } from "./history";
+import { ListeningHistory, longestStreak } from "./history";
 
 function track(n: number, artist = `Artist ${n}`): Track {
   const id = `video${String(n).padStart(6, "0")}`;
@@ -76,5 +76,46 @@ describe("Rewind", () => {
     expect(empty.totals.plays).toBe(0);
     expect(empty.topSongs).toEqual([]);
     expect(empty.bestDay).toBeNull();
+  });
+
+  it("tells a whole year: each month, the longest run of days, the first song and the top ten", () => {
+    // 2025: one play, to compare with
+    library.recordPlay(track(40), 30_000, new Date(2025, 6, 4, 12));
+    // 2026: the year starts with song 7 on 1 January just after midnight
+    library.recordPlay(track(7), 100_000, new Date(2026, 0, 1, 0, 5));
+    // three days in a row in March, then two in a row in November
+    for (const day of [10, 11, 12]) library.recordPlay(track(1), 200_000, new Date(2026, 2, day, 18));
+    for (const day of [3, 4]) library.recordPlay(track(2), 150_000, at(day, 21));
+    // twelve songs once each in November, so the top ten is cut
+    for (let n = 10; n < 22; n++) library.recordPlay(track(n), 60_000, at(20, 9));
+    // 2027 isn't part of it
+    library.recordPlay(track(99), 60_000, new Date(2027, 0, 1, 0, 5));
+
+    const { moodSongs, ...wrap } = history.wrap(2026);
+    expect(wrap.month).toBe(0);
+    expect(wrap.totals).toMatchObject({ plays: 18, songs: 15 });
+    expect(wrap.previousMs).toBe(30_000);
+    expect(wrap.months).toHaveLength(12);
+    expect(wrap.months![0]).toBe(100_000);
+    expect(wrap.months![2]).toBe(600_000);
+    expect(wrap.months![10]).toBe(300_000 + 12 * 60_000);
+    expect(wrap.streak).toEqual({ days: 3, from: "2026-03-10", to: "2026-03-12" });
+    expect(wrap.firstSong).toMatchObject({ title: "Song 7", plays: 1 });
+    expect(new Date(wrap.firstSong!.at).getFullYear()).toBe(2026);
+    expect(wrap.topSongs).toHaveLength(10);
+    expect(wrap.topSongs.slice(0, 2).map((s) => s.title)).toEqual(["Song 1", "Song 2"]);
+    expect(wrap.topArtists.length).toBeLessThanOrEqual(5);
+    expect(moodSongs.length).toBeLessThanOrEqual(12);
+  });
+});
+
+describe("longest streak", () => {
+  it("counts days in a row, across months and a change of clocks", () => {
+    expect(longestStreak([])).toBeNull();
+    expect(longestStreak(["2026-05-01"])).toEqual({ days: 1, from: "2026-05-01", to: "2026-05-01" });
+    expect(longestStreak(["2026-03-31", "2026-03-28", "2026-03-29", "2026-03-30", "2026-03-29", "2026-04-01", "2026-04-03"])).toEqual({ days: 5, from: "2026-03-28", to: "2026-04-01" });
+    // the earliest of equally long runs
+    expect(longestStreak(["2026-01-01", "2026-01-02", "2026-06-01", "2026-06-02"])).toEqual({ days: 2, from: "2026-01-01", to: "2026-01-02" });
+    expect(longestStreak(["2026-12-31", "2027-01-01"])!.days).toBe(2);
   });
 });

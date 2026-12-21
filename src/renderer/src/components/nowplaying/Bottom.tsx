@@ -105,7 +105,15 @@ function SoundChip() {
   const label = soundLabel(loading, pure, levelling);
   // Spatial Audio and 8D say so here, and 8D's dot goes round with the sound
   const spaced = !loading && space.mode !== "off";
-  const note = muted ? "muted" : spaced ? (space.mode === "8d" ? `8D, ${space.speed}` : "spatial audio") : label.charAt(0).toLowerCase() + label.slice(1);
+  const note = muted
+    ? "muted"
+    : spaced
+      ? space.mode === "8d"
+        ? `8D, ${space.speed}`
+        : space.mode === "both"
+          ? `8D + spatial, ${space.speed}`
+          : "spatial audio"
+      : label.charAt(0).toLowerCase() + label.slice(1);
   return (
     <>
       <Chip

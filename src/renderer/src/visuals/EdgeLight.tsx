@@ -88,8 +88,11 @@ void main() {
 }
 `;
 
-/** sharp enough for a 1px line without drawing every pixel of a 4K screen */
-const MAX_SCALE = 1.5;
+/**
+ * Drawn at no more than the window's own CSS pixels: the glow is soft, and the canvas covers the whole
+ * window, so on a high-DPI screen 1.5x took about 30 MB more for no visible difference
+ */
+const MAX_SCALE = 1;
 const REVEAL_SECONDS = 1.3;
 
 export interface EdgeLightProps {

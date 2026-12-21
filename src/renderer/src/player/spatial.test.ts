@@ -5,6 +5,7 @@ describe("spatial sound", () => {
   it("keeps saved choices it knows and puts anything else back to the default", () => {
     expect(normalizeSpace({ mode: "8d", speed: "fast" })).toEqual({ mode: "8d", speed: "fast" });
     expect(normalizeSpace({ mode: "spatial" })).toEqual({ mode: "spatial", speed: "medium" });
+    expect(normalizeSpace({ mode: "both", speed: "slow" })).toEqual({ mode: "both", speed: "slow" });
     expect(normalizeSpace({ mode: "9d", speed: "warp" })).toEqual(DEFAULT_SPACE);
     expect(normalizeSpace(undefined)).toEqual(DEFAULT_SPACE);
     expect(normalizeSpace("8d")).toEqual(DEFAULT_SPACE);
@@ -23,7 +24,17 @@ describe("spatial sound", () => {
     expect(rearLaw(0)).toEqual({ levelDb: 0, shelfDb: 0 });
   });
 
-  it("hears a sound on the right first, louder and brighter in the right ear", () => {
+  it("never lifts any part of the sound: on a record mastered to full scale the limiter would take that off the whole song", () => {
+    const t = TUNING["8d"];
+    expect(t.nearDb).toBe(0);
+    expect(t.sideGain).toBeLessThanOrEqual(1);
+    for (let x = -1; x <= 1; x += 0.05) for (const ear of [-1, 1] as const) expect(earLaw(x, ear).levelDb).toBeLessThanOrEqual(0);
+    for (let a = -1; a <= 1; a += 0.05) expect(rearLaw(a).levelDb).toBeLessThanOrEqual(0);
+    // the measured makeups stay small, about a decibel at most
+    for (const makeup of [TUNING.spatial.makeup, t.makeup, TUNING.both.makeup]) expect(20 * Math.log10(makeup)).toBeLessThan(1.3);
+  });
+
+  it("hears a sound on the right first, and brighter in the right ear while the left one is quieter and darker", () => {
     const t = TUNING["8d"];
     const left = earLaw(1, -1);
     const right = earLaw(1, 1);

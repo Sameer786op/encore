@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import type { Track } from "@shared/types";
 import { cn } from "@/lib/cn";
-import { useFinishRate } from "./home/hooks";
+import { useFinishRate, useLiveLevels } from "./home/hooks";
 
 // The specimen look that Home's Now playing tile and the full-screen player
 // share: the cover in its rings under a passing scan line, pins on the cover
@@ -68,6 +68,13 @@ export function FinishGauge({ track, size = 92, style }: { track: Track; size?: 
 }
 
 /** a reading pinned to the cover: an icon, a bold value and a note */
+/** the bass, read live as it plays: only this callout re-renders with it (a whole specimen re-rendering 8 times a
+ *  second piled up garbage in the page's memory) */
+export function LiveBassCallout(props: Omit<Parameters<typeof Callout>[0], "title">) {
+  const { bass } = useLiveLevels(8);
+  return <Callout {...props} title={`Bass ${bass.toFixed(2)}`} />;
+}
+
 export function Callout({ icon, title, note, style, ref, delay }: { icon: React.ReactNode; title: React.ReactNode; note: string; style: React.CSSProperties; ref?: React.Ref<HTMLDivElement>; delay: number }) {
   return (
     <motion.div

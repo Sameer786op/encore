@@ -393,13 +393,6 @@ export async function trackById(videoId: string): Promise<Track> {
   };
 }
 
-/** YouTube Music's own lyrics for a song, as plain text */
-export async function lyricsText(videoId: string): Promise<string | null> {
-  const yt = await getYouTube();
-  const shelf = (await yt.music.getLyrics(videoId)) as unknown as Loose | undefined;
-  return text(shelf?.description) || null;
-}
-
 /** an endless "radio" of similar songs, seeded by a track */
 export async function radio(seed: Track): Promise<Track[]> {
   const yt = await getYouTube();

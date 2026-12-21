@@ -820,19 +820,25 @@ if (saved.playing && currentItem(usePlayer.getState().queue) && useSettings.getS
       if (!startup?.openedAtLogin) return void setTimeout(resume, 300);
       // Windows opened Vyse Music at sign-in: nothing plays by itself as the desktop appears. The song
       // carries on when you first open the window, unless you've played or skipped from the tray by then
+      let waiting = true;
       const stopWaiting = () => {
+        waiting = false;
         offWindow();
         offPlayer();
       };
-      const offWindow = window.encore.window.onState((state) => {
-        if (!state.visible) return;
+      const shown = (state: { visible: boolean }) => {
+        if (!state.visible || !waiting) return;
         stopWaiting();
         resume();
-      });
+      };
+      const offWindow = window.encore.window.onState(shown);
       const first = currentItem(usePlayer.getState().queue)?.uid;
       const offPlayer = usePlayer.subscribe((s) => {
         if (s.status !== "paused" || currentItem(s.queue)?.uid !== first) stopWaiting();
       });
+      // the window is only built when it's first opened (or unseen, to play from the tray), so it may be on
+      // screen already
+      void window.encore.window.getState().then(shown, () => undefined);
     });
 }
 

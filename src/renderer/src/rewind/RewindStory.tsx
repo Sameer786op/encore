@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
-import { Download, LoaderCircle, Music, Pause, Play, RotateCcw, Sparkles, X } from "lucide-react";
+import { Flame, LoaderCircle, Music, Pause, Play, RotateCcw, Share2, Sparkles, X } from "lucide-react";
 import type { Rewind, TopSong, Track } from "@shared/types";
 import { moodById } from "@shared/moods";
 import { classifyScore } from "@shared/matching";
@@ -8,22 +8,23 @@ import { Artwork } from "@/components/Artwork";
 import { Logo } from "@/components/Logo";
 import { usePlayer } from "@/player/store";
 import { cn } from "@/lib/cn";
-import { friendlyError } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { toast } from "@/ui/toast";
 import { useView } from "@/ui/view";
-import { isThisMonth, monthName, useRewind } from "./store";
+import { SharePanel } from "./SharePanel";
+import { useShareCard } from "./shareCard";
+import { isThisYear, monthName, periodName, useRewind } from "./store";
 
-// Rewind: a month of your listening as a story over the whole window, one card at a time:
-// how long, your song and your artist of the month, when you listened, how it felt, what was new,
-// and a poster to keep. Click (or →) to go on, ← to go back, Space to hold, Esc to close.
+// Highlights: a month of your listening as a story over the whole window, one card at a time: how long,
+// your song and your artist of the month, when you listened, how it felt, what was new, and a picture to
+// share. The year's Wrap tells the same story bigger, with the year month by month, your longest run of
+// days and the song it started with. Click (or →) to go on, ← to go back, Space to hold, Esc to close.
 // It's always dark, whatever the mode: it's lit by your covers, like a film.
 
 const SLIDE_MS = 6500;
 const OUT = [0.16, 1, 0.3, 1] as const;
-const POSTER = { width: 420, height: 580 };
 
-type Slide = "intro" | "minutes" | "song" | "songs" | "artist" | "rhythm" | "mood" | "new" | "poster";
+type Slide = "intro" | "minutes" | "months" | "song" | "songs" | "artist" | "streak" | "rhythm" | "mood" | "new" | "first" | "share";
 
 const minutesOf = (ms: number) => Math.round(ms / 60_000);
 const hourName = (hour: number) => new Date(2000, 0, 1, hour).toLocaleTimeString(undefined, { hour: "numeric" });
@@ -31,6 +32,14 @@ const dayName = (date: string) => {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 };
+const shortDay = (date: string) => {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+};
+/** "month" or "year", for the cards' words */
+const span = (data: Rewind) => (data.month === 0 ? "year" : "month");
+/** a Wrap made on 31 December, still counting */
+const counting = (data: Rewind) => data.month === 0 && isThisYear(data.year);
 function duration(ms: number): string {
   const minutes = minutesOf(ms);
   if (minutes < 60) return plural(minutes, "minute");
@@ -47,14 +56,18 @@ async function playable(song: TopSong): Promise<Track | null> {
 }
 
 function slidesFor(data: Rewind): Slide[] {
+  const year = data.month === 0;
   const out: Slide[] = ["intro", "minutes"];
+  if (year && (data.months ?? []).filter((ms) => ms > 0).length >= 2) out.push("months");
   if (data.topSongs[0]) out.push("song");
   if (data.topSongs.length > 2) out.push("songs");
   if (data.topArtists[0]) out.push("artist");
+  if (year && data.streak && data.streak.days >= 2) out.push("streak");
   if (data.totals.plays >= 5) out.push("rhythm");
   if (data.moods.length > 0) out.push("mood");
   if (data.discoveries.count > 0) out.push("new");
-  out.push("poster");
+  if (year && data.firstSong) out.push("first");
+  out.push("share");
   return out;
 }
 
@@ -161,16 +174,16 @@ function Intro({ data }: { data: Rewind }) {
       ))}
       <div className="relative text-center">
         <Rise className="flex items-center justify-center gap-2.5 text-[15px] font-semibold uppercase tracking-[0.3em] text-snow/70">
-          <Logo className="size-6" /> Vyse Rewind
+          <Logo className="size-6" /> {data.month ? "Vyse Highlights" : "Vyse Wrap"}
         </Rise>
         <h2 className="mt-4 font-display text-[clamp(84px,13vw,200px)] font-bold leading-[0.9] tracking-[-0.06em]">
-          <Letters text={monthName(data.year, data.month)} delay={0.15} />
+          <Letters text={periodName(data.year, data.month)} delay={0.15} />
         </h2>
         <Rise delay={0.7} className={cn("font-display text-[clamp(40px,5vw,72px)] font-light leading-none tracking-[-0.04em]", RAMP_TEXT)}>
-          {data.year}
+          {data.month ? data.year : "wrapped up"}
         </Rise>
         <Rise delay={1.1} className="mt-8 text-[17px] font-semibold text-snow/70">
-          {isThisMonth(data.year, data.month) ? "Your month in music, so far." : "Your month in music."}
+          {data.month ? "Your month in music." : counting(data) ? "Your year in music, so far." : "Your year in music."}
         </Rise>
       </div>
     </div>
@@ -178,18 +191,14 @@ function Intro({ data }: { data: Rewind }) {
 }
 
 function Minutes({ data }: { data: Rewind }) {
-  const before = data.month === 1 ? { year: data.year - 1, month: 12 } : { year: data.year, month: data.month - 1 };
+  const before = data.month === 0 ? String(data.year - 1) : data.month === 1 ? monthName(data.year - 1, 12) : monthName(data.year, data.month - 1);
   const change = data.previousMs ? Math.round(((data.totals.ms - data.previousMs) / data.previousMs) * 100) : null;
   const versus =
-    change === null
-      ? null
-      : Math.abs(change) < 5
-        ? `About the same as ${monthName(before.year, before.month)}.`
-        : `${Math.abs(change)}% ${change > 0 ? "more" : "less"} than ${monthName(before.year, before.month)}${isThisMonth(data.year, data.month) ? " so far" : ""}.`;
+    change === null ? null : Math.abs(change) < 5 ? `About the same as ${before}.` : `${Math.abs(change).toLocaleString()}% ${change > 0 ? "more" : "less"} than ${before}${counting(data) ? " so far" : ""}.`;
   return (
     <div className="grid size-full place-items-center text-center">
       <div>
-        <Eyebrow>{isThisMonth(data.year, data.month) ? "So far, you've listened for" : "You listened for"}</Eyebrow>
+        <Eyebrow>{data.month ? "You listened for" : counting(data) ? "So far this year, you've listened for" : `In ${data.year}, you listened for`}</Eyebrow>
         <Rise delay={0.2} className={cn("mt-3 font-display text-[clamp(110px,17vw,260px)] font-bold leading-[0.86] tracking-[-0.06em]", RAMP_TEXT)}>
           <Count value={minutesOf(data.totals.ms)} delay={0.2} />
         </Rise>
@@ -241,7 +250,7 @@ function SongOfTheMonth({ data }: { data: Rewind }) {
   return (
     <div className="grid size-full place-items-center">
       <div className="flex flex-col items-center text-center">
-        <Eyebrow>Your song of the month</Eyebrow>
+        <Eyebrow>Your song of the {span(data)}</Eyebrow>
         <Cover src={song.track?.artwork} delay={0.15} rotate={-3} className="mt-7 size-[min(40vh,340px)] rounded-[30px]" />
         <Rise delay={0.5} className="mt-8 line-clamp-2 max-w-[820px] font-display text-[clamp(38px,5vw,68px)] font-bold leading-[1] tracking-[-0.045em]">
           {song.title}
@@ -263,20 +272,22 @@ function SongOfTheMonth({ data }: { data: Rewind }) {
 }
 
 function OnRepeat({ data }: { data: Rewind }) {
+  // a year's ten fill two columns, read down the first one, then the second
+  const two = data.topSongs.length > 5;
   return (
     <div className="grid size-full place-items-center">
-      <div className="w-[min(680px,90%)]">
+      <div className={two ? "w-[min(1180px,92%)]" : "w-[min(680px,90%)]"}>
         <Eyebrow>On repeat</Eyebrow>
         <Rise delay={0.1} className="mt-2 font-display text-[clamp(44px,5.5vw,76px)] font-bold leading-none tracking-[-0.05em]">
-          Your top songs
+          {two ? `Your top ${data.topSongs.length} of ${data.year}` : "Your top songs"}
         </Rise>
-        <div className="mt-8 flex flex-col gap-2">
+        <div className={cn("mt-8 gap-2", two ? "grid grid-flow-col grid-cols-2 grid-rows-5 gap-x-4" : "flex flex-col")}>
           {data.topSongs.map((song, i) => (
             <motion.div
               key={song.key}
               initial={{ opacity: 0, x: 60, filter: "blur(10px)" }}
               animate={{ opacity: 1, x: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
-              transition={{ duration: 0.8, delay: 0.35 + i * 0.12, ease: OUT }}
+              transition={{ duration: 0.8, delay: 0.35 + i * (two ? 0.08 : 0.12), ease: OUT }}
               className="grid grid-cols-[44px_64px_minmax(0,1fr)_auto] items-center gap-4 rounded-[20px] bg-snow/[0.05] p-2.5 pr-5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
             >
               <span className={cn("text-center font-display text-[30px] font-bold tabular-nums", i === 0 ? RAMP_TEXT : "text-snow/45")}>{i + 1}</span>
@@ -299,7 +310,7 @@ function ArtistOfTheMonth({ data }: { data: Rewind }) {
   return (
     <div className="grid size-full place-items-center">
       <div className="flex flex-col items-center text-center">
-        <Eyebrow>Your artist of the month</Eyebrow>
+        <Eyebrow>Your artist of the {span(data)}</Eyebrow>
         <div className="relative mt-8">
           <motion.span
             aria-hidden
@@ -374,7 +385,7 @@ function Rhythm({ data }: { data: Rewind }) {
             <span key={h}>{hourName(h)}</span>
           ))}
         </div>
-        {data.bestDay && (
+        {data.bestDay && data.month !== 0 && (
           <Rise delay={1.3} className="mt-8 text-[17px] font-semibold text-snow/75">
             Your biggest day was {dayName(data.bestDay.date)}: <span className={RAMP_TEXT}>{duration(data.bestDay.ms)}</span>.
           </Rise>
@@ -399,7 +410,7 @@ function Mood({ data }: { data: Rewind }) {
         style={{ background: `radial-gradient(circle at 35% 30%, ${light}, ${mid} 45%, ${deep} 75%, transparent 76%)` }}
       />
       <div className="relative text-center">
-        <Eyebrow>Your month felt</Eyebrow>
+        <Eyebrow>Your {span(data)} felt</Eyebrow>
         <h2
           className="mt-4 bg-clip-text px-[0.08em] pb-[0.08em] font-display text-[clamp(90px,14vw,220px)] font-bold leading-[0.9] tracking-[-0.06em] text-transparent drop-shadow-[0_10px_40px_rgb(0_0_0/0.25)]"
           style={{ backgroundImage: `linear-gradient(110deg, #fff, ${light} 35%, #fff 70%)` }}
@@ -459,153 +470,163 @@ function NewToYou({ data }: { data: Rewind }) {
   );
 }
 
-/** the month's 24 hours as a small bar strip, the busiest lit */
-function PosterRhythm({ hours }: { hours: number[] }) {
-  const max = Math.max(1, ...hours);
-  const peak = hours.indexOf(Math.max(...hours));
+/** the year month by month: a bar for each, the biggest lit */
+function Months({ data }: { data: Rewind }) {
+  const months = data.months ?? [];
+  const max = Math.max(1, ...months);
+  const peak = months.indexOf(Math.max(...months));
   return (
-    <div className="mt-auto pt-5">
-      <div className="flex items-baseline justify-between text-[10.5px] font-bold uppercase tracking-[0.22em] text-snow/50">
-        <span>Your hours</span>
-        <span className="normal-case tracking-normal text-snow/60">most around {hourName(peak)}</span>
-      </div>
-      <div className="mt-2.5 flex h-[46px] items-end gap-[3px]">
-        {hours.map((count, hour) => (
-          <span
-            key={hour}
-            className={cn("flex-1 rounded-[3px]", hour === peak ? "bg-[linear-gradient(to_top,var(--ramp-1),var(--ramp-2),var(--ramp-3))]" : count > 0 ? "bg-snow/30" : "bg-snow/10")}
-            style={{ height: count > 0 ? `max(5px, ${(count / max) * 100}%)` : "2px" }}
-          />
-        ))}
+    <div className="grid size-full place-items-center">
+      <div className="w-[min(900px,90%)]">
+        <Eyebrow>Your year, month by month</Eyebrow>
+        <Rise delay={0.1} className="mt-2 font-display text-[clamp(48px,6vw,84px)] font-bold leading-none tracking-[-0.05em] [text-wrap:balance]">
+          {monthName(data.year, peak + 1)} was your month
+        </Rise>
+        <Rise delay={0.25} className="mt-4 text-[18px] font-semibold text-snow/70">
+          <span className={RAMP_TEXT}>{duration(months[peak])}</span> of music in {monthName(data.year, peak + 1)} alone.
+        </Rise>
+        <div className="mt-10 flex h-[min(32vh,260px)] items-end gap-[10px]">
+          {months.map((ms, i) => (
+            <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-2.5">
+              <motion.div
+                initial={{ scaleY: 0, opacity: 0 }}
+                animate={{ scaleY: 1, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 130, damping: 18, delay: 0.45 + i * 0.05 }}
+                title={`${monthName(data.year, i + 1)}: ${duration(ms)}`}
+                className={cn(
+                  "w-full origin-bottom rounded-[10px]",
+                  i === peak ? "bg-[linear-gradient(to_top,var(--ramp-1),var(--ramp-2),var(--ramp-3))] shadow-[0_0_34px_-6px_var(--ramp-2)]" : ms > 0 ? "bg-snow/25" : "bg-snow/[0.08]",
+                )}
+                style={{ height: ms > 0 ? `max(10px, ${(ms / max) * 100}%)` : "4px" }}
+              />
+              <span className={cn("text-[12.5px] font-semibold", i === peak ? "text-snow" : "text-snow/45")}>{monthName(data.year, i + 1, "short")}</span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
 }
 
-/** the card to keep: drawn at a fixed size so the saved image always looks the same */
-function PosterCard({ data, cardRef }: { data: Rewind; cardRef: React.Ref<HTMLDivElement> }) {
-  const song = data.topSongs[0];
-  const artist = data.topArtists[0];
-  const mood = data.moods[0] ? moodById(data.moods[0].id) : null;
+/** the most days in a row, and the biggest single day */
+function Streak({ data }: { data: Rewind }) {
+  const streak = data.streak!;
   return (
-    <div
-      ref={cardRef}
-      className="relative isolate flex flex-col overflow-hidden rounded-[34px] bg-[#0d0806] p-8 text-snow shadow-[0_50px_120px_-40px_rgb(0_0_0/0.95),0_0_0_1px_rgb(255_255_255/0.1)]"
-      style={{
-        width: POSTER.width,
-        height: POSTER.height,
-        backgroundImage:
-          "radial-gradient(90% 60% at 100% 0%, color-mix(in srgb, var(--ramp-2) 55%, transparent), transparent 70%), radial-gradient(80% 60% at 0% 100%, color-mix(in srgb, var(--ramp-1) 70%, transparent), transparent 70%), radial-gradient(50% 40% at 100% 100%, color-mix(in srgb, var(--ramp-3) 40%, transparent), transparent 72%)",
-      }}
-    >
-      <span aria-hidden className="grain absolute inset-0 -z-[1]" style={{ opacity: 0.35 }} />
-      <div className="flex items-center justify-between">
-        <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.28em] text-snow/75">
-          <Logo className="size-5" /> Vyse Rewind
-        </span>
-        <span className="text-[12px] font-bold tabular-nums text-snow/60">{data.year}</span>
-      </div>
-      <div className="mt-6 flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="font-display text-[52px] font-bold leading-[0.92] tracking-[-0.055em]">{monthName(data.year, data.month)}</div>
-          <div className={cn("mt-3 font-display text-[58px] font-bold leading-none tracking-[-0.05em] tabular-nums", RAMP_TEXT)}>{minutesOf(data.totals.ms).toLocaleString()}</div>
-          <div className="mt-1 text-[13px] font-semibold text-snow/70">minutes{isThisMonth(data.year, data.month) ? " so far" : ""}</div>
+    <div className="grid size-full place-items-center text-center">
+      <div className="flex flex-col items-center">
+        <Eyebrow>Your longest run</Eyebrow>
+        <div className="relative mt-4">
+          <motion.span
+            aria-hidden
+            initial={{ opacity: 0, scale: 0.5 }}
+            animate={{ opacity: 0.7, scale: [1, 1.1, 1] }}
+            transition={{ opacity: { duration: 1 }, scale: { duration: 3.2, repeat: Infinity, ease: "easeInOut" } }}
+            className="absolute inset-0 -z-[1] rounded-full bg-[radial-gradient(circle,var(--ramp-2),transparent_65%)] blur-2xl"
+          />
+          <Rise delay={0.1}>
+            <Flame className="mx-auto size-14 text-[var(--ramp-2)]" strokeWidth={1.6} />
+          </Rise>
         </div>
-        {song && (
-          <div className="mt-1 size-[112px] shrink-0 rotate-[5deg] overflow-hidden rounded-[20px] shadow-[0_18px_40px_-12px_rgb(0_0_0/0.8),0_0_0_1px_rgb(255_255_255/0.12)]">
-            <Artwork src={song.track?.artwork} className="size-full" fallback={<Music className="size-6 text-snow/40" />} />
-          </div>
+        <Rise delay={0.2} className={cn("mt-2 font-display text-[clamp(110px,16vw,240px)] font-bold leading-[0.86] tracking-[-0.06em]", RAMP_TEXT)}>
+          <Count value={streak.days} delay={0.2} />
+        </Rise>
+        <Rise delay={0.45} className="font-display text-[clamp(28px,3.2vw,44px)] font-semibold tracking-[-0.03em]">
+          days in a row with music
+        </Rise>
+        <Rise delay={0.8} className="mt-5 text-[17px] font-semibold text-snow/70">
+          From {shortDay(streak.from)} to {shortDay(streak.to)}.
+        </Rise>
+        {data.bestDay && (
+          <Rise delay={1.2} className="mt-8 rounded-full bg-snow/[0.07] px-5 py-2.5 text-[15px] font-semibold text-snow/85 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]">
+            Your biggest day: {dayName(data.bestDay.date)}, <span className={RAMP_TEXT}>{duration(data.bestDay.ms)}</span>
+          </Rise>
         )}
       </div>
-      <div className="mt-6 text-[10.5px] font-bold uppercase tracking-[0.22em] text-snow/50">Top songs</div>
-      <div className="mt-2 flex flex-col gap-[7px]">
-        {data.topSongs.map((s, i) => (
-          <div key={s.key} className="grid grid-cols-[18px_minmax(0,1fr)] items-baseline gap-2">
-            <span className={cn("font-display text-[14px] font-bold tabular-nums", i === 0 ? RAMP_TEXT : "text-snow/45")}>{i + 1}</span>
-            <span className="truncate text-[14.5px] font-semibold">
-              {s.title} <span className="font-medium text-snow/55">· {s.artist}</span>
-            </span>
-          </div>
-        ))}
-      </div>
-      {data.totals.plays >= 5 && <PosterRhythm hours={data.hours} />}
-      <div className={cn("grid grid-cols-3 gap-3 border-t border-snow/10 pt-5", data.totals.plays >= 5 ? "mt-5" : "mt-auto")}>
-        <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-snow/45">Top artist</div>
-          <div className="mt-1 truncate text-[14px] font-bold">{artist?.name ?? "None yet"}</div>
-        </div>
-        <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-snow/45">Mood</div>
-          <div className="mt-1 flex items-center gap-1.5 truncate text-[14px] font-bold">
-            {mood && <span className="size-2 shrink-0 rounded-full" style={{ background: mood.colors[1] }} />}
-            {mood?.name ?? "Mixed"}
-          </div>
-        </div>
-        <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-snow/45">Listened</div>
-          <div className="mt-1 truncate text-[14px] font-bold">{plural(data.totals.days, "day")}</div>
+    </div>
+  );
+}
+
+/** the song the year started with */
+function FirstSong({ data }: { data: Rewind }) {
+  const song = data.firstSong!;
+  const at = new Date(song.at);
+  const when = at.toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return (
+    <div className="grid size-full place-items-center">
+      <div className="flex items-center gap-[clamp(28px,5vw,72px)]">
+        <Cover src={song.track?.artwork} delay={0.15} rotate={-4} className="size-[min(42vh,360px)] shrink-0 rounded-[30px]" />
+        <div className="max-w-[560px]">
+          <Eyebrow>Where it started</Eyebrow>
+          <Rise delay={0.25} className="mt-3 font-display text-[clamp(30px,3.4vw,46px)] font-semibold leading-[1.05] tracking-[-0.035em] text-snow/80">
+            The first song of {data.year}
+          </Rise>
+          <Rise delay={0.5} className="mt-5 line-clamp-2 font-display text-[clamp(40px,5vw,72px)] font-bold leading-[0.98] tracking-[-0.045em]">
+            {song.title}
+          </Rise>
+          <Rise delay={0.62} className="mt-2 text-[19px] font-semibold text-snow/70">
+            {song.artist}
+          </Rise>
+          <Rise delay={0.8} className="mt-5 text-[16px] font-semibold text-snow/60">
+            On {when}, at {time}. You played it {plural(song.plays, "time")} that year.
+          </Rise>
+          <Rise delay={1} className="mt-7">
+            <PlayButton label="Play it" onPlay={() => playSong(song)} />
+          </Rise>
         </div>
       </div>
     </div>
   );
 }
 
-function Poster({ data, onReplay }: { data: Rewind; onReplay: () => void }) {
-  const card = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
-  const [saving, setSaving] = useState(false);
+/** the last card: the picture to share, as it will look, with what to do next */
+function ShareSlide({ data, onReplay }: { data: Rewind; onReplay: () => void }) {
+  const card = useShareCard(data);
+  const [sharing, setSharing] = useState(false);
+  const [height, setHeight] = useState(560);
   useLayoutEffect(() => {
-    const fit = () => setScale(Math.min(1, (window.innerHeight - 210) / POSTER.height, (window.innerWidth - 80) / POSTER.width));
+    const fit = () => setHeight(Math.max(320, Math.min(720, window.innerHeight - 250)));
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
   }, []);
 
-  const save = async () => {
-    const el = card.current;
-    if (!el) return;
-    setSaving(true);
-    try {
-      const { x, y, width, height } = el.getBoundingClientRect();
-      const path = await window.encore.history.saveRewindImage({ x, y, width, height }, `Vyse Rewind ${monthName(data.year, data.month)} ${data.year}`);
-      if (path) toast("Saved your Rewind", { action: { label: "Show in folder", run: () => void window.encore.history.showRewindImage() } });
-    } catch (err) {
-      toast(friendlyError(err, "Couldn't save the picture"), { kind: "error" });
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const playAll = async () => {
     const tracks = (await Promise.all(data.topSongs.map(playable))).filter((t): t is Track => !!t);
     if (tracks.length === 0) return toast("Couldn't find these songs on YouTube Music", { kind: "error" });
-    usePlayer.getState().playTracks(tracks, 0, { kind: "history", label: `Rewind: ${monthName(data.year, data.month)}`, id: `rewind-${data.year}-${data.month}` });
+    const label = data.month ? `Highlights: ${monthName(data.year, data.month)}` : `Wrap: ${data.year}`;
+    usePlayer.getState().playTracks(tracks, 0, { kind: "history", label, id: `highlights-${data.year}-${data.month}` });
   };
 
   return (
     <div className="grid size-full place-items-center">
       <div className="flex flex-col items-center">
         <motion.div
-          initial={{ opacity: 0, y: 40, rotate: -4, scale: 0.9 }}
+          initial={{ opacity: 0, y: 40, rotate: -3, scale: 0.92 }}
           animate={{ opacity: 1, y: 0, rotate: 0, scale: 1 }}
           transition={{ type: "spring", stiffness: 120, damping: 18 }}
-          style={{ width: POSTER.width * scale, height: POSTER.height * scale }}
+          className="relative overflow-hidden rounded-[28px] bg-[#120b08] shadow-[0_50px_120px_-40px_rgb(0_0_0/0.95),0_0_0_1px_rgb(255_255_255/0.1)]"
+          style={{ height, width: (height * 9) / 16 }}
         >
-          <div style={{ transform: `scale(${scale})`, transformOrigin: "top left" }}>
-            <PosterCard data={data} cardRef={card} />
-          </div>
+          {card.url ? (
+            <img src={card.url} alt={`Your ${periodName(data.year, data.month)} picture`} className="size-full" draggable={false} data-share-card="" />
+          ) : (
+            <div className="grid size-full place-items-center">
+              {card.error ? <span className="px-6 text-center text-[14px] font-semibold text-snow/60">{card.error}</span> : <LoaderCircle className="size-7 animate-spin text-snow/50" />}
+            </div>
+          )}
         </motion.div>
         <Rise delay={0.5} className="mt-7 flex flex-wrap justify-center gap-2.5">
           <button
             onClick={(e) => {
               e.stopPropagation();
-              void save();
+              setSharing(true);
             }}
-            disabled={saving}
-            className="pressable inline-flex items-center gap-2 rounded-full bg-snow px-5 py-2.5 text-[14px] font-semibold text-black hover:bg-snow/90 disabled:opacity-60"
+            disabled={!card.png}
+            className="pressable inline-flex items-center gap-2 rounded-full bg-snow px-5 py-2.5 text-[14px] font-semibold text-black shadow-[0_10px_30px_-10px_rgb(255_255_255/0.5)] hover:bg-snow/90 disabled:opacity-60"
           >
-            {saving ? <LoaderCircle className="size-4 animate-spin" /> : <Download className="size-4" />}
-            Save as image
+            <Share2 className="size-4" />
+            Share
           </button>
           <PlainButton onClick={() => void playAll()} icon={<Play className="size-4" fill="currentColor" strokeWidth={0} />}>
             Play your top songs
@@ -615,6 +636,7 @@ function Poster({ data, onReplay }: { data: Rewind; onReplay: () => void }) {
           </PlainButton>
         </Rise>
       </div>
+      <AnimatePresence>{sharing && card.png && card.url && <SharePanel data={data} png={card.png} url={card.url} onClose={() => setSharing(false)} />}</AnimatePresence>
     </div>
   );
 }
@@ -640,9 +662,13 @@ function PlainButton({ children, icon, onClick }: { children: ReactNode; icon: R
 function backdropFor(slide: Slide, data: Rewind): string | undefined {
   if (slide === "artist") return data.topArtists[0]?.artwork;
   if (slide === "new") return data.discoveries.top?.track?.artwork ?? data.topSongs[0]?.track?.artwork;
-  if (slide === "mood" || slide === "rhythm") return undefined;
+  if (slide === "first") return data.firstSong?.track?.artwork;
+  if (slide === "mood" || slide === "rhythm" || slide === "months" || slide === "streak") return undefined;
   return data.topSongs[0]?.track?.artwork;
 }
+
+/** what the story is called at the top and to screen readers */
+const storyName = (year: number, month: number) => (month ? `Highlights · ${monthName(year, month)} ${year}` : `Wrap · ${year}`);
 
 function Story({ data }: { data: Rewind }) {
   const close = useRewind((s) => s.close);
@@ -681,8 +707,15 @@ function Story({ data }: { data: Rewind }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
+      // while the share panel is open, Esc closes it (it listens for that itself) and nothing else moves the story
+      const panel = document.querySelector("[data-share-panel]");
+      if (panel && e.key === "Escape") return;
       // Enter and Space press a focused button, as anywhere else; the app's shortcuts still don't hear them
       if ((e.key === "Enter" || e.key === " ") && e.target instanceof Element && e.target.closest("[data-rewind] button")) {
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (panel) {
         e.stopImmediatePropagation();
         return;
       }
@@ -747,13 +780,16 @@ function Story({ data }: { data: Rewind }) {
         >
           {slide === "intro" && <Intro data={data} />}
           {slide === "minutes" && <Minutes data={data} />}
+          {slide === "months" && <Months data={data} />}
           {slide === "song" && <SongOfTheMonth data={data} />}
           {slide === "songs" && <OnRepeat data={data} />}
           {slide === "artist" && <ArtistOfTheMonth data={data} />}
+          {slide === "streak" && <Streak data={data} />}
           {slide === "rhythm" && <Rhythm data={data} />}
           {slide === "mood" && <Mood data={data} />}
           {slide === "new" && <NewToYou data={data} />}
-          {slide === "poster" && <Poster data={data} onReplay={() => setIndex(0)} />}
+          {slide === "first" && <FirstSong data={data} />}
+          {slide === "share" && <ShareSlide data={data} onReplay={() => setIndex(0)} />}
         </motion.section>
       </AnimatePresence>
 
@@ -773,7 +809,7 @@ function Story({ data }: { data: Rewind }) {
         <div className="mt-4 flex items-center justify-between">
           <span className="flex items-center gap-2 text-[13px] font-semibold text-snow/70">
             <Sparkles className="size-4" />
-            Rewind · {monthName(data.year, data.month)} {data.year}
+            {storyName(data.year, data.month)}
           </span>
           <div className="flex items-center gap-1">
             {!last && (
@@ -786,7 +822,7 @@ function Story({ data }: { data: Rewind }) {
                 {paused ? <Play className="size-4" fill="currentColor" strokeWidth={0} /> : <Pause className="size-4" fill="currentColor" strokeWidth={0} />}
               </button>
             )}
-            <button onClick={close} aria-label="Close Rewind" title="Close (Esc)" className="pressable grid size-9 place-items-center rounded-full text-snow/80 hover:bg-snow/10 hover:text-snow">
+            <button onClick={close} aria-label="Close highlights" title="Close (Esc)" className="pressable grid size-9 place-items-center rounded-full text-snow/80 hover:bg-snow/10 hover:text-snow">
               <X className="size-5" />
             </button>
           </div>
@@ -839,7 +875,7 @@ export function RewindStory() {
           data-rewind=""
           role="dialog"
           aria-modal
-          aria-label={`Rewind: ${monthName(open.year, open.month)} ${open.year}`}
+          aria-label={storyName(open.year, open.month)}
           initial={{ opacity: 0, scale: 1.04, filter: "blur(16px)" }}
           animate={{ opacity: 1, scale: 1, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
           exit={{ opacity: 0, scale: 0.98, filter: "blur(12px)" }}
@@ -854,11 +890,11 @@ export function RewindStory() {
                 <motion.div animate={{ scale: [1, 1.08, 1], opacity: [0.85, 1, 0.85] }} transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}>
                   <Logo className="size-14" />
                 </motion.div>
-                <div className="text-[15px] font-semibold text-snow/70">Rewinding {monthName(open.year, open.month)}…</div>
+                <div className="text-[15px] font-semibold text-snow/70">{open.month ? `Putting ${monthName(open.year, open.month)} together…` : `Wrapping up ${open.year}…`}</div>
               </div>
               <button
                 onClick={() => useRewind.getState().close()}
-                aria-label="Close Rewind"
+                aria-label="Close highlights"
                 className="pressable absolute right-8 top-5 grid size-9 place-items-center rounded-full text-snow/80 hover:bg-snow/10"
               >
                 <X className="size-5" />

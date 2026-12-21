@@ -3,7 +3,7 @@ import { ExternalLink, FolderOpen, LoaderCircle, RefreshCw } from "lucide-react"
 import type { DiscordStatus, ScrobbleService, ScrobbleStatus, StartupStatus, UpdateStatus } from "@shared/types";
 import { Equalizer } from "@/components/Equalizer";
 import { PausedForPureSound } from "@/components/PureSound";
-import { SPACE_OPTIONS, SPEED_OPTIONS, spaceNote } from "@/components/SpaceSound";
+import { SPACE_OPTIONS, SPEED_OPTIONS, spaceNote, turns } from "@/components/SpaceSound";
 import { PageTitle, Segmented, Toggle } from "@/components/common";
 import { describeQuality, useStreamQuality } from "@/player/quality";
 import { useCurrentTrack, usePlayer } from "@/player/store";
@@ -402,11 +402,11 @@ export function SettingsPage() {
             <Segmented
               label="Spatial sound"
               value={settings.space.mode}
-              options={SPACE_OPTIONS.map((o) => ({ value: o.value, label: o.value === "spatial" ? "Spatial Audio" : o.name }))}
+              options={SPACE_OPTIONS.map((o) => ({ value: o.value, label: o.value === "spatial" ? "Spatial Audio" : o.value === "both" ? "8D + Spatial" : o.name }))}
               onChange={(mode) => settings.update({ space: { ...settings.space, mode } })}
             />
           </Row>
-          {settings.space.mode === "8d" && (
+          {turns(settings.space.mode) && (
             <Row title="8D speed" body="How fast the sound goes round your head.">
               <Segmented
                 label="8D speed"
@@ -485,6 +485,17 @@ export function SettingsPage() {
             body="A notification when an artist you listen to or follow puts out a new album or single. Vyse Music checks a few times a day while it's open."
           >
             <Toggle checked={settings.releaseAlerts} onChange={(releaseAlerts) => settings.update({ releaseAlerts })} label="New release notifications" />
+          </Row>
+        </Card>
+      </Group>
+
+      <Group title="Highlights and Wrap">
+        <Card>
+          <Row
+            title="Tell me when they're ready"
+            body="On the 1st of each month Vyse Music tells the month that just ended, and on 31 December your whole year: your Wrap. If the computer is off that day, they're made the next time Vyse Music opens."
+          >
+            <Toggle checked={settings.highlightAlerts} onChange={(highlightAlerts) => settings.update({ highlightAlerts })} label="Highlights notifications" />
           </Row>
         </Card>
       </Group>
