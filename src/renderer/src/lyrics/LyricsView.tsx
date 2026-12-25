@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { motion } from "motion/react";
 import { LoaderCircle, Minus, Plus, Timer } from "lucide-react";
 import type { LyricLine, Lyrics, Track } from "@shared/types";
-import { Eyebrow } from "@/components/home/Tile";
+import { Label } from "@/components/home/Tile";
 import { usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
 import { cn } from "@/lib/cn";
@@ -20,7 +20,7 @@ const LONG_PAUSE_S = 6;
 const HANDS_OFF_MS = 3500;
 
 /** the font size of the other lines, and of the line being sung */
-const SIZES = { small: [19, 25], medium: [22, 31], large: [26, 37] } as const;
+const SIZES = { small: [21, 28], medium: [25, 36], large: [30, 44] } as const;
 
 /** sung words in ink, the gradient where the singing is, the rest of the line dimmed */
 export const FILL =
@@ -206,9 +206,9 @@ const SOURCES: Record<string, string> = { lrclib: "LRCLIB", youtube: "YouTube Mu
 /** how the lines got their times, for beside "Lyrics" */
 function timingNote(lyrics: Lyrics | null): string {
   if (!lyrics) return "";
-  if (lyrics.instrumental) return " · instrumental";
-  if (lyrics.synced) return { exact: " · synced", stretched: " · timed from the original", mine: " · your timing" }[lyrics.timing ?? "exact"];
-  return " · words only";
+  if (lyrics.instrumental) return ", instrumental";
+  if (lyrics.synced) return { exact: ", in time with the song", stretched: ", timed from the original", mine: ", your timing" }[lyrics.timing ?? "exact"];
+  return ", words only";
 }
 
 /** words that came without times, drifting down with the song so the part being sung is about in view */
@@ -240,7 +240,7 @@ function ScrollingWords({ text }: { text: string }) {
       onPointerDown={() => (touchedAt.current = Date.now())}
       className="scrollbar-none h-full overflow-y-auto pb-[40%] pt-[20%] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_80%,transparent)]"
     >
-      <p className="whitespace-pre-line font-display text-[21px] font-semibold leading-snug tracking-[-0.02em] text-ink/80">{text}</p>
+      <p className="whitespace-pre-line font-display text-[24px] font-semibold leading-snug tracking-[-0.02em] text-ink/85">{text}</p>
     </div>
   );
 }
@@ -312,7 +312,7 @@ export function LyricsView({ track, footer }: { track: Track | null; footer?: Re
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-7 shrink-0 items-center justify-between gap-3">
-        <Eyebrow>Lyrics{timingNote(lyrics)}</Eyebrow>
+        <Label>Lyrics{timingNote(lyrics)}</Label>
         <div className="flex items-center gap-1.5">
           {lyrics?.synced && !lyrics.instrumental && !tapping && <Offset offset={offset} setOffset={setOffset} />}
           {canFix && !tapping && (

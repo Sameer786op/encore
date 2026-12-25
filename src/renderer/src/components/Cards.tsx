@@ -30,23 +30,22 @@ function HoverPlay({ onClick, label }: { onClick: () => void; label: string }) {
       initial={false}
       whileTap={{ scale: 0.88 }}
       transition={{ type: "spring", stiffness: 520, damping: 30 }}
-      // invisible, not just transparent, until the card is hovered: a transparent pane of glass still
-      // costs a blur pass every frame, and a page of cards has a hundred and more of these
-      className="glass-clear invisible absolute bottom-2.5 left-2.5 grid size-9 scale-75 place-items-center rounded-full text-snow opacity-0 transition-[opacity,scale,background-color,color,visibility] hover:text-on-accent duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:bg-accent group-hover:visible group-hover:scale-100 group-hover:opacity-100 group-focus-visible:visible group-focus-visible:scale-100 group-focus-visible:opacity-100"
+      // invisible, not just transparent, until the card is hovered: a page of cards has a hundred and more of these
+      className="chrome invisible absolute bottom-2.5 right-2.5 grid size-10 scale-75 place-items-center rounded-full opacity-0 transition-[opacity,scale,filter,visibility] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:brightness-105 group-hover:visible group-hover:scale-100 group-hover:opacity-100 group-focus-visible:visible group-focus-visible:scale-100 group-focus-visible:opacity-100"
     >
       <Play className="ml-px size-4" fill="currentColor" strokeWidth={0} />
     </motion.button>
   );
 }
 
-/** cover art on a card: a hairline ring (milky on Moss) and a shadow that deepens as the card lifts */
+/** cover art on a card */
 const COVER =
-  "aspect-square w-full shadow-[0_0_0_1px_var(--ring),0_10px_24px_-12px_rgb(0_0_0/calc(0.7*var(--shadow-k)))] transition-[box-shadow,filter] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:shadow-[0_0_0_1px_var(--ring),0_24px_38px_-16px_rgb(0_0_0/calc(0.85*var(--shadow-k)))]";
-const ART = cn(COVER, "rounded-[18px] group-hover:brightness-[0.9]");
+  "aspect-square w-full shadow-[0_0_0_1px_var(--ring)]";
+const ART = cn(COVER, "rounded-[18px]");
 /** the cover and its play button rise together on hover */
 const LIFT = "relative transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] motion-safe:group-hover:-translate-y-1 motion-safe:group-focus-visible:-translate-y-1";
-const TITLE = "mt-3 truncate font-display text-[13.5px] font-semibold leading-tight tracking-[-0.015em]";
-const LINE = "mt-1 truncate text-[12.5px] leading-tight text-ink-2";
+const TITLE = "mt-2.5 truncate font-display text-[14px] font-semibold leading-tight tracking-[-0.02em]";
+const LINE = "mt-1 truncate text-[13px] leading-tight text-ink-2";
 
 function CardShell({ children, onClick, onContextMenu, className }: { children: ReactNode; onClick: () => void; onContextMenu?: (e: React.MouseEvent) => void; className?: string }) {
   return (
@@ -58,7 +57,7 @@ function CardShell({ children, onClick, onContextMenu, className }: { children: 
       onContextMenu={onContextMenu}
       whileTap={{ scale: 0.97 }}
       transition={{ type: "spring", stiffness: 500, damping: 34 }}
-      className={cn("group w-full rounded-[22px] p-2.5 outline-none focus-visible:bg-[var(--row-hover)]", className)}
+      className={cn("group w-full rounded-[22px] p-1 pb-3 outline-none focus-visible:bg-[var(--row-hover)]", className)}
     >
       {children}
     </motion.div>
@@ -79,7 +78,7 @@ export function TrackCard({ track, list, index, context }: { track: Track; list:
   );
 }
 
-async function playAlbum(album: AlbumSummary, shuffle = false): Promise<void> {
+export async function playAlbum(album: AlbumSummary, shuffle = false): Promise<void> {
   try {
     const details = await albumCache.get(album.id);
     const player = usePlayer.getState();
@@ -91,7 +90,7 @@ async function playAlbum(album: AlbumSummary, shuffle = false): Promise<void> {
   }
 }
 
-function albumMenu(album: AlbumSummary): MenuEntry[] {
+export function albumMenu(album: AlbumSummary): MenuEntry[] {
   const saved = useLibrary.getState().savedAlbumIds.has(album.id);
   return [
     { label: "Play", icon: Play, onSelect: () => void playAlbum(album) },
@@ -103,7 +102,7 @@ function albumMenu(album: AlbumSummary): MenuEntry[] {
   ];
 }
 
-function artistMenu(artist: ArtistSummary): MenuEntry[] {
+export function artistMenu(artist: ArtistSummary): MenuEntry[] {
   const following = useLibrary.getState().followedIds.has(artist.id);
   return [
     following
@@ -118,7 +117,7 @@ export function AlbumCard({ album, subtitle, badge }: { album: AlbumSummary; sub
     <CardShell onClick={() => navigate({ name: "album", id: album.id })} onContextMenu={(e) => openMenu(e, albumMenu(album))}>
       <div className={LIFT}>
         <Artwork src={album.artwork} className={ART} />
-        {badge && <span className="absolute left-2.5 top-2.5 rounded-full bg-accent px-2.5 py-[4px] text-[9.5px] font-bold uppercase tracking-[0.14em] text-on-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4),0_0_16px_-2px_rgb(var(--accent-rgb)/0.7)]">{badge}</span>}
+        {badge && <span className="chrome absolute left-2.5 top-2.5 rounded-full px-2.5 py-1 text-[11.5px] font-bold leading-none">{badge}</span>}
         <HoverPlay onClick={() => void playAlbum(album)} label={`Play ${album.title}`} />
       </div>
       <div className={TITLE}>{album.title}</div>
@@ -127,7 +126,7 @@ export function AlbumCard({ album, subtitle, badge }: { album: AlbumSummary; sub
   );
 }
 
-async function playRemotePlaylist(playlist: RemotePlaylist): Promise<void> {
+export async function playRemotePlaylist(playlist: RemotePlaylist): Promise<void> {
   try {
     const details = await remotePlaylistCache.get(playlist.id);
     usePlayer.getState().playTracks(details.tracks, 0, { kind: "home", label: details.title, id: `ytplaylist:${details.id}` });
@@ -167,10 +166,8 @@ export function MixCard({ mix }: { mix: DailyMix }) {
 export function ArtistCard({ artist, subtitle = "Artist" }: { artist: ArtistSummary; subtitle?: string }) {
   return (
     <CardShell onClick={() => navigate({ name: "artist", id: artist.id })} onContextMenu={(e) => openMenu(e, artistMenu(artist))}>
-      {/* black and white, like the portraits; lit from behind and back in colour under the pointer */}
       <div className={cn(LIFT, "isolate")}>
-        <span aria-hidden className="pointer-events-none absolute inset-[4%] -z-10 rounded-full bg-[radial-gradient(closest-side,rgb(var(--accent-rgb)/0.75),transparent)] opacity-0 blur-xl transition-opacity duration-500 group-hover:opacity-100" />
-        <Artwork src={artist.artwork} className={cn(COVER, "rounded-full grayscale contrast-[1.06] group-hover:grayscale-0")} />
+        <Artwork src={artist.artwork} className={cn(COVER, "rounded-full")} />
       </div>
       <div className={cn(TITLE, "text-center")}>{artist.name}</div>
       <div className={cn(LINE, "text-center")}>{subtitle}</div>
@@ -224,10 +221,10 @@ export function CardRow({ children }: { children: ReactNode[] }) {
   };
   const scroll = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: "smooth" });
   return (
-    <div className="group/row relative -mx-2.5">
+    <div className="group/row relative -mx-1">
       <div ref={ref} onScroll={update} onMouseEnter={update} className="scrollbar-none flex snap-x snap-mandatory overflow-x-auto">
         {children.map((child, i) => (
-          <div key={i} className="w-[184px] shrink-0 snap-start">
+          <div key={i} className="w-[180px] shrink-0 snap-start">
             {child}
           </div>
         ))}
@@ -255,7 +252,7 @@ export function CardRow({ children }: { children: ReactNode[] }) {
 }
 
 export function CardGrid({ children }: { children: ReactNode }) {
-  return <div className="-mx-2.5 grid grid-cols-[repeat(auto-fill,minmax(172px,1fr))]">{children}</div>;
+  return <div className="-mx-1 grid grid-cols-[repeat(auto-fill,minmax(172px,1fr))]">{children}</div>;
 }
 
 export function CardSkeletonRow() {

@@ -1,12 +1,14 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import type { GlassArea } from "@/settings/store";
+import { useSettings, type GlassArea } from "@/settings/store";
+import { hasPicture, hasSea } from "@/ui/appearance";
 import { refractionMap } from "@/visuals/refraction";
 
-// A pane of Liquid Glass: the `glass` material plus real refraction along
-// its rim (an SVG displacement filter applied to what's behind it) and a
-// sheen that follows the pointer. Used for the big floating pieces: the
-// sidebar, the player, the toolbar, the queue.
+// The big panes, such as the queue. Over
+// Mercury's black they're solid, with a sheen that follows the pointer. With
+// a picture behind the app they turn to Liquid Glass: the `glass` material
+// plus real refraction along its rim (an SVG displacement filter applied to
+// what's behind it).
 
 interface LiquidGlassProps extends HTMLAttributes<HTMLDivElement> {
   /** corner radius in px; the refraction follows it */
@@ -31,10 +33,12 @@ export function LiquidGlass({ radius, bezel = 16, strength = 18, sheen = false, 
   const ref = useRef<HTMLDivElement>(null);
   const id = `lg${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  // only a picture that stands still is worth bending: over the sea it would be worked out again every frame
+  const see = useSettings((s) => hasPicture(s) && !hasSea(s));
 
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !supportsRefraction) return;
+    if (!el || !see || !supportsRefraction) return;
     let frame = 0;
     const measure = () => {
       cancelAnimationFrame(frame);
@@ -51,9 +55,9 @@ export function LiquidGlass({ radius, bezel = 16, strength = 18, sheen = false, 
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, []);
+  }, [see]);
 
-  const map = size && size.w > 0 && size.h > 0 ? refractionMap(size.w, size.h, radius, bezel) : null;
+  const map = see && size && size.w > 0 && size.h > 0 ? refractionMap(size.w, size.h, radius, bezel) : null;
   const blur = material === "glass" ? "var(--glass-blur)" : "16px";
   const glassStyle: CSSProperties = {
     borderRadius: radius,
@@ -92,7 +96,7 @@ export function LiquidGlass({ radius, bezel = 16, strength = 18, sheen = false, 
         </svg>
       )}
       {/* light caught on the rim: brightest at the top left, a glint at the bottom right */}
-      <span
+      {see && <span
         aria-hidden
         className="pointer-events-none absolute inset-0 -z-[1]"
         style={{
@@ -103,7 +107,7 @@ export function LiquidGlass({ radius, bezel = 16, strength = 18, sheen = false, 
           WebkitMaskComposite: "xor",
           maskComposite: "exclude",
         }}
-      />
+      />}
       {sheen && (
         <span
           aria-hidden
@@ -111,7 +115,7 @@ export function LiquidGlass({ radius, bezel = 16, strength = 18, sheen = false, 
           style={{
             borderRadius: radius,
             opacity: "var(--sheen, 0)",
-            background: "radial-gradient(240px circle at var(--sheen-x, 50%) var(--sheen-y, 50%), rgb(255 255 255 / 0.09), transparent 70%)",
+            background: "radial-gradient(240px circle at var(--sheen-x, 50%) var(--sheen-y, 50%), rgb(255 255 255 / 0.06), transparent 70%)",
           }}
         />
       )}

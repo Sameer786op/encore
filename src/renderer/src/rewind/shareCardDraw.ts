@@ -20,10 +20,11 @@ const SNOW = "#f6efe9";
 
 type Ctx = CanvasRenderingContext2D;
 
-function rampColors(): [string, string, string] {
+/** the accent's gradient (for the words), or the colours that light the plate behind them */
+function accentColors(kind: "ramp" | "glow"): [string, string, string] {
   const css = getComputedStyle(document.documentElement);
   const read = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
-  return [read("--ramp-1", "#ff5a1f"), read("--ramp-2", "#ffc23d"), read("--ramp-3", "#93d920")];
+  return kind === "ramp" ? [read("--ramp-1", "#f5f7fb"), read("--ramp-2", "#aab4c8"), read("--ramp-3", "#66718a")] : [read("--glow-1", "#59627a"), read("--glow-2", "#454d61"), read("--glow-3", "#2f3648")];
 }
 
 /** #rrggbb with an alpha, as rgba() */
@@ -136,7 +137,8 @@ function rampFill(ctx: Ctx, ramp: [string, string, string], x: number, y: number
 /** the share picture for a month's highlights or a year's Wrap, as a PNG */
 export async function drawShareCard(data: Rewind, icon: AppIconChoice): Promise<Blob> {
   const year = data.month === 0;
-  const ramp = rampColors();
+  const ramp = accentColors("ramp");
+  const glow = accentColors("glow");
   await Promise.all([document.fonts.load(`700 100px ${SORA}`), document.fonts.load(`300 100px ${SORA}`), document.fonts.load(`700 40px ${BODY}`), document.fonts.load(`600 40px ${BODY}`)]);
   const songs = data.topSongs.slice(0, 5);
   const [logo, big, ...covers] = await Promise.all([loadImage(icon === "black" ? logoBlack : logoWhite), cover(songs[0]?.track?.artwork, 600), ...songs.map((s) => cover(s.track?.artwork, 200))]);
@@ -148,12 +150,12 @@ export async function drawShareCard(data: Rewind, icon: AppIconChoice): Promise<
   ctx.textBaseline = "alphabetic";
 
   // the ground: near black, lit from three corners, with grain
-  ctx.fillStyle = "#0d0806";
+  ctx.fillStyle = "#08080a";
   ctx.fillRect(0, 0, W, H);
   for (const [cx, cy, r, color, alpha] of [
-    [W, 0, 1150, ramp[1], 0.5],
-    [0, H, 1350, ramp[0], 0.68],
-    [W, H, 820, ramp[2], 0.36],
+    [W, 0, 1150, glow[1], 0.5],
+    [0, H, 1350, glow[0], 0.68],
+    [W, H, 820, glow[2], 0.36],
   ] as const) {
     const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
     g.addColorStop(0, withAlpha(color, alpha));

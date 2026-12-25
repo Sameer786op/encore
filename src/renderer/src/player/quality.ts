@@ -30,11 +30,6 @@ export function describeQuality(q: StreamQuality): string {
     .join(" · ");
 }
 
-/** what's happening to the sound right now, in a word or two */
-export function soundLabel(loading: boolean, pure: boolean, levelling: boolean): string {
-  return loading ? "Loading…" : pure ? "Pure sound" : levelling ? "Levelled" : "Original loudness";
-}
-
 const loudnessAsked = new Map<string, Promise<number | null>>();
 
 /**

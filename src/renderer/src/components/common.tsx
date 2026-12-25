@@ -5,7 +5,6 @@ import type { ArtistRef, Track } from "@shared/types";
 import { useLibrary } from "@/library/store";
 import { navigate } from "@/nav/store";
 import { cn } from "@/lib/cn";
-import { Eyebrow } from "./home/Tile";
 
 /** a soft spring for small things that pop: hearts, knobs, badges */
 export const SPRING = { type: "spring", stiffness: 520, damping: 34, mass: 0.7 } as const;
@@ -73,7 +72,7 @@ export function LikeButton({ track, className, size = "size-4" }: { track: Track
   );
 }
 
-/** the Play capsule on album, playlist and artist headers, filled with the accent like Apple Music's */
+/** the Play capsule on album, playlist and artist headers, in chrome */
 export function BigPlayButton({ playing, loading, onClick, label = "Play", className }: { playing?: boolean; loading?: boolean; onClick: () => void; label?: string; className?: string }) {
   return (
     <motion.button
@@ -81,12 +80,7 @@ export function BigPlayButton({ playing, loading, onClick, label = "Play", class
       transition={SPRING}
       onClick={onClick}
       aria-label={playing ? "Pause" : label}
-      className={cn(
-        "relative inline-flex h-10 min-w-[118px] items-center justify-center gap-2 rounded-full bg-accent px-6 text-[14.5px] font-semibold text-on-accent",
-        // tinted glass: a bright lip on top, a darker one below, a soft red glow
-        "shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.45),inset_0_-1px_1px_rgb(0_0_0/0.18),0_8px_22px_-8px_rgb(var(--accent-rgb)/0.7)] transition-[filter] duration-200 hover:brightness-110",
-        className,
-      )}
+      className={cn("chrome relative inline-flex h-11 min-w-[124px] items-center justify-center gap-2 rounded-full px-6 text-[15px] font-bold transition-[filter] duration-200 hover:brightness-105", className)}
     >
       {loading ? (
         <LoaderCircle className="size-[18px] animate-spin" />
@@ -108,7 +102,7 @@ export function ShuffleButton({ onClick, className }: { onClick: () => void; cla
       transition={SPRING}
       onClick={onClick}
       aria-label="Shuffle play"
-      className={cn("glass-control inline-flex h-10 min-w-[118px] items-center justify-center gap-2 rounded-full px-6 text-[14.5px] font-semibold text-accent-ink transition-[filter] hover:brightness-125", className)}
+      className={cn("glass-control inline-flex h-11 min-w-[118px] items-center justify-center gap-2 rounded-full px-6 text-[15px] font-semibold text-ink transition-[filter] hover:brightness-125", className)}
     >
       <Shuffle className="size-[17px]" strokeWidth={2.4} />
       <span>Shuffle</span>
@@ -122,7 +116,7 @@ export function PillButton({ children, onClick, icon, className }: { children: R
       whileTap={{ scale: 0.95 }}
       transition={SPRING}
       onClick={onClick}
-      className={cn("glass-control inline-flex h-9 items-center gap-2 rounded-full px-4 text-[13.5px] font-medium text-ink transition-[filter] hover:brightness-125", className)}
+      className={cn("glass-control inline-flex h-11 items-center gap-2 rounded-full px-5 text-[14px] font-semibold text-ink transition-[filter] hover:brightness-125", className)}
     >
       {icon}
       {children}
@@ -139,14 +133,14 @@ export function IconButton({ label, onClick, children, active, className }: { la
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={cn("glass-control grid size-10 place-items-center rounded-full transition-[filter,color] hover:brightness-125 [&_svg]:size-[18px]", active ? "text-accent-ink" : "text-ink", className)}
+      className={cn("glass-control grid size-11 place-items-center rounded-full transition-[filter,color] hover:brightness-125 [&_svg]:size-[18px]", active ? "text-accent-ink" : "text-ink", className)}
     >
       {children}
     </motion.button>
   );
 }
 
-/** a switch: lit in the accent when on, the knob stretches while pressed */
+/** a switch: steel (or the accent) when on, and its knob stretches while pressed */
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   const [pressed, setPressed] = useState(false);
   // the track is 48 wide with 2px of padding, so the knob travels within 44
@@ -165,14 +159,14 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       onPointerLeave={() => setPressed(false)}
       className={cn(
         "relative h-[28px] w-[48px] shrink-0 rounded-full p-[2px] transition-[background-color,opacity] duration-300 disabled:opacity-40",
-        checked ? "bg-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.35),0_0_16px_-3px_rgb(var(--accent-rgb)/0.75)]" : "bg-[rgb(120_120_128/0.36)]",
+        checked ? "bg-[var(--steel)] shadow-[inset_0_1px_1px_rgb(0_0_0/0.25),inset_0_-1px_0_rgb(255_255_255/0.2)]" : "bg-[rgb(120_120_128/0.32)]",
       )}
     >
       <motion.span
         initial={false}
         animate={{ width, x: checked ? 44 - width : 0 }}
         transition={{ type: "spring", stiffness: 700, damping: 40 }}
-        className="block h-6 rounded-full bg-snow shadow-[0_3px_8px_rgb(0_0_0/0.15),0_3px_1px_rgb(0_0_0/0.06)]"
+        className="block h-6 rounded-full bg-[linear-gradient(180deg,#fff,#e4e8f0)] shadow-[0_3px_8px_rgb(0_0_0/0.15),0_3px_1px_rgb(0_0_0/0.06)]"
       />
     </button>
   );
@@ -188,13 +182,13 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cn("relative min-w-[84px] rounded-full px-3.5 py-1 text-[13px] font-semibold transition-colors", value === o.value ? "text-ink" : "text-ink-2 hover:text-ink")}
+          className={cn("relative min-w-[84px] rounded-full px-3.5 py-1 text-[13px] font-semibold transition-colors", value === o.value ? "text-[#0a0b0e]" : "text-ink-2 hover:text-ink")}
         >
           {value === o.value && (
             <motion.span
               layoutId={`seg-${label}`}
               transition={{ type: "spring", stiffness: 520, damping: 40 }}
-              className="absolute inset-0 rounded-full bg-[var(--segment-on)] shadow-[0_3px_8px_rgb(0_0_0/0.12),0_3px_1px_rgb(0_0_0/0.04),inset_0_0.5px_0_rgb(255_255_255/0.12)]"
+              className="chrome absolute inset-0 rounded-full"
             />
           )}
           <span className="relative">{o.label}</span>
@@ -207,7 +201,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3.5 flex items-end justify-between gap-4">
-      <h2 className="font-display text-[21px] font-bold tracking-[-0.022em]">{children}</h2>
+      <h2 className="font-display text-[20px] font-bold tracking-[-0.03em]">{children}</h2>
       {action}
     </div>
   );
@@ -221,22 +215,12 @@ export function EmptyState({ icon, title, body, action }: { icon: ReactNode; tit
       transition={{ duration: 0.5, ease: [0.32, 0.72, 0, 1] }}
       className="flex flex-col items-center px-6 py-20 text-center"
     >
-      {/* the icon in a tile, inside a thin ring, lit from behind like the specimen */}
-      <div className="relative isolate mb-6">
-        <span aria-hidden className="pointer-events-none absolute -inset-8 -z-10 rounded-full bg-[radial-gradient(closest-side,rgb(var(--accent-rgb)/0.22),transparent)] blur-xl" />
-        <span aria-hidden className="pointer-events-none absolute -inset-[9px] rounded-[30px] border border-[var(--ring)]" />
-        <div className="tile grid size-16 place-items-center text-ink-2">{icon}</div>
-      </div>
+      <div className="tile mb-5 grid size-16 place-items-center text-ink-2">{icon}</div>
       <h3 className="font-display text-[22px] font-bold tracking-[-0.03em]">{title}</h3>
       <p className="mt-2 max-w-sm text-[13.5px] leading-relaxed text-ink-2">{body}</p>
       {action && <div className="mt-6">{action}</div>}
     </motion.div>
   );
-}
-
-/** the dot before a page's kind: a small ember, glowing */
-export function KindDot() {
-  return <span aria-hidden className="size-[7px] shrink-0 rounded-full bg-[linear-gradient(135deg,var(--ramp-1),var(--ramp-2))] shadow-[0_0_10px_rgb(var(--accent-rgb)/0.7)]" />;
 }
 
 /** a big title whose words settle in out of a blur, one after another */
@@ -263,17 +247,7 @@ export function BlurTitle({ text, className, onClick, delay = 0.08 }: { text: st
   );
 }
 
-/** the title at the top of a page: a small label over big Sora words that settle in */
-export function PageTitle({ title, eyebrow, className }: { title: string; eyebrow: string; className?: string }) {
-  return (
-    <div className={cn("min-w-0", className)}>
-      <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.32, 0.72, 0, 1] }}>
-        <Eyebrow className="flex items-center gap-2">
-          <KindDot />
-          {eyebrow}
-        </Eyebrow>
-      </motion.div>
-      <BlurTitle text={title} className="mt-2 truncate pb-[0.06em] font-display text-[40px] font-bold leading-[1.02] tracking-[-0.045em] min-[1180px]:text-[48px]" />
-    </div>
-  );
+/** the title at the top of a page */
+export function PageTitle({ title, className }: { title: string; className?: string }) {
+  return <BlurTitle text={title} className={cn("min-w-0 truncate pb-[0.08em] font-display text-[36px] font-bold leading-[1.05] tracking-[-0.045em]", className)} />;
 }

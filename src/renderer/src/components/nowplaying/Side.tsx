@@ -5,7 +5,6 @@ import type { AlbumSummary, ArtistDetails, Track } from "@shared/types";
 import { Artwork } from "@/components/Artwork";
 import { Portrait } from "@/components/home/ArtistPortrait";
 import { Tile } from "@/components/home/Tile";
-import { EASE } from "@/components/Specimen";
 import { trackMenu } from "@/components/trackMenu";
 import { useLibrary } from "@/library/store";
 import { navigate } from "@/nav/store";
@@ -16,8 +15,8 @@ import { openMenu } from "@/ui/menu";
 import { useView } from "@/ui/view";
 import { artistNames, formatTime } from "@/lib/format";
 
-// The right of the full-screen player: whoever you're listening to, in black
-// and white, and what plays next. The Up next tile can grow over the
+// The right of the full-screen player: whoever you're listening to, and what
+// plays next. The Up next tile can grow over the
 // portrait to show the whole queue.
 
 /** rows beyond this are left out, so a huge queue stays quick */
@@ -53,12 +52,12 @@ function ArtistTile({ track }: { track: Track }) {
   const following = useLibrary((s) => !!artist?.id && s.followedIds.has(artist.id));
   const latest = details ? latestRelease(details) : undefined;
   const name = details?.name ?? artist?.name ?? "Unknown artist";
-  const line = latest ? `Latest: ${latest.title}${latest.year ? ` · ${latest.year}` : ""}` : (details?.subtitle ?? (details === undefined ? "…" : undefined));
+  const line = latest ? `Latest: ${latest.title}${latest.year ? `, ${latest.year}` : ""}` : (details?.subtitle ?? (details === undefined ? "…" : undefined));
   return (
     <Portrait
       name={name}
       artwork={details?.artwork}
-      eyebrow="The artist"
+      what="The artist"
       line={line}
       badge={following ? "Following" : null}
       label={`The artist: ${name}`}
@@ -85,9 +84,9 @@ function UpNext({ expanded, onToggle }: { expanded: boolean; onToggle: () => voi
   const shown = upcoming.slice(0, expanded ? SHOWN : 6);
 
   return (
-    <Tile label="Up next" index={3} className="flex min-h-0 flex-1 flex-col px-5 pb-2 pt-[16px]">
+    <Tile label="Up next" index={3} className="flex min-h-0 flex-1 flex-col px-4 pb-1 pt-3.5">
       <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
-        <h3 className="font-display text-[14.5px] font-semibold tracking-[-0.01em]">Up next</h3>
+        <h3 className="font-display text-[15px] font-semibold tracking-[-0.01em]">Up next</h3>
         <button
           onClick={onToggle}
           aria-expanded={expanded}
@@ -118,16 +117,16 @@ function UpNext({ expanded, onToggle }: { expanded: boolean; onToggle: () => voi
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, x: -24, transition: { duration: 0.25 } }}
-                transition={{ duration: 0.5, ease: EASE }}
+                transition={{ type: "spring", stiffness: 380, damping: 32 }}
                 onClick={() => jumpTo(item.uid)}
                 onContextMenu={(e) => openMenu(e, trackMenu(item.track))}
                 title={`Play ${item.track.title} now`}
-                className="group relative -mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-[12px] px-2 py-2 text-left transition-colors duration-200 after:absolute after:inset-x-2 after:top-0 after:h-px after:bg-[var(--color-line)] first:after:hidden hover:bg-[var(--row-on)] hover:after:opacity-0"
+                className="group relative -mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-[12px] px-2 py-2 text-left transition-colors duration-200 hover:bg-[var(--row-on)]"
               >
                 <Artwork src={item.track.artwork} className="size-10 shrink-0 rounded-[10px] shadow-[0_2px_8px_rgb(0_0_0/calc(0.3*var(--shadow-k)))]" />
                 <div className="min-w-0 flex-1 leading-tight">
                   <b className="block truncate font-display text-[13.5px] font-semibold tracking-[-0.01em]">{item.track.title}</b>
-                  <small className="mt-0.5 block truncate text-[11.5px] font-semibold text-ink-3">{artistNames(item.track.artists)}</small>
+                  <small className="mt-0.5 block truncate text-[12px] font-medium text-ink-2">{artistNames(item.track.artists)}</small>
                 </div>
                 <span className="shrink-0 font-display text-[12px] tabular-nums text-ink-3">{formatTime(item.track.durationMs / 1000)}</span>
               </motion.button>
@@ -146,7 +145,7 @@ export function SideColumn({ track, expanded, onToggle }: { track: Track; expand
     <div className="flex h-full flex-col">
       <motion.div
         initial={false}
-        animate={{ flexGrow: expanded ? 0 : 1.25, opacity: expanded ? 0 : 1, marginBottom: expanded ? 0 : 18 }}
+        animate={{ flexGrow: expanded ? 0 : 1.25, opacity: expanded ? 0 : 1, marginBottom: expanded ? 0 : 8 }}
         transition={{ type: "spring", stiffness: 260, damping: 34, mass: 0.9 }}
         inert={expanded}
         className="min-h-0 basis-0"

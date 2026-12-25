@@ -75,6 +75,13 @@ export function Artwork({ src, alt = "", className, fallback }: ArtworkProps) {
   );
 }
 
+/** a bigger copy of a cover, over the small one that's already showing, once it has loaded */
+export function SharpCover({ src }: { src?: string }) {
+  if (!src) return null;
+  const show = (img: HTMLImageElement | null) => void (img?.complete && img.naturalWidth > 0 && !isStandIn(img, src) && (img.style.opacity = "1"));
+  return <img src={src} alt="" draggable={false} referrerPolicy="no-referrer" ref={show} onLoad={(e) => show(e.currentTarget)} className="absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-300" />;
+}
+
 /** a 2x2 grid of covers for playlists, or one cover when there are fewer than four */
 export function Mosaic({ sources, className, fallback }: { sources: (string | undefined)[]; className?: string; fallback?: ReactNode }) {
   const unique = [...new Set(sources.filter((s): s is string => !!s))];

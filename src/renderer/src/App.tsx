@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MotionConfig, motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { MotionConfig } from "motion/react";
 import { Backdrop } from "@/components/Backdrop";
 import { ContextMenu } from "@/components/ContextMenu";
 import { FullscreenPlayer } from "@/components/FullscreenPlayer";
@@ -8,9 +8,15 @@ import { connectHighlights } from "@/rewind/store";
 import { Modals } from "@/components/Modals";
 import { PlayerBar } from "@/components/PlayerBar";
 import { QueuePanel } from "@/components/QueuePanel";
-import { Sidebar } from "@/components/Sidebar";
+import { Sheet } from "@/components/Sheet";
 import { Toasts } from "@/components/Toasts";
-import { TopBar } from "@/components/TopBar";
+import { TopNav } from "@/components/TopNav";
+import { SeaHome } from "@/sea/SeaHome";
+import { SeaStage } from "@/sea/SeaStage";
+import { useShelves } from "@/sea/shelves";
+import { useAtSea, useSea } from "@/sea/store";
+import { useSettings } from "@/settings/store";
+import { cn } from "@/lib/cn";
 import { useLibrary } from "@/library/store";
 import { navigate, useNav, type Route } from "@/nav/store";
 import { connectMediaSession } from "@/player/mediaSession";
@@ -18,10 +24,11 @@ import { connectOutputWatch } from "@/player/outputWatch";
 import { connectPlayerSync } from "@/player/sync";
 import { connectWaveform } from "@/player/waveform";
 import { useView } from "@/ui/view";
-import { connectAppearance } from "@/ui/appearance";
+import { connectAppearance, hasPicture } from "@/ui/appearance";
 import { connectUpdates } from "@/ui/updates";
 import { connectGlobalKeys, connectShortcuts } from "@/ui/shortcuts";
-import { usePlayer } from "@/player/store";
+import { connectFlights, LiquidLayer } from "@/visuals/metal/LiquidLayer";
+import { restMetal, wakeMetal } from "@/visuals/metal/painter";
 import { AlbumPage } from "@/pages/AlbumPage";
 import { ArtistPage } from "@/pages/ArtistPage";
 import { HomePage } from "@/pages/HomePage";
@@ -110,19 +117,39 @@ function useAwake(): boolean {
 /** how long a hidden window keeps its page, so a quick close and reopen doesn't rebuild it */
 const HIDDEN_AFTER_MS = 4000;
 
-/** the queue panel's width, plus the gap on each side of it */
-export const QUEUE_SPACE = 352 + 8;
+/** the sea behind everything, and Home, which is what's written over it */
+function Sea({ home }: { home: boolean }) {
+  const { shelves, isNew, refreshing, refresh } = useShelves();
+  const id = useSea((s) => s.shelf);
+  const shelf = shelves.find((s) => s.id === id) ?? shelves[0];
+  const away = useAway();
+  return (
+    <>
+      <SeaStage shelf={shelf} home={home} />
+      {home && (
+        <div className={away}>
+          <SeaHome shelves={shelves} shelf={shelf} isNew={isNew} refreshing={refreshing} onRefresh={() => void refresh()} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** how the app makes way for the full-screen player: it fades, and once that's over it isn't drawn at all */
+function useAway(): string {
+  const fullscreen = useView((s) => s.fullscreen);
+  const covered = useView((s) => s.covered);
+  return cn("pointer-events-none absolute inset-0 transition-opacity duration-150", fullscreen && "opacity-0", covered && "invisible");
+}
 
 export default function App() {
   const route = useNav((s) => s.route);
   const index = useNav((s) => s.index);
-  const queueOpen = usePlayer((s) => s.queueOpen);
-  const covered = useView((s) => s.covered);
-  const scroller = useRef<HTMLDivElement>(null);
-  const [scrolled, setScrolled] = useState(false);
   const awake = useAwake();
-  // where the page was scrolled to, so it comes back from the tray at the same place
-  const scrollTop = useRef(0);
+  const away = useAway();
+  const picture = useSettings(hasPicture);
+  const atSea = useAtSea();
+  const home = atSea && route.name === "home";
 
   useEffect(() => {
     useLibrary.getState().init();
@@ -139,6 +166,7 @@ export default function App() {
     const stopHighlights = connectHighlights();
     const stopShortcuts = connectShortcuts();
     const stopGlobalKeys = connectGlobalKeys();
+    const stopFlights = connectFlights();
     const stopMini = window.encore.mini.onVisible((miniOpen) => useView.setState({ miniOpen }));
     // a new-release notification was clicked
     const stopReleases = window.encore.feed.onOpenAlbum((albumId) => {
@@ -155,20 +183,14 @@ export default function App() {
       stopHighlights();
       stopShortcuts();
       stopGlobalKeys();
+      stopFlights();
       stopMini();
       stopReleases();
     };
   }, []);
 
-  // each visit to a page starts at the top
-  useEffect(() => {
-    scroller.current?.scrollTo({ top: 0 });
-    setScrolled(false);
-  }, [index]);
-
-  useLayoutEffect(() => {
-    if (awake && scroller.current) scroller.current.scrollTop = scrollTop.current;
-  }, [awake]);
+  // the liquid metal's share of the GPU goes with the page
+  useEffect(() => (awake ? wakeMetal() : restMetal()), [awake]);
 
   // closed to the tray: nothing on screen to keep; the music plays on without it
   if (!awake) return <div className="h-full" />;
@@ -176,44 +198,25 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative h-full overflow-hidden text-ink">
-        {/* Under a full-screen player that has slid all the way up, the app is hidden: its glass, glows
-            and moving parts cost every frame although nobody could see them. Menus, dialogs and
-            messages stay outside this, as they show over the full-screen player. */}
-        <div className={covered ? "invisible contents" : "contents"}>
-          <Backdrop />
-          {/* Pages scroll in one column right of the sidebar. The toolbar and the
-              player float over it as glass, so the page shows through them. */}
-          <main className="absolute inset-0">
-            <div
-              ref={scroller}
-              onScroll={(e) => {
-                scrollTop.current = e.currentTarget.scrollTop;
-                setScrolled(e.currentTarget.scrollTop > 8);
-              }}
-              className="absolute inset-y-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
-              style={{ left: "calc(var(--sidebar-w) + 8px)", right: queueOpen ? QUEUE_SPACE : 0 }}
-            >
-              <motion.div
-                key={`${index}:${JSON.stringify(route)}`}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ opacity: { duration: 0.24, ease: "easeOut" }, y: { type: "spring", stiffness: 260, damping: 32, mass: 0.8 } }}
-                className="relative min-h-full pb-32"
-              >
-                <Page route={route} />
-              </motion.div>
-            </div>
-          </main>
-          <Sidebar />
-          <TopBar scrolled={scrolled} right={queueOpen ? QUEUE_SPACE : 0} />
+        {(!atSea || picture) && <Backdrop />}
+        {atSea && <Sea home={home} />}
+        {/* Menus, dialogs and messages stay outside what makes way for the full-screen player, as they show over it. */}
+        <div className={away}>
+          {!home && (
+            <Sheet page={`${index}:${JSON.stringify(route)}`}>
+              <Page route={route} />
+            </Sheet>
+          )}
+          <TopNav />
           <QueuePanel />
-          <PlayerBar right={queueOpen ? QUEUE_SPACE : 0} />
         </div>
         <FullscreenPlayer />
+        <PlayerBar />
         <RewindStory />
         <ContextMenu />
         <Modals />
         <Toasts />
+        <LiquidLayer />
       </div>
     </MotionConfig>
   );

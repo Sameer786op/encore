@@ -45,7 +45,9 @@ export interface Settings {
   /** a preset id from ui/colors, or "custom" for customAccent */
   accent: string;
   customAccent: string;
-  /** what fills the window behind everything: Ember's glows or Moss's floor, the playing cover, a picture of your own, or a plain colour */
+  /** the sea of liquid metal your music stands on: moving, a lighter one for slower computers, or none (Home is then a wall of covers) */
+  sea: "full" | "light" | "off";
+  /** what fills the window behind everything: Mercury's black (or silver) with a breath of the cover, the playing cover, a picture of your own, or a plain colour */
   background: "signature" | "artwork" | "wallpaper" | "plain";
   /** blur in px and dim from 0 to 1, for the artwork wash and for a wallpaper */
   artworkLook: { blur: number; dim: number };
@@ -62,7 +64,7 @@ export interface Settings {
   shortcuts: Record<string, string[]>;
   /** shortcuts that work while Vyse Music is in the background */
   globalKeys: GlobalKeysConfig;
-  /** which look these settings were last saved under; 2 is Ember & Moss */
+  /** which look these settings were last saved under; 2 is Ember & Moss, 3 is Mercury */
   lookVersion: number;
 }
 
@@ -94,7 +96,8 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   theme: "dark",
   appIcon: "white",
-  accent: "ember",
+  sea: "full",
+  accent: "mercury",
   customAccent: "#ff5a1f",
   background: "signature",
   artworkLook: { blur: 90, dim: 0.58 },
@@ -105,17 +108,17 @@ export const DEFAULT_SETTINGS: Settings = {
   doubleClick: "play",
   shortcuts: {},
   globalKeys: { enabled: true, keys: {} },
-  lookVersion: 2,
+  lookVersion: 3,
 };
 
-/** settings saved before Ember & Moss move to its accent and backdrop once; a picture of your own or a plain colour stays */
+/** settings saved before Mercury move to its silver and its backdrop once; a picture of your own or a plain colour stays */
 function upgradeLook(saved: Partial<Settings>): Partial<Settings> {
-  if (Object.keys(saved).length === 0 || (saved.lookVersion ?? 1) >= 2) return saved;
+  if (Object.keys(saved).length === 0 || (saved.lookVersion ?? 1) >= 3) return saved;
   return {
     ...saved,
-    accent: "ember",
+    accent: "mercury",
     background: saved.background === "wallpaper" || saved.background === "plain" ? saved.background : "signature",
-    lookVersion: 2,
+    lookVersion: 3,
   };
 }
 

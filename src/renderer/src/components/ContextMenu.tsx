@@ -24,7 +24,9 @@ function MenuPanel({ entries, x, y, alignRight, onDone }: PanelProps) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
+    // its laid-out size: it's still growing in, which getBoundingClientRect would count
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
     let left = alignRight ? x - width : x;
     if (left + width + MARGIN > window.innerWidth) left = x - width;
     left = Math.max(MARGIN, left);

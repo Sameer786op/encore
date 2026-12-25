@@ -1,4 +1,5 @@
 import { useSettings, type GlassArea, type Settings } from "@/settings/store";
+import { setMetalLook, type Colour } from "@/visuals/metal/painter";
 import { accentShades, DEFAULT_ACCENT, presetFor, type AccentShades } from "./colors";
 
 // Settings that change how the app looks live in CSS variables and one
@@ -7,7 +8,7 @@ import { accentShades, DEFAULT_ACCENT, presetFor, type AccentShades } from "./co
 
 type Theme = "dark" | "light";
 
-const GLASS_OPACITY: Record<Exclude<Settings["glass"], "custom">, number> = { clear: 30, tinted: 64 };
+const GLASS_OPACITY: Record<Exclude<Settings["glass"], "custom">, number> = { clear: 38, tinted: 70 };
 const DEFAULT_BLUR = 22;
 
 // with transparency effects turned off in Windows, the glass is nearly solid
@@ -19,20 +20,30 @@ export function effectiveTheme(theme: Settings["theme"]): Theme {
   return theme;
 }
 
-export function accentOf(settings: Pick<Settings, "accent" | "customAccent">): { color: string; logo?: [string, string]; ramp?: [string, string, string] } {
+export function accentOf(settings: Pick<Settings, "accent" | "customAccent">): { color: string; ramp?: [string, string, string] } {
   if (settings.accent === "custom") return { color: settings.customAccent };
   return presetFor(settings.accent) ?? DEFAULT_ACCENT;
 }
 
 export function currentShades(theme: Theme = effectiveTheme(useSettings.getState().theme)): AccentShades {
-  const { color, logo, ramp } = accentOf(useSettings.getState());
-  return accentShades(color, theme, logo, ramp);
+  const { color, ramp } = accentOf(useSettings.getState());
+  return accentShades(color, theme, ramp);
 }
 
 function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   if (theme === "light") root.dataset.theme = "light";
   else delete root.dataset.theme;
+}
+
+/** the metal's own colour: silver, or tinted by another accent */
+function metalTint(settings: Settings, theme: Theme): Colour {
+  const { color } = accentOf(settings);
+  // on silver the metal is a shade darker, so it stands out from the window
+  if (color.toLowerCase() === DEFAULT_ACCENT.color) return theme === "light" ? [0.76, 0.8, 0.88] : [1, 1, 1];
+  const parts = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
+  const top = Math.max(0.01, ...parts);
+  return parts.map((c) => 0.3 + 0.7 * (c / top)) as Colour;
 }
 
 function applyAccent(shades: AccentShades): void {
@@ -44,12 +55,31 @@ function applyAccent(shades: AccentShades): void {
   style.setProperty("--color-on-accent", shades.onAccent);
   style.setProperty("--accent-rgb", shades.rgb);
   shades.ramp.forEach((c, i) => style.setProperty(`--ramp-${i + 1}`, c));
-  shades.logo.forEach((c, i) => style.setProperty(`--logo-${i + 1}`, c));
+  shades.glow.forEach((c, i) => style.setProperty(`--glow-${i + 1}`, c));
+  shades.chrome.forEach((c, i) => style.setProperty(`--chrome-${i + 1}`, c));
+  style.setProperty("--steel", shades.steel);
+}
+
+/** a picture behind the app: only then is there anything for the panes to be see-through to */
+export const hasPicture = (settings: Pick<Settings, "background" | "wallpaper">) => settings.background === "artwork" || (settings.background === "wallpaper" && !!settings.wallpaper.url);
+
+let noSea = false;
+/** the sea is behind the app: the panes are glass over it */
+export const hasSea = (settings: Pick<Settings, "sea">) => !noSea && settings.sea !== "off";
+/** this computer can't draw the sea: the panes go back to solid */
+export function seaFailed(): void {
+  noSea = true;
+  applyGlass(useSettings.getState());
 }
 
 function applyGlass(settings: Settings): void {
   const style = document.documentElement.style;
+  // over plain black (or silver) the panes are solid, and nothing pays for blurring what isn't there
+  document.documentElement.toggleAttribute("data-picture", hasPicture(settings) || hasSea(settings));
   const area = (name: GlassArea) => {
+    if (!hasPicture(settings) && !hasSea(settings)) return { alpha: 1, blur: 0 };
+    // blurring something that moves is dear: on a slower computer the panes are nearly solid instead
+    if (hasSea(settings) && settings.sea === "light") return { alpha: 0.93, blur: 0 };
     if (reduceTransparency?.matches) return { alpha: 0.9, blur: DEFAULT_BLUR };
     if (settings.glass === "custom") {
       const a = settings.glassAreas[name];
@@ -100,6 +130,7 @@ export function connectAppearance({ mini = false }: { mini?: boolean } = {}): ()
     const theme = mini ? "dark" : effectiveTheme(settings.theme);
     applyTheme(theme);
     applyAccent(currentShades(theme));
+    setMetalLook({ tint: metalTint(settings, theme), light: theme === "light" });
     applyGlass(settings);
   };
   applyAll();
@@ -113,7 +144,7 @@ export function connectAppearance({ mini = false }: { mini?: boolean } = {}): ()
   prefersDark?.addEventListener("change", onSystemChange);
   const stop = useSettings.subscribe((s, prev) => {
     const themeChanged = s.theme !== prev.theme;
-    if (themeChanged || s.accent !== prev.accent || s.customAccent !== prev.customAccent || s.glass !== prev.glass || s.glassAreas !== prev.glassAreas) applyAll();
+    if (themeChanged || s.accent !== prev.accent || s.customAccent !== prev.customAccent || s.glass !== prev.glass || s.glassAreas !== prev.glassAreas || s.background !== prev.background || s.sea !== prev.sea || s.wallpaper !== prev.wallpaper) applyAll();
     if (mini) return;
     if (themeChanged) void window.encore.app.setTheme(s.theme);
     if (s.appIcon !== prev.appIcon) void window.encore.app.setIcon(s.appIcon);

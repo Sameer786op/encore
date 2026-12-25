@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AudioLines, Gauge, ListMusic, LoaderCircle, MicVocal, Pause, PictureInPicture2, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, UsersRound, Volume, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useJam } from "@/jam/store";
@@ -12,24 +12,32 @@ import { openMenu } from "@/ui/menu";
 import { useHints } from "@/ui/shortcuts";
 import { Artwork } from "./Artwork";
 import { ArtistLinks, LikeButton, SPRING } from "./common";
-import { LiquidGlass } from "./LiquidGlass";
+import { artAt } from "@/lib/art";
+import { forGlow } from "@/visuals/palette";
+import { usePalette } from "@/visuals/usePalette";
+import { useLiquid } from "@/visuals/metal/LiquidLayer";
+import { MetalButton } from "@/visuals/metal/Metal";
+import { setMetalLook, type Colour } from "@/visuals/metal/painter";
 import { MomentButton } from "./MomentButton";
 import { Slider } from "./Slider";
-import { WaveSeek } from "./WaveSeek";
+import { SeekTube } from "./SeekTube";
 import { JamPanel, useJamGuest } from "./JamPanel";
 import { formatSpeed, isNormalSound, SoundPanel } from "./SoundPanel";
 import { spaceLabel } from "./SpaceSound";
 import { trackMenu } from "./trackMenu";
 
-/** a borderless glyph button; a soft round highlight appears under it on hover */
+// The player: one pill of black glass afloat at the bottom of the window, on every page and over the lyrics. The
+// cover, the song, the buttons, the line the song runs along, and what you do to the sound.
+
+/** a borderless glyph button; a soft round highlight appears under it on hover, and a drop of light says it's on */
 function Glyph({ children, className, active, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean; children: ReactNode; ref?: React.Ref<HTMLButtonElement> }) {
   return (
     <motion.button
       whileTap={{ scale: 0.86 }}
       transition={SPRING}
       className={cn(
-        "grid size-9 place-items-center rounded-full transition-colors duration-200 disabled:pointer-events-none disabled:opacity-30",
-        active ? "bg-accent/15 text-accent-ink" : "text-ink/90 hover:bg-white/[0.08] hover:text-ink",
+        "grid size-9 shrink-0 place-items-center rounded-full transition-colors duration-200 disabled:pointer-events-none disabled:opacity-30",
+        active ? "bg-white/[0.16] text-ink shadow-[inset_0_0_0_1px_var(--ring)]" : "text-ink-2 hover:bg-white/[0.09] hover:text-ink",
         className,
       )}
       {...(props as object)}
@@ -39,7 +47,7 @@ function Glyph({ children, className, active, ...props }: React.ButtonHTMLAttrib
   );
 }
 
-export function Transport() {
+function Transport() {
   const status = usePlayer((s) => s.status);
   const shuffle = usePlayer((s) => s.queue.shuffle);
   const repeat = usePlayer((s) => s.queue.repeat);
@@ -57,21 +65,21 @@ export function Transport() {
   const skipLocked = guest && !control;
 
   return (
-    <div className="flex items-center gap-0.5 @max-[820px]:self-center">
+    <div className="flex shrink-0 items-center gap-0.5">
       <Glyph onClick={toggleShuffle} disabled={guest} active={shuffle} aria-label={shuffle ? "Turn shuffle off" : "Turn shuffle on"} aria-pressed={shuffle} title={hostOnly ?? hint("shuffle", "Shuffle")} className="size-8">
         <Shuffle className="size-[15px]" strokeWidth={2.3} />
       </Glyph>
       <Glyph onClick={previous} disabled={!hasTrack || skipLocked} aria-label="Previous" title={skipLocked ? hostOnly : hint("previous", "Previous")}>
         <SkipBack className="size-[19px]" fill="currentColor" strokeWidth={1.5} />
       </Glyph>
-      <motion.button
-        whileTap={{ scale: 0.88 }}
-        transition={SPRING}
+      <MetalButton
+        size={46}
+        square={playing || loading}
         onClick={togglePlay}
         disabled={!hasTrack}
         aria-label={playing || loading ? "Pause" : "Play"}
         title={hint("playPause", "Play/Pause")}
-        className="mx-1 grid size-[46px] place-items-center @max-[820px]:size-10 rounded-full bg-ink text-bg shadow-[0_8px_22px_-6px_rgb(0_0_0/calc(0.6*var(--shadow-k))),inset_0_1px_0.5px_rgb(255_255_255/0.5)] transition-[filter,opacity] duration-200 hover:brightness-110 disabled:opacity-35"
+        className="mx-1.5"
       >
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span
@@ -91,7 +99,7 @@ export function Transport() {
             )}
           </motion.span>
         </AnimatePresence>
-      </motion.button>
+      </MetalButton>
       <Glyph onClick={next} disabled={!hasTrack || skipLocked} aria-label="Next" title={skipLocked ? hostOnly : hint("next", "Next")}>
         <SkipForward className="size-[19px]" fill="currentColor" strokeWidth={1.5} />
       </Glyph>
@@ -102,70 +110,101 @@ export function Transport() {
   );
 }
 
-/** the song: its cover in a ring that breathes while it plays, the title and the artist */
-function NowPlaying() {
+/** the cover's colours, for the metal to reflect */
+function useCoverRoom(artwork: string | undefined): void {
+  const palette = usePalette(artwork ? artAt(artwork, 180) : undefined);
+  useEffect(() => {
+    const [a, b] = artwork ? forGlow(palette, 2) : [];
+    const part = (c: number[] | undefined): Colour => (c ? [c[0] / 255, c[1] / 255, c[2] / 255] : [0.16, 0.18, 0.24]);
+    setMetalLook({ room: [part(a), part(b ?? a)] });
+  }, [palette, artwork]);
+}
+
+/** the cover: it gives as a flying one lands on it, and opens and closes the full-screen player */
+function Cover() {
   const hint = useHints();
   const track = useCurrentTrack();
-  const playing = usePlayer((s) => s.status === "playing");
+  const flying = useLiquid((s) => s.flight !== null);
+  const landings = useLiquid((s) => s.landings);
+  const fullscreen = useView((s) => s.fullscreen);
+  // a cover on its way arrives before the picture changes
+  const [shown, setShown] = useState(track);
+  useEffect(() => {
+    if (!flying) setShown(track);
+  }, [flying, track]);
+  useCoverRoom(shown?.artwork);
 
   return (
-    <div className="flex w-[clamp(150px,22cqw,270px)] min-w-0 shrink-0 items-center gap-3 @max-[640px]:w-auto">
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.button
-          key={track?.id ?? "none"}
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.9 }}
-          transition={{ type: "spring", stiffness: 420, damping: 32 }}
-          onClick={() => track && useView.getState().openFullscreen()}
-          aria-label="Open the full-screen player"
-          title={hint("nowPlaying", "Full-screen player")}
-          className="group/art relative block shrink-0 p-[5px]"
-        >
-          <span aria-hidden className={cn("absolute inset-0 rounded-[15px] border border-[var(--ring)]", playing && "animate-ring")} />
-          {track ? (
-            <Artwork src={track.artwork} className="size-[46px] rounded-[11px] shadow-[0_4px_12px_rgb(0_0_0/calc(0.4*var(--shadow-k)))] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover/art:scale-[1.06]" />
-          ) : (
-            <span className="grid size-[46px] place-items-center rounded-[11px] bg-white/[0.06] text-ink-3">
-              <AudioLines className="size-5" />
-            </span>
-          )}
-        </motion.button>
-      </AnimatePresence>
+    <motion.button
+      data-cover-spot
+      whileTap={{ scale: 0.95 }}
+      transition={SPRING}
+      onClick={() => track && (fullscreen ? useView.getState().closeFullscreen() : useView.getState().openFullscreen())}
+      onContextMenu={(e) => track && openMenu(e, trackMenu(track))}
+      aria-label={fullscreen ? "Leave the full-screen player" : "Open the full-screen player"}
+      title={hint("nowPlaying", fullscreen ? "Back to the app" : "Full-screen player")}
+      className="group/art relative block size-[54px] shrink-0 rounded-[16px]"
+    >
+      <motion.span key={landings} initial={landings ? { scaleX: 1.08, scaleY: 0.88 } : false} animate={{ scaleX: 1, scaleY: 1 }} transition={{ type: "spring", stiffness: 520, damping: 13 }} className="absolute inset-0 overflow-hidden rounded-[16px] bg-white/[0.06]">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.span
+            key={shown?.id ?? "none"}
+            initial={{ opacity: 0, scale: 1.12 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ type: "spring", stiffness: 320, damping: 32 }}
+            className="absolute inset-0 grid place-items-center text-ink-3"
+          >
+            {shown ? <Artwork src={shown.artwork} className="size-full transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover/art:scale-[1.07]" /> : <AudioLines className="size-6" />}
+          </motion.span>
+        </AnimatePresence>
+      </motion.span>
+      <span aria-hidden className="absolute inset-0 rounded-[16px] shadow-[inset_0_0_0_1px_var(--ring)]" />
+    </motion.button>
+  );
+}
 
-      {track ? (
-        <div className="flex min-w-0 flex-1 items-center gap-1 @max-[640px]:hidden" onContextMenu={(e) => openMenu(e, trackMenu(track))}>
-          <div className="min-w-0 flex-1 leading-tight">
-            <button
-              onClick={() => track.album?.id && navigate({ name: "album", id: track.album.id })}
-              className={cn("block max-w-full truncate text-left font-display text-[14.5px] font-semibold tracking-[-0.02em] text-ink", track.album?.id && "hover:underline hover:decoration-white/40 hover:underline-offset-2")}
-            >
-              {track.title}
-            </button>
-            <ArtistLinks artists={track.artists} className="mt-0.5 block text-[12px] font-semibold text-ink-3" />
-          </div>
-          <MomentButton track={track} className="shrink-0" />
-          <LikeButton track={track} className="shrink-0" size="size-[15px]" />
-        </div>
-      ) : (
-        <div className="min-w-0 flex-1 leading-tight @max-[640px]:hidden">
-          <div className="font-display text-[14px] font-semibold text-ink-2">Not playing</div>
-          <div className="mt-0.5 truncate text-[12px] font-semibold text-ink-3">Pick a song to start</div>
-        </div>
-      )}
+function Song() {
+  const track = useCurrentTrack();
+  if (!track) {
+    return (
+      <div className="min-w-0 leading-tight">
+        <div className="font-display text-[15px] font-semibold text-ink-2">Not playing</div>
+        <div className="mt-0.5 truncate text-[13px] font-medium text-ink-3">Pick a song to start</div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-w-0 items-center gap-0.5" onContextMenu={(e) => openMenu(e, trackMenu(track))}>
+      <div className="min-w-0 leading-tight">
+        <button
+          onClick={() => {
+            if (!track.album?.id) return;
+            useView.getState().closeFullscreen();
+            navigate({ name: "album", id: track.album.id });
+          }}
+          title={track.title}
+          className={cn("block max-w-full truncate text-left font-display text-[15px] font-semibold tracking-[-0.02em] text-ink", track.album?.id && "hover:underline hover:decoration-white/40 hover:underline-offset-2")}
+        >
+          {track.title}
+        </button>
+        <ArtistLinks artists={track.artists} className="mt-0.5 block text-[13px] font-medium text-ink-2" />
+      </div>
+      <LikeButton track={track} className="ml-1.5 shrink-0" size="size-[17px]" />
+      <MomentButton track={track} className="shrink-0 @max-[1080px]:hidden" />
     </div>
   );
 }
 
-/** where we are in the song, on the waveform */
+/** where we are in the song */
 function Seek() {
   const position = usePlayer((s) => s.position);
   const duration = usePlayer((s) => s.duration);
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3 @max-[820px]:flex-none @max-[820px]:gap-2">
-      <span className="w-9 shrink-0 text-right font-display text-[12px] tabular-nums text-ink-2 @max-[820px]:text-[11px]">{formatTime(position)}</span>
-      <WaveSeek className="h-[34px] min-w-0 flex-1 @max-[820px]:h-[16px]" />
-      <span className="w-9 shrink-0 font-display text-[12px] tabular-nums text-ink-3 @max-[820px]:text-[11px]">{formatTime(duration)}</span>
+    <div className="flex min-w-[120px] flex-1 items-center gap-2.5">
+      <span className="w-9 shrink-0 text-right font-display text-[12px] tabular-nums text-ink-2">{formatTime(position)}</span>
+      <SeekTube className="min-w-0 flex-1" />
+      <span className="w-9 shrink-0 font-display text-[12px] tabular-nums text-ink-3">{formatTime(duration)}</span>
     </div>
   );
 }
@@ -226,7 +265,7 @@ function JamButton() {
         aria-expanded={open}
         aria-haspopup="dialog"
         title="Jam: listen together"
-        className={cn("relative size-8", on && count > 1 && "w-auto gap-1 px-2")}
+        className={cn("relative", on && count > 1 && "w-auto gap-1 px-2")}
       >
         <span className="flex items-center gap-1">
           <UsersRound className="size-[17px]" />
@@ -248,74 +287,54 @@ function VolumeControl() {
   const hint = useHints();
   return (
     <div className="flex items-center gap-1">
-      <Glyph onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} title={hint("mute", "Mute")} className="size-8">
+      <Glyph onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} title={hint("mute", "Mute")}>
         <Icon className="size-[17px]" />
       </Glyph>
-      <Slider value={shown * 100} max={100} label="Volume" onChange={(v) => setVolume(v / 100)} step={5} formatValue={(v) => `${Math.round(v)}%`} className="hidden w-[88px] @min-[1040px]:flex" />
+      <Slider value={shown * 100} max={100} label="Volume" onChange={(v) => setVolume(v / 100)} step={5} formatValue={(v) => `${Math.round(v)}%`} className="hidden w-[76px] @min-[1120px]:flex" />
     </div>
   );
 }
 
-export function PlayerBar({ right }: { right: number }) {
+export function PlayerBar() {
   const queueOpen = usePlayer((s) => s.queueOpen);
   const setQueueOpen = usePlayer((s) => s.setQueueOpen);
   const hasTrack = usePlayer((s) => s.queue.index >= 0);
+  const fullscreen = useView((s) => s.fullscreen);
   const lyricsOpen = useView((s) => s.fullscreen && s.lyrics);
   const miniOpen = useView((s) => s.miniOpen);
-  const inset = { left: "calc(var(--sidebar-w) + 8px)", right };
   const hint = useHints();
 
   return (
-    <>
-      {/* the page darkens a little as it slides under the player */}
-      <div aria-hidden className="pointer-events-none absolute bottom-0 z-20 h-28 bg-gradient-to-t from-[rgb(var(--backdrop-tint)/0.75)] via-[rgb(var(--backdrop-tint)/0.3)] to-transparent" style={inset} />
-      <div className="pointer-events-none absolute bottom-3 z-30 flex justify-center px-3" style={inset}>
-        <LiquidGlass
-          area="player"
-          as="footer"
-          radius={24}
-          sheen
-          className="@container pointer-events-auto flex h-[74px] w-full max-w-[1320px] items-center gap-3 pl-2 pr-3 @min-[1000px]:gap-4"
-        >
-          {/* a faint ember glow behind the song, in Ember */}
-          <span aria-hidden className="ember-only pointer-events-none absolute inset-0 -z-[1] rounded-[24px] bg-[radial-gradient(38%_170%_at_0%_50%,rgb(var(--accent-rgb)/0.2),transparent_70%)]" />
-          <NowPlaying />
-          {/* side by side; in a narrow player the waveform tucks under the buttons */}
-          <div className="flex min-w-0 flex-1 items-center gap-3 @min-[1000px]:gap-4 @max-[820px]:flex-col @max-[820px]:items-stretch @max-[820px]:gap-0.5">
-            <Transport />
-            <Seek />
-          </div>
-          <div className="flex shrink-0 items-center gap-0.5">
-            <JamButton />
-            <SoundButton />
-            <Glyph
-              onClick={() => (lyricsOpen ? useView.getState().closeFullscreen() : useView.getState().openFullscreen(true))}
-              disabled={!hasTrack}
-              active={lyricsOpen}
-              aria-label="Lyrics"
-              aria-pressed={lyricsOpen}
-              title={hint("lyrics", "Lyrics")}
-              className="size-8"
-            >
-              <MicVocal className="size-[17px]" />
-            </Glyph>
-            <Glyph
-              onClick={() => void (miniOpen ? window.encore.mini.close() : window.encore.mini.open())}
-              active={miniOpen}
-              aria-label="Mini player"
-              aria-pressed={miniOpen}
-              title={hint("mini", "Mini player")}
-              className="size-8"
-            >
-              <PictureInPicture2 className="size-[17px]" />
-            </Glyph>
-            <Glyph onClick={() => setQueueOpen(!queueOpen)} active={queueOpen} aria-label="Queue" aria-pressed={queueOpen} title={hint("queue", "Queue")} className="size-8">
-              <ListMusic className="size-[17px]" />
-            </Glyph>
-            <VolumeControl />
-          </div>
-        </LiquidGlass>
+    <footer data-pane="player" data-glass-area="player" className="glass @container absolute bottom-4 left-1/2 z-40 flex h-[var(--player-h)] w-[min(1240px,calc(100vw-40px))] -translate-x-1/2 items-center rounded-full shadow-[inset_0_0_0_1px_var(--glass-rim),0_24px_50px_-18px_rgb(0_0_0/calc(0.85*var(--shadow-k)))]">
+      <div className="flex h-full w-full items-center gap-4 pl-[10px] pr-4 @max-[1080px]:gap-2.5">
+        <Cover />
+        <div className="w-[clamp(120px,19cqw,240px)] shrink-0">
+          <Song />
+        </div>
+        <Transport />
+        <Seek />
+        <div className="flex shrink-0 items-center">
+          <Glyph
+            onClick={() => (fullscreen ? useView.getState().setLyrics(!lyricsOpen) : useView.getState().openFullscreen(true))}
+            disabled={!hasTrack}
+            active={lyricsOpen}
+            aria-label="Lyrics"
+            aria-pressed={lyricsOpen}
+            title={hint("lyrics", "Lyrics")}
+          >
+            <MicVocal className="size-[18px]" />
+          </Glyph>
+          <Glyph onClick={() => setQueueOpen(!queueOpen)} active={queueOpen} aria-label="Queue" aria-pressed={queueOpen} title={hint("queue", "Queue")}>
+            <ListMusic className="size-[18px]" />
+          </Glyph>
+          <SoundButton />
+          <JamButton />
+          <Glyph onClick={() => void (miniOpen ? window.encore.mini.close() : window.encore.mini.open())} active={miniOpen} aria-label="Mini player" aria-pressed={miniOpen} title={hint("mini", "Mini player")}>
+            <PictureInPicture2 className="size-[17px]" />
+          </Glyph>
+          <VolumeControl />
+        </div>
       </div>
-    </>
+    </footer>
   );
 }

@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { BarChart3, ListPlus, LoaderCircle, Music, Play } from "lucide-react";
 import type { ListeningInsights, TopSong, Track } from "@shared/types";
 import { Artwork } from "@/components/Artwork";
 import { CountUp, EmptyState, PageTitle, SectionTitle } from "@/components/common";
-import { Chip, Glow, Tile } from "@/components/home/Tile";
+import { Tile } from "@/components/home/Tile";
 import { ORIGIN_COLOR, ORIGIN_LABEL, yearRange } from "@/imports/labels";
 import { navigate } from "@/nav/store";
 import { RewindShelf } from "@/rewind/RewindShelf";
@@ -27,14 +27,12 @@ function Stat({ label, value, format, index, lit }: { label: string; value: numb
     <Tile index={index} className="px-5 pb-[18px] pt-5">
       {lit && (
         <>
-          <Glow className="ember-only" style={{ background: "radial-gradient(90% 90% at 100% 100%, rgb(var(--accent-rgb) / 0.3), transparent 70%)" }} />
-          <Glow className="moss-only" style={{ background: "radial-gradient(90% 90% at 100% 100%, rgb(150 210 40 / 0.32), transparent 70%)" }} />
         </>
       )}
-      <div className="font-display text-[42px] font-light leading-[0.95] tracking-[-0.05em] tabular-nums">
+      <div className="font-display text-[38px] font-semibold leading-none tracking-[-0.055em] tabular-nums">
         <CountUp value={value} format={format} />
       </div>
-      <div className="mt-2.5 text-[12px] font-semibold text-ink-2">{label}</div>
+      <div className="mt-2.5 text-[13px] font-medium text-ink-2">{label}</div>
     </Tile>
   );
 }
@@ -119,7 +117,7 @@ function TopSongRow({ song, rank, onPlay, busy }: { song: TopSong; rank: number;
   return (
     <div onDoubleClick={onPlay} className="group grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-4 rounded-[14px] px-3 py-1.5 transition-colors duration-200 hover:bg-[var(--row-hover)]">
       {/* the top three in the signature gradient */}
-      <span className={cn("text-right font-display text-[15px] font-semibold tabular-nums", rank <= 3 ? "ember:text-gradient moss:text-accent-ink" : "text-ink-3")}>{rank}</span>
+      <span className={cn("text-right font-display text-[15px] font-semibold tabular-nums", rank <= 3 ? "text-ink" : "text-ink-3")}>{rank}</span>
       <div className="flex min-w-0 items-center gap-3">
         <button onClick={onPlay} aria-label={`Play ${song.title}`} className="relative shrink-0">
           <Artwork src={song.track?.artwork} className="size-10 rounded-[10px] shadow-[0_0_0_1px_var(--ring)]" fallback={<Music className="size-4" />} />
@@ -138,6 +136,11 @@ function TopSongRow({ song, rank, onPlay, busy }: { song: TopSong; rank: number;
       </div>
     </div>
   );
+}
+
+/** a small rounded fact */
+function Fact({ children }: { children: ReactNode }) {
+  return <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--row-on)] px-3 py-1 text-[12.5px] font-semibold text-ink-2">{children}</span>;
 }
 
 export function ListeningPage() {
@@ -207,19 +210,19 @@ export function ListeningPage() {
   };
 
   return (
-    <div className="@container px-8 pb-16 pt-[68px]">
-      <PageTitle eyebrow="From your history" title="Your listening" />
+    <div className="@container px-6 pb-10 pt-[68px]">
+      <PageTitle title="Your listening" />
       <div className="mt-3 flex flex-wrap gap-2">
         {insights.sources.map((s) => (
-          <Chip key={s.origin}>
+          <Fact key={s.origin}>
             <span className="mr-0.5 size-1.5 rounded-full" style={{ background: ORIGIN_COLOR[s.origin] }} />
             {ORIGIN_LABEL[s.origin]} · {yearRange(s.firstAt, s.lastAt)}
-          </Chip>
+          </Fact>
         ))}
-        <Chip>
+        <Fact>
           <span className="mr-0.5 size-1.5 rounded-full" style={{ background: ORIGIN_COLOR.encore }} />
           Vyse Music
-        </Chip>
+        </Fact>
       </div>
 
       <div className="mt-8 grid grid-cols-2 gap-3 @3xl:grid-cols-5">
@@ -285,7 +288,7 @@ export function ListeningPage() {
                   }}
                   className="group grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-3 rounded-[14px] px-3 py-2 text-left transition-colors duration-200 hover:bg-[var(--row-hover)]"
                 >
-                  <span className={cn("self-start pt-px text-right font-display text-[13px] font-semibold tabular-nums", i < 3 ? "ember:text-gradient moss:text-accent-ink" : "text-ink-3")}>{i + 1}</span>
+                  <span className={cn("self-start pt-px text-right font-display text-[13px] font-semibold tabular-nums", i < 3 ? "text-ink" : "text-ink-3")}>{i + 1}</span>
                   <span className="min-w-0">
                     <span className="block truncate text-[14px] font-semibold">{artist.name}</span>
                     <span className="mt-1.5 block overflow-hidden">

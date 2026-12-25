@@ -17,7 +17,7 @@ export function Group({ id, title, action, children }: { id?: string; title: str
   return (
     <section id={id} className="mt-9 scroll-mt-20">
       <div className="mb-2.5 flex items-center justify-between px-5">
-        <h2 className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-ink-3">{title}</h2>
+        <h2 className="text-[12.5px] font-semibold text-ink-2">{title}</h2>
         {action}
       </div>
       {children}
@@ -26,5 +26,5 @@ export function Group({ id, title, action, children }: { id?: string; title: str
 }
 
 export function Card({ children }: { children: ReactNode }) {
-  return <div className="fill-group rounded-[24px] px-5">{children}</div>;
+  return <div className="fill-group rounded-[22px] px-5">{children}</div>;
 }

@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Volume, Volume1, Volume2, VolumeX } from "lucide-react";
 import { describeQuality, useStreamQuality } from "@/player/quality";
-import { useCurrentTrack, usePlayer } from "@/player/store";
+import { useCurrentTrack } from "@/player/store";
 import { useSettings, type Settings } from "@/settings/store";
 import { cn } from "@/lib/cn";
 import { PausedForPureSound } from "./PureSound";
@@ -64,25 +63,7 @@ function QualityLine() {
   );
 }
 
-/** the volume, for where the panel stands in for the player bar's slider */
-function VolumeRow() {
-  const volume = usePlayer((s) => s.volume);
-  const muted = usePlayer((s) => s.muted);
-  const { setVolume, toggleMute } = usePlayer.getState();
-  const shown = muted ? 0 : volume;
-  const Icon = shown === 0 ? VolumeX : shown < 0.34 ? Volume : shown < 0.67 ? Volume1 : Volume2;
-  return (
-    <div className="flex items-center gap-2 border-b border-white/[0.08] pb-3">
-      <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="pressable -ml-1 grid size-8 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-white/[0.08] hover:text-ink">
-        <Icon className="size-[17px]" />
-      </button>
-      <Slider value={shown * 100} max={100} label="Volume" onChange={(v) => setVolume(v / 100)} step={5} formatValue={(v) => `${Math.round(v)}%`} className="flex-1" />
-      <span className="w-9 shrink-0 text-right text-[12px] tabular-nums text-ink-2">{Math.round(shown * 100)}%</span>
-    </div>
-  );
-}
-
-function Panel({ anchor, onClose, volume }: { anchor: HTMLElement; onClose: () => void; volume: boolean }) {
+function Panel({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }) {
   const sound = useSettings((s) => s.sound);
   const space = useSettings((s) => s.space);
   const pure = useSettings((s) => s.pureSound);
@@ -147,8 +128,6 @@ function Panel({ anchor, onClose, volume }: { anchor: HTMLElement; onClose: () =
         </button>
       </div>
 
-      {volume && <VolumeRow />}
-
       {pure && <PausedForPureSound what="Speed and reverb" compact />}
 
       <div inert={pure} className={cn("space-y-4 transition-opacity duration-300", pure && "opacity-40")}>
@@ -164,7 +143,7 @@ function Panel({ anchor, onClose, volume }: { anchor: HTMLElement; onClose: () =
                 onClick={() => set(p.id === "normal" ? { speed: 1, reverb: 0 } : { speed: p.speed, reverb: p.reverb, keepPitch: false })}
                 className={cn(
                   "flex flex-col items-start rounded-[12px] px-3 py-2 text-left transition-colors duration-200",
-                  on ? "bg-accent text-on-accent" : "bg-white/[0.06] text-ink hover:bg-white/[0.1]",
+                  on ? "chrome" : "bg-white/[0.06] text-ink hover:bg-white/[0.1]",
                 )}
               >
                 <span className="text-[12.5px] font-semibold leading-tight">{p.name}</span>
@@ -221,7 +200,7 @@ function Panel({ anchor, onClose, volume }: { anchor: HTMLElement; onClose: () =
   );
 }
 
-/** the speed and sound panel, opened from `anchor`; with `volume`, the volume too */
-export function SoundPanel({ anchor, open, onClose, volume = false }: { anchor: HTMLElement | null; open: boolean; onClose: () => void; volume?: boolean }) {
-  return createPortal(<AnimatePresence>{open && anchor && <Panel anchor={anchor} onClose={onClose} volume={volume} />}</AnimatePresence>, document.body);
+/** the speed and sound panel, opened from `anchor` */
+export function SoundPanel({ anchor, open, onClose }: { anchor: HTMLElement | null; open: boolean; onClose: () => void }) {
+  return createPortal(<AnimatePresence>{open && anchor && <Panel anchor={anchor} onClose={onClose} />}</AnimatePresence>, document.body);
 }

@@ -7,11 +7,9 @@ import { forGlow } from "@/visuals/palette";
 import { usePalette } from "@/visuals/usePalette";
 import { artAt } from "@/lib/art";
 
-// The only background in the app. By default it's Ember & Moss's own: in
-// Ember, a black window lit by slow, grainy ember glows; in Moss, a pale
-// wash over a soft, out-of-focus moss floor. Either picks up a little colour
-// from the cover of what's playing, or of the album, artist or playlist page
-// that's open. Settings → Appearance can swap it for the cover itself, blown
+// The only background in the app. By default it's Mercury's own: black (or
+// silver), with a breath of colour from the cover of what's playing, or of
+// the album, artist or playlist page that's open. Settings → Appearance can swap it for the cover itself, blown
 // up and blurred, a picture of your own or a plain colour.
 
 interface BackdropStore {
@@ -84,11 +82,11 @@ export function Backdrop() {
         )}
       </AnimatePresence>
       {/* dim it evenly (or wash it out, in the light theme), a little more at the edges, so text always reads */}
-      <div className="absolute inset-0 transition-[background-color] duration-500" style={{ backgroundColor: `rgb(var(--backdrop-tint) / ${dim})` }} />
-      {background === "plain" ? (
-        <div className="absolute inset-0 bg-[radial-gradient(90%_70%_at_15%_0%,rgb(var(--accent-rgb)/0.09),transparent_70%)]" />
-      ) : (
-        <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_0%,transparent_40%,rgb(var(--backdrop-edge)/0.45))]" />
+      {(src || picture) && (
+        <>
+          <div className="absolute inset-0 transition-[background-color] duration-500" style={{ backgroundColor: `rgb(var(--backdrop-tint) / ${dim})` }} />
+          <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_0%,transparent_40%,rgb(var(--backdrop-edge)/0.45))]" />
+        </>
       )}
     </div>
   );
@@ -96,32 +94,8 @@ export function Backdrop() {
 
 const rgb = ([r, g, b]: [number, number, number], alpha: number) => `rgb(${r} ${g} ${b} / ${alpha})`;
 
-/** Ember's glows and Moss's floor; styles.css shows only the half that suits the theme */
+/** the cover's colour, faintly, from the top of the page; it stands still, so it's only drawn when it changes */
 function Signature({ cover }: { cover?: string }) {
   const [tint] = forGlow(usePalette(cover), 1);
-  return (
-    <>
-      <div className="ember-only absolute inset-0">
-        {/* the main glow rises from the bottom right, white-hot at its core, the way the tiles in Trivex glow */}
-        <div className="absolute -bottom-[45%] -right-[25%] h-[110%] w-[85%] animate-drift rounded-full bg-[radial-gradient(closest-side,rgb(var(--accent-rgb)/0.5),rgb(var(--accent-rgb)/0.16)_55%,transparent)]" />
-        <div className="absolute -bottom-[22%] -right-[8%] h-[55%] w-[40%] animate-drift rounded-full bg-[radial-gradient(closest-side,rgb(255_213_194/0.3),transparent)] [animation-delay:-9s]" />
-        {/* and the cover's own colour, faintly, from the top left */}
-        <motion.div
-          animate={{ background: `radial-gradient(closest-side, ${rgb(tint, 0.2)}, transparent)` }}
-          transition={{ duration: 1.6, ease: EASE }}
-          className="absolute -left-[20%] -top-[35%] h-[90%] w-[70%] animate-drift rounded-full [animation-delay:-14s] [animation-direction:alternate-reverse]"
-        />
-      </div>
-      <div className="moss-only absolute inset-0">
-        <div className="absolute inset-0 bg-[radial-gradient(60%_55%_at_80%_92%,rgb(98_140_40/0.5),transparent_70%),radial-gradient(45%_50%_at_6%_100%,rgb(70_110_30/0.42),transparent_70%),radial-gradient(55%_45%_at_50%_35%,rgb(255_255_255/0.75),transparent_70%),linear-gradient(180deg,#ececea,#dcdcd6)]" />
-        <div className="moss-floor absolute inset-x-0 bottom-0 h-[58%]" />
-        <motion.div
-          animate={{ background: `radial-gradient(closest-side, ${rgb(tint, 0.22)}, transparent)` }}
-          transition={{ duration: 1.6, ease: EASE }}
-          className="absolute -right-[15%] -top-[30%] h-[85%] w-[60%] animate-drift rounded-full [animation-delay:-6s]"
-        />
-      </div>
-      <div className="grain absolute inset-0" />
-    </>
-  );
+  return <motion.div initial={false} animate={{ background: `radial-gradient(70% 55% at 62% 0%, ${rgb(tint, 0.15)}, transparent)` }} transition={{ duration: 1.2, ease: EASE }} className="absolute inset-0" />;
 }

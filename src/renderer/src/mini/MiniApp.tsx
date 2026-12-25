@@ -60,8 +60,8 @@ export function MiniApp() {
   const track = state.track;
   return (
     <div className="theme-dark h-screen w-screen p-2">
-      {/* Ember in miniature: a black tile lit by a faint wash of the song's cover and an ember glow, with grain */}
-      <div className="drag group relative isolate flex h-full items-center gap-3 overflow-hidden rounded-[24px] bg-[#060606] pr-3 shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.22),inset_0_0_0_0.5px_rgb(255_255_255/0.12),0_8px_30px_rgb(0_0_0/0.6)]">
+      {/* Mercury in miniature: a black tile with a faint wash of the song's cover */}
+      <div className="drag group relative isolate flex h-full items-center gap-3 overflow-hidden rounded-[22px] bg-[#000] pr-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14),0_8px_30px_rgb(0_0_0/0.6)]">
         <AnimatePresence initial={false}>
           {track?.artwork && (
             <motion.img
@@ -77,8 +77,7 @@ export function MiniApp() {
             />
           )}
         </AnimatePresence>
-        <div className="absolute inset-0 bg-[radial-gradient(70%_130%_at_100%_100%,rgb(var(--accent-rgb)/0.42),transparent_70%),linear-gradient(180deg,rgb(255_255_255/0.06),rgb(0_0_0/0.2)_45%,rgb(0_0_0/0.4))]" />
-        <span aria-hidden className="grain absolute inset-0" />
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgb(0_0_0/0.1),rgb(0_0_0/0.45))]" />
 
         <div className="relative h-full shrink-0 p-2">
           <Artwork src={track?.artwork} className="aspect-square h-full rounded-[16px] shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_8px_18px_-6px_rgb(0_0_0/0.6)]" />
@@ -91,11 +90,11 @@ export function MiniApp() {
             <button onClick={() => send({ kind: "previous" })} aria-label="Previous" className="pressable rounded-full p-1.5 text-white/85 hover:bg-white/10 hover:text-white">
               <SkipBack className="size-4" fill="currentColor" />
             </button>
-            {/* the solid round button, as in the player bar */}
+            {/* chrome, as in the player bar */}
             <button
               onClick={() => send({ kind: "toggle" })}
               aria-label={state.playing ? "Pause" : "Play"}
-              className="pressable mx-0.5 grid size-8 place-items-center rounded-full bg-snow text-[#0b0b0b] shadow-[0_4px_14px_-4px_rgb(0_0_0/0.6)] hover:brightness-95"
+              className="pressable mx-0.5 grid size-8 place-items-center rounded-full chrome"
             >
               {state.playing ? <Pause className="size-[15px]" fill="currentColor" strokeWidth={0} /> : <Play className="ml-0.5 size-[15px]" fill="currentColor" strokeWidth={0} />}
             </button>

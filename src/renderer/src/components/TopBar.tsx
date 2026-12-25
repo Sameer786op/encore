@@ -1,18 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronLeft, ChevronRight, Clock3, LoaderCircle, Play, Search, X } from "lucide-react";
+import { Clock3, Play, Search, X } from "lucide-react";
 import type { SearchSuggestions, SuggestedItem } from "@shared/types";
 import { navigate, useNav } from "@/nav/store";
-import { describeQuality, soundLabel, useStreamQuality } from "@/player/quality";
-import { useCurrentTrack, usePlayer } from "@/player/store";
+import { usePlayer } from "@/player/store";
 import { useSearch } from "@/search/store";
 import { useSettings } from "@/settings/store";
 import { comboParts, keysFor } from "@/ui/shortcuts";
 import { cn } from "@/lib/cn";
 import { Artwork } from "./Artwork";
 import { LiquidGlass } from "./LiquidGlass";
-import { PlayingBars } from "./PlayingBars";
-import { SoundPanel } from "./SoundPanel";
 
 export const SEARCH_INPUT_ID = "encore-search";
 
@@ -30,7 +27,7 @@ function itemArtwork(item: SuggestedItem): string | undefined {
 
 const optionKey = (o: Option) => (o.type === "query" ? `q:${o.value}` : `${o.item.kind}:${itemTitle(o.item)}:${itemArtwork(o.item) ?? ""}`);
 
-function SearchBox() {
+export function SearchBox() {
   const route = useNav((s) => s.route);
   // the box only shows the search while you're on Search; going back there brings it back
   const stored = useSearch((s) => s.query);
@@ -40,7 +37,7 @@ function SearchBox() {
   const submit = useSearch((s) => s.submit);
   const input = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
-  // focused for you (Search in the sidebar, the shortcut) over results already showing: the list waits
+  // focused for you (Start searching, the shortcut) over results already showing: the list waits
   // until you type, click into the box or press ↓, so it doesn't cover what you came back to
   const [quiet, setQuiet] = useState(false);
   const pointerFocus = useRef(false);
@@ -95,7 +92,7 @@ function SearchBox() {
   };
 
   return (
-    <div className="no-drag relative w-[min(400px,38vw)]">
+    <div className={cn("no-drag relative transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]", focused || query ? "w-[min(420px,34vw)]" : "w-[min(260px,24vw)]")}>
       <LiquidGlass
         radius={19}
         bezel={10}
@@ -108,7 +105,7 @@ function SearchBox() {
           id={SEARCH_INPUT_ID}
           ref={input}
           value={query}
-          placeholder="Search songs, artists, albums"
+          placeholder="Search"
           spellCheck={false}
           onMouseDown={() => {
             pointerFocus.current = true;
@@ -172,7 +169,7 @@ function SearchBox() {
             exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.12 } }}
             transition={{ type: "spring", stiffness: 520, damping: 36 }}
             style={{ transformOrigin: "top center" }}
-            className="glass-menu absolute inset-x-0 top-[46px] z-30 overflow-hidden rounded-[18px] p-1.5"
+            className="glass-menu absolute right-0 top-[46px] z-30 w-[min(420px,40vw)] overflow-hidden rounded-[18px] p-1.5"
           >
             {!query.trim() && <li className="px-3 pb-1 pt-1.5 text-[11.5px] font-semibold text-ink-3">Recent searches</li>}
             {options.map((option, i) => (
@@ -215,75 +212,6 @@ function SearchBox() {
           </motion.ul>
         )}
       </AnimatePresence>
-    </div>
-  );
-}
-
-/** what the sound is doing right now, and what it streams at; opens Speed & sound */
-function SoundStatus() {
-  const track = useCurrentTrack();
-  const status = usePlayer((s) => s.status);
-  const pure = useSettings((s) => s.pureSound);
-  const levelling = useSettings((s) => s.levelling);
-  const quality = useStreamQuality(track);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  if (!track) return null;
-  const loading = status === "loading";
-  const label = soundLabel(loading, pure, levelling);
-  const detail = quality === "local" ? "Your own file" : quality ? describeQuality(quality) : null;
-
-  return (
-    <>
-      <button
-        ref={setAnchor}
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-label={`Sound: ${label}${detail ? `, ${detail}` : ""}`}
-        title="Speed & sound"
-        className="glass-control pressable no-drag ml-auto hidden h-[38px] shrink-0 items-center gap-2.5 rounded-full pl-3.5 pr-4 text-[12.5px] font-semibold hover:brightness-110 lg:flex"
-      >
-        {loading ? <LoaderCircle className="size-3.5 animate-spin text-ink-3" /> : <PlayingBars paused={status !== "playing"} className="h-3" />}
-        <span className="text-ink">{label}</span>
-        {detail && <span className="hidden text-ink-3 xl:inline">{detail}</span>}
-      </button>
-      <SoundPanel anchor={anchor} open={open} onClose={close} />
-    </>
-  );
-}
-
-export function TopBar({ scrolled, right }: { scrolled: boolean; right: number }) {
-  const index = useNav((s) => s.index);
-  const length = useNav((s) => s.stack.length);
-  const back = useNav((s) => s.back);
-  const forward = useNav((s) => s.forward);
-  return (
-    <div
-      className="drag absolute top-0 z-20 flex h-[56px] items-center gap-2.5 pl-4"
-      // with the queue closed, leave room for the native window buttons
-      style={{ left: "calc(var(--sidebar-w) + 8px)", right, paddingRight: right ? 16 : 150 }}
-    >
-      {/* the scroll edge: once the page slides under the toolbar, it softens and dims there */}
-      <div
-        aria-hidden
-        className={cn(
-          "pointer-events-none absolute inset-x-0 top-0 h-[84px] bg-gradient-to-b from-[rgb(var(--backdrop-tint)/0.7)] via-[rgb(var(--backdrop-tint)/0.3)] to-transparent backdrop-blur-[10px] transition-opacity duration-500 [mask-image:linear-gradient(to_bottom,black_45%,transparent)]",
-          scrolled ? "opacity-100" : "opacity-0",
-        )}
-      />
-      <LiquidGlass radius={19} bezel={10} strength={10} material="glass-control" className="no-drag flex h-[38px] items-center px-0.5">
-        <button onClick={back} disabled={index === 0} aria-label="Go back" className="pressable grid h-[34px] w-9 place-items-center rounded-full text-ink hover:bg-white/[0.08] disabled:text-ink-3 disabled:hover:bg-transparent">
-          <ChevronLeft className="size-[19px]" strokeWidth={2.3} />
-        </button>
-        <span className="h-4 w-px bg-white/10" />
-        <button onClick={forward} disabled={index >= length - 1} aria-label="Go forward" className="pressable grid h-[34px] w-9 place-items-center rounded-full text-ink hover:bg-white/[0.08] disabled:text-ink-3 disabled:hover:bg-transparent">
-          <ChevronRight className="size-[19px]" strokeWidth={2.3} />
-        </button>
-      </LiquidGlass>
-      <SearchBox />
-      <SoundStatus />
     </div>
   );
 }

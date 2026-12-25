@@ -6,12 +6,14 @@ import { Logo } from "@/components/Logo";
 import { Segmented } from "@/components/common";
 import { cn } from "@/lib/cn";
 import { useSettings, type GlassArea, type Settings } from "@/settings/store";
-import { effectiveTheme, revealChange } from "@/ui/appearance";
+import { effectiveTheme, hasPicture, hasSea, revealChange } from "@/ui/appearance";
+import { useSea } from "@/sea/store";
 import { ACCENTS } from "@/ui/colors";
+import { MetalShape } from "@/visuals/metal/Metal";
 import { toast } from "@/ui/toast";
 
-// Settings → Appearance: Ember (dark) or Moss (light), the accent colour
-// (which also recolours the signature gradient), the app icon (white or
+// Settings → Appearance: dark or light, the colour of the metal (silver, or
+// tinted by an accent), the app icon (white or
 // black), what fills the background, and how the glass looks.
 
 /** a setting whose control needs the full width, below its title */
@@ -52,8 +54,8 @@ export function Range({ label, value, min, max, step = 1, format, onChange }: { 
 }
 
 const THEMES: { value: Settings["theme"]; label: string }[] = [
-  { value: "dark", label: "Ember" },
-  { value: "light", label: "Moss" },
+  { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
   { value: "system", label: "Match Windows" },
 ];
 
@@ -67,24 +69,24 @@ function ThemePreview({ theme }: { theme: Settings["theme"] }) {
         className={cn(
           "absolute inset-0 flex gap-1.5 p-1.5",
           light
-            ? "bg-[radial-gradient(80%_70%_at_80%_110%,#8cb83a,transparent_70%),linear-gradient(180deg,#ececea,#d8dccf)]"
-            : "bg-[radial-gradient(70%_80%_at_105%_110%,#ff7a3a,#7a2a0c_45%,transparent_75%),#050505]",
+            ? "bg-[#dfe2e8]"
+            : "bg-[#000]",
         )}
       >
-        <div className={cn("flex w-[30%] flex-col gap-1 rounded-[5px] p-1.5", light ? "bg-[rgb(255_255_255/0.78)] shadow-sm" : "bg-[rgb(255_255_255/0.06)]")}>
-          <div className="size-2.5 rounded-[3px] bg-accent" />
+        <div className={cn("flex w-[30%] flex-col gap-1 rounded-[5px] p-1.5", light ? "bg-[#f6f7fa]" : "bg-[#18181b]")}>
+          <div className="chrome size-2.5 rounded-full" />
           <div className={cn("mt-0.5 h-1 w-4/5 rounded-full", line)} />
           <div className={cn("h-1 w-3/5 rounded-full", faint)} />
           <div className={cn("h-1 w-2/3 rounded-full", faint)} />
         </div>
         <div className="flex flex-1 flex-col gap-1 pt-1">
-          <div className={cn("h-1.5 w-1/2 rounded-full", light ? "bg-[#17153b]/60" : "bg-[rgb(255_255_255/0.5)]")} />
+          <div className={cn("h-1.5 w-1/2 rounded-full", light ? "bg-[#0c0d11]/70" : "bg-[rgb(255_255_255/0.5)]")} />
           <div className="mt-0.5 flex gap-1">
-            <div className="aspect-square flex-1 rounded-[4px] bg-gradient-to-br from-[var(--ramp-1)] via-[var(--ramp-2)] to-[var(--ramp-3)]" />
+            <div className="aspect-square flex-1 rounded-[4px] bg-gradient-to-br from-[#6d8bd6] to-[#b25a86]" />
             <div className={cn("aspect-square flex-1 rounded-[4px]", faint)} />
             <div className={cn("aspect-square flex-1 rounded-[4px]", faint)} />
           </div>
-          <div className={cn("mt-auto h-2.5 rounded-full", light ? "bg-[rgb(255_255_255/0.85)] shadow-sm" : "bg-[rgb(255_255_255/0.08)]")} />
+          <div className={cn("mt-auto h-2.5 rounded-full", light ? "bg-[#fff]" : "bg-[#18181b]")} />
         </div>
       </div>
     );
@@ -140,10 +142,10 @@ export function Swatch({ color, label, selected, onClick, children }: { color: s
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="pressable relative grid size-8 place-items-center rounded-full"
+      className="pressable relative grid size-7 place-items-center rounded-full"
       style={{ background: color }}
     >
-      <span className={cn("pointer-events-none absolute -inset-[4px] rounded-full ring-2 transition-[box-shadow,opacity] duration-300", selected ? "opacity-100 ring-ink/80" : "opacity-0 ring-transparent")} />
+      <span className={cn("pointer-events-none absolute -inset-[3px] rounded-full ring-2 transition-[box-shadow,opacity] duration-300", selected ? "opacity-100 ring-ink/80" : "opacity-0 ring-transparent")} />
       <span className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.35),inset_0_0_0_0.5px_rgb(0_0_0/0.15)]" />
       {children}
     </button>
@@ -154,18 +156,14 @@ function AccentPicker() {
   const accent = useSettings((s) => s.accent);
   const custom = useSettings((s) => s.customAccent);
   const update = useSettings((s) => s.update);
-  const name = accent === "custom" ? "Custom" : (ACCENTS.find((a) => a.id === accent)?.name ?? "Ember");
+  const name = accent === "custom" ? "Custom" : (ACCENTS.find((a) => a.id === accent)?.name ?? "Silver");
 
   return (
     <div className="flex items-center gap-5">
-      {/* the signature gradient in this accent */}
-      <div
-        aria-hidden
-        className="relative size-14 shrink-0 rounded-full shadow-[0_8px_22px_rgb(var(--accent-rgb)/0.45),inset_0_1px_1px_rgb(255_255_255/0.45),inset_0_-6px_14px_rgb(0_0_0/0.25)] transition-[background] duration-500"
-        style={{ background: "radial-gradient(60% 50% at 32% 26%, rgb(255 255 255 / 0.5), transparent 70%), linear-gradient(135deg, var(--logo-1), var(--logo-2) 55%, var(--logo-3))" }}
-      />
+      {/* the metal in this accent */}
+      <MetalShape w={60} h={60} r={30} />
       <div className="min-w-0 flex-1">
-        <div role="radiogroup" aria-label="Accent color" className="flex flex-wrap items-center gap-3">
+        <div role="radiogroup" aria-label="Accent color" className="flex flex-wrap items-center gap-2.5">
           {ACCENTS.map((a) => (
             <Swatch
               key={a.id}
@@ -229,6 +227,41 @@ function AppIconPicker() {
   );
 }
 
+/** the sea of metal: moving, a lighter one, or none */
+function SeaSettings() {
+  const wanted = useSettings((s) => s.sea);
+  const update = useSettings((s) => s.update);
+  const works = useSea((s) => s.on);
+  return (
+    <Block
+      title="Mercury Sea"
+      body={
+        !works
+          ? "This computer's graphics can't draw the sea, so Home shows your music as a wall of covers."
+          : wanted === "full"
+            ? "Your covers stand on liquid metal that moves with the music."
+            : wanted === "light"
+              ? "The same sea with fewer frames and less detail, for a slower computer or a longer battery."
+              : "Off: Home shows your music as a wall of covers."
+      }
+      action={
+        works && (
+          <Segmented
+            label="Mercury Sea"
+            value={wanted}
+            onChange={(sea) => update({ sea })}
+            options={[
+              { value: "full", label: "Full" },
+              { value: "light", label: "Lighter" },
+              { value: "off", label: "Off" },
+            ]}
+          />
+        )
+      }
+    />
+  );
+}
+
 function BackgroundSettings() {
   const background = useSettings((s) => s.background);
   const look = useSettings((s) => s.artworkLook);
@@ -256,15 +289,15 @@ function BackgroundSettings() {
 
   return (
     <Block
-      title="Background"
+      title="Behind the sea"
       body={
         background === "signature"
-          ? "Ember's glows, or Moss's soft floor in the light theme, tinted by the cover of what's playing."
+          ? "Black, or silver in the light theme, lit by the colours of the cover in front."
           : background === "artwork"
             ? "A soft glow from the cover of what's playing, or of the album you're looking at."
             : background === "wallpaper"
               ? "A picture or animated GIF of your own fills the window."
-              : "A plain colour, nothing behind the glass."
+              : "Black or silver, and nothing else."
       }
       action={
         <Segmented
@@ -272,7 +305,7 @@ function BackgroundSettings() {
           value={background}
           onChange={(value) => (value === "wallpaper" && !wallpaper.url ? void choose() : update({ background: value }))}
           options={[
-            { value: "signature", label: "Ember & Moss" },
+            { value: "signature", label: "Cover's light" },
             { value: "artwork", label: "Artwork" },
             { value: "wallpaper", label: "Wallpaper" },
             { value: "plain", label: "Plain" },
@@ -313,7 +346,7 @@ function BackgroundSettings() {
 }
 
 const AREAS: { value: GlassArea; label: string }[] = [
-  { value: "sidebar", label: "Sidebar" },
+  { value: "sidebar", label: "Top strip" },
   { value: "player", label: "Player and queue" },
   { value: "panels", label: "Everything else" },
 ];
@@ -324,13 +357,16 @@ function GlassSettings() {
   const update = useSettings((s) => s.update);
   const [area, setArea] = useState<GlassArea>("sidebar");
   const current = areas[area];
+  const behind = useSettings((s) => hasPicture(s) || hasSea(s));
   const tune = (patch: Partial<Settings["glassAreas"][GlassArea]>) => update({ glassAreas: { ...areas, [area]: { ...current, ...patch } } });
 
   return (
     <Block
       title="Glass"
       body={
-        glass === "custom"
+        !behind
+          ? "How see-through the panes are over the sea or a picture. With neither behind them they're solid."
+          : glass === "custom"
           ? "Set how see-through and how blurred each part of the window is."
           : glass === "clear"
             ? "Clear lets more of the background show through."
@@ -343,7 +379,7 @@ function GlassSettings() {
           onChange={(value) => {
             // custom starts from the look you had
             if (value === "custom" && glass !== "custom") {
-              const opacity = glass === "tinted" ? 64 : 30;
+              const opacity = glass === "tinted" ? 70 : 38;
               update({ glass: value, glassAreas: { sidebar: { opacity, blur: 22 }, player: { opacity, blur: 22 }, panels: { opacity, blur: 22 } } });
             } else update({ glass: value });
           }}
@@ -362,9 +398,9 @@ function GlassSettings() {
               <button
                 key={a.value}
                 onClick={() => setArea(a.value)}
-                className={cn("relative rounded-full px-3 py-1 text-[12.5px] font-medium transition-colors", area === a.value ? "text-on-accent" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink")}
+                className={cn("relative rounded-full px-3 py-1 text-[12.5px] font-medium transition-colors", area === a.value ? "text-[#0a0b0e]" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink")}
               >
-                {area === a.value && <motion.span layoutId="glass-area" className="absolute inset-0 rounded-full bg-accent" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+                {area === a.value && <motion.span layoutId="glass-area" className="absolute inset-0 rounded-full chrome" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
                 <span className="relative">{a.label}</span>
               </button>
             ))}
@@ -387,16 +423,17 @@ function GlassSettings() {
 
 export function AppearanceSettings() {
   return (
-    <div className="fill-group rounded-[24px] px-5">
-      <Block title="Theme" body="Ember is dark, Moss is light, or follow whichever Windows is using.">
+    <div className="fill-group rounded-[22px] px-5">
+      <Block title="Theme" body="Black, silver, or whichever Windows is using.">
         <ThemePicker />
       </Block>
-      <Block title="Color" body="Recolours buttons and highlights.">
+      <Block title="Metal" body="The colour of the liquid metal: buttons, highlights and what you've heard of a song.">
         <AccentPicker />
       </Block>
       <Block title="App icon" body="The logo in the app, and the icon on the taskbar, in the tray and on the Start menu and desktop shortcuts.">
         <AppIconPicker />
       </Block>
+      <SeaSettings />
       <BackgroundSettings />
       <GlassSettings />
     </div>

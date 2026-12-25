@@ -4,7 +4,7 @@ import { LoaderCircle, MicVocal } from "lucide-react";
 import type { LyricLine, Track } from "@shared/types";
 import { Artwork } from "@/components/Artwork";
 import { Segmented } from "@/components/common";
-import { Eyebrow } from "@/components/home/Tile";
+import { Label } from "@/components/home/Tile";
 import type { KaraokeVoice } from "@/player/engine";
 import { getKaraokeWidth, usePlayer } from "@/player/store";
 import { artistNames } from "@/lib/format";
@@ -200,9 +200,9 @@ export function KaraokeStage({ track }: { track: Track }) {
       <div className="flex shrink-0 items-center gap-3 rounded-full py-1 pl-1 pr-4 glass-control">
         <Artwork src={track.artwork} className="size-10 rounded-full" />
         <div className="min-w-0 leading-tight">
-          <Eyebrow className="flex items-center gap-1.5">
+          <Label className="flex items-center gap-1.5">
             <MicVocal className="size-3" /> Karaoke
-          </Eyebrow>
+          </Label>
           <div className="max-w-[360px] truncate text-[13.5px] font-semibold">
             {track.title} <span className="font-normal text-ink-2">· {artistNames(track.artists)}</span>
           </div>

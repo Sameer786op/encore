@@ -255,9 +255,9 @@ export function ImportReviewPage({ id }: { id: string }) {
                 setTab(key);
                 setShown(PAGE);
               }}
-              className={cn("relative rounded-full px-4 py-1.5 text-[13px] font-medium transition-colors", activeTab === key ? "text-on-accent" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink")}
+              className={cn("relative rounded-full px-4 py-1.5 text-[13px] font-medium transition-colors", activeTab === key ? "text-[#0a0b0e]" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink")}
             >
-              {activeTab === key && <motion.span layoutId="review-tab" className="absolute inset-0 rounded-full bg-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4)]" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+              {activeTab === key && <motion.span layoutId="review-tab" className="absolute inset-0 rounded-full chrome" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
               <span className="relative">
                 {label} <span className="tabular-nums opacity-70">{counts[key]}</span>
               </span>
@@ -303,7 +303,7 @@ export function ImportReviewPage({ id }: { id: string }) {
           <button
             onClick={finish}
             disabled={matching || busy || adding === 0}
-            className="inline-flex items-center gap-2 pressable rounded-full bg-accent px-5 py-2.5 text-[13.5px] font-semibold text-on-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4)] hover:brightness-110 disabled:opacity-40"
+            className="inline-flex items-center gap-2 pressable rounded-full chrome px-5 py-2.5 text-[13.5px] font-semibold hover:brightness-105 disabled:opacity-40"
           >
             {busy && <LoaderCircle className="size-4 animate-spin" />}
             {job.destination.kind === "liked" ? "Add to Liked Songs" : "Create playlist"}

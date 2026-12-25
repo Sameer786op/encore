@@ -4,10 +4,10 @@ import { LoaderCircle, Play } from "lucide-react";
 import { isMoodId, moodById, MOODS, type Mood } from "@shared/moods";
 import { MoodShard, useMoodMix } from "@/components/MoodPicker";
 import { cn } from "@/lib/cn";
-import { Eyebrow, Glow, Tile } from "./Tile";
+import { Glow, Label, Tile } from "./Tile";
 
-// "Match your mood": the shard glows in the mood's colours; the dots switch
-// mood, and Start mix makes a mix of your songs that suit it.
+// "Match your mood": the shard in the mood's colours; the dots switch mood,
+// and Start mix makes a mix of your songs that suit it.
 
 const KEY = "home.mood";
 
@@ -21,10 +21,10 @@ function savedMood(): Mood {
   return MOODS[0];
 }
 
-export function MoodTile({ height, index = 0 }: { height: number; index?: number }) {
+export function MoodTile({ index = 0 }: { index?: number }) {
   const [mood, setMood] = useState(savedMood);
   const { start, building } = useMoodMix();
-  const [light, mid, deep] = mood.colors;
+  const [, mid, deep] = mood.colors;
 
   const pick = (next: Mood) => {
     setMood(next);
@@ -36,53 +36,30 @@ export function MoodTile({ height, index = 0 }: { height: number; index?: number
   };
 
   return (
-    <Tile index={index} label="Match your mood" style={{ height }}>
-      <Glow className="ember-only" style={{ background: `radial-gradient(70% 70% at 50% 62%, ${mid}f2, ${deep}8c 35%, rgb(20 10 8 / 0.4) 62%, rgb(10 10 11 / 0.55) 85%)` }} />
-      <Glow className="moss-only" style={{ background: `radial-gradient(70% 70% at 50% 62%, ${light}cc, ${mid}55 40%, transparent 72%)` }} />
-
-      <div className="absolute left-5 right-4 top-[18px] z-[1]">
-        <Eyebrow className="ember:text-snow/60">Match your mood</Eyebrow>
-        <div role="radiogroup" aria-label="Moods" className="-ml-[3px] mt-2 flex gap-0.5">
+    <Tile index={index} label="Match your mood" className="h-full">
+      <Glow style={{ background: `radial-gradient(58% 95% at 82% 50%, ${mid}cc, ${deep}66 48%, transparent 78%)` }} />
+      <div aria-hidden className="pointer-events-none absolute right-[3%] top-1/2 aspect-square h-[70%] -translate-y-1/2">
+        <MoodShard mood={mood} className="block size-full" />
+      </div>
+      <div className="absolute inset-y-4 left-4 flex w-[62%] flex-col">
+        <Label>Match your mood</Label>
+        <motion.b key={mood.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="mt-0.5 block shrink-0 truncate font-display text-[21px] font-bold leading-[1.3] tracking-[-0.03em]">
+          {mood.name}
+        </motion.b>
+        <div role="radiogroup" aria-label="Moods" className="-ml-[3px] mt-1 flex shrink-0">
           {MOODS.map((m) => (
-            <button
-              key={m.id}
-              role="radio"
-              aria-checked={m.id === mood.id}
-              aria-label={m.name}
-              title={m.name}
-              onClick={() => pick(m)}
-              className="grid size-[14px] place-items-center rounded-full"
-            >
+            <button key={m.id} role="radio" aria-checked={m.id === mood.id} aria-label={m.name} title={m.name} onClick={() => pick(m)} className="group/dot grid h-6 min-w-0 max-w-6 flex-1 place-items-center rounded-full">
               <span
-                className={cn("block size-2 rounded-full transition-transform duration-300", m.id === mood.id ? "scale-125 ring-2 ring-snow/90 ring-offset-1 ring-offset-transparent" : "hover:scale-125")}
+                className={cn("block rounded-full transition-[width,height,box-shadow] duration-200", m.id === mood.id ? "size-3.5 shadow-[0_0_0_2px_rgb(var(--tile-rgb)),0_0_0_4px_var(--color-ink)]" : "size-[11px] group-hover/dot:size-3.5")}
                 style={{ background: `linear-gradient(135deg, ${m.colors[0]}, ${m.colors[2]})` }}
               />
             </button>
           ))}
         </div>
-      </div>
-
-      {/* the float moves a <div> round the shard, not the <svg>: a rotating <svg> made the page repaint every frame */}
-      <div aria-hidden className="pointer-events-none absolute left-1/2 top-[50%] size-[132px] -translate-x-1/2 -translate-y-1/2 animate-float">
-        <MoodShard mood={mood} className="block size-full" />
-      </div>
-
-      <div className="absolute bottom-4 left-5 right-4 flex items-end justify-between gap-2">
-        <div className="min-w-0">
-          <motion.b key={mood.id} initial={{ opacity: 0, y: 6, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 0.4 }} className="block font-display text-[15px] font-semibold ember:text-snow">
-            {mood.name}
-          </motion.b>
-          <small className="block truncate text-[11px] font-semibold text-ink-3 ember:text-snow/65">From your songs, tuned by YouTube Music</small>
-        </div>
-        <motion.button
-          whileTap={building ? undefined : { scale: 0.94 }}
-          onClick={() => void start(mood)}
-          disabled={!!building}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-snow px-3.5 text-[12px] font-bold text-[#0b0b0b] shadow-[0_6px_18px_rgb(0_0_0/0.25)] transition-[filter] hover:brightness-95 disabled:cursor-default"
-        >
-          {building ? <LoaderCircle className="size-3.5 animate-spin" /> : <Play className="size-3" fill="currentColor" strokeWidth={0} />}
-          {building ? "Making…" : "Start mix"}
-        </motion.button>
+        <button onClick={() => void start(mood)} disabled={!!building} title="A mix from your songs, tuned by YouTube Music" className="chrome pressable mt-auto inline-flex h-9 items-center gap-2 self-start rounded-full px-4 text-[13px] font-bold disabled:cursor-default">
+          {building ? <LoaderCircle className="size-4 animate-spin" /> : <Play className="size-3.5" fill="currentColor" strokeWidth={0} />}
+          {building ? "Making it" : "Start mix"}
+        </button>
       </div>
     </Tile>
   );

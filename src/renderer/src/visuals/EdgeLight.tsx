@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useReducedMotion } from "motion/react";
 import { usePlayer } from "@/player/store";
 import { cn } from "@/lib/cn";
-import { bassMeter, quadProgram } from "./gl";
+import { bassMeter, startProgram } from "./gl";
 import type { RGB } from "./palette";
 
 // A line of light round the edge of the window, drawn with WebGL: a thin
@@ -94,6 +94,8 @@ void main() {
  */
 const MAX_SCALE = 1;
 const REVEAL_SECONDS = 1.3;
+/** it comes on once the screen it's on has finished opening: setting it up holds a frame or two */
+const AFTER_MS = 420;
 
 export interface EdgeLightProps {
   /** two or three colours */
@@ -119,12 +121,29 @@ export function EdgeLight({ colors, rainbow = false, speed, glow, pulse, radius 
   props.current = { colors, rainbow, speed, glow, pulse, radius, followPlayback, still };
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const gl = canvas?.getContext("webgl", { antialias: false, premultipliedAlpha: true, powerPreference: "low-power" });
-    if (!canvas || !gl) return;
-    const program = quadProgram(gl, FRAGMENT);
-    if (!program) return;
+    let stop: (() => void) | undefined;
+    const timer = setTimeout(() => {
+      const canvas = canvasRef.current;
+      const gl = canvas?.getContext("webgl", { antialias: false, premultipliedAlpha: true, powerPreference: "low-power" });
+      if (!canvas || !gl) return;
+      const starting = startProgram(gl, FRAGMENT);
+      let frame = requestAnimationFrame(function wait() {
+        if (!starting.ready()) return void (frame = requestAnimationFrame(wait));
+        const program = starting.finish();
+        if (program) stop = run(canvas, gl, program);
+      });
+      stop = () => {
+        cancelAnimationFrame(frame);
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      };
+    }, AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+      stop?.();
+    };
+  }, []);
 
+  function run(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, program: WebGLProgram): () => void {
     const u = (name: string) => gl.getUniformLocation(program, name);
     const uniforms = {
       res: u("u_res"),
@@ -222,7 +241,7 @@ export function EdgeLight({ colors, rainbow = false, speed, glow, pulse, radius 
       cancelAnimationFrame(frame);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     };
-  }, []);
+  }
 
   return <canvas ref={canvasRef} aria-hidden data-testid="edge-light" className={cn("pointer-events-none size-full", className)} />;
 }

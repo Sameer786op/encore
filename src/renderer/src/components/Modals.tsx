@@ -20,7 +20,7 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
 
   return (
     <motion.div
-      className="fixed inset-0 z-40 grid place-items-center bg-black/45 moss:bg-[rgb(23_21_59/0.22)]"
+      className="fixed inset-0 z-40 grid place-items-center bg-black/45 moss:bg-black/20"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -55,7 +55,7 @@ function Buttons({ onCancel, confirmLabel, danger, disabled }: { onCancel: () =>
         disabled={disabled}
         className={cn(
           "pressable h-10 rounded-full text-[14px] font-semibold shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4)] hover:brightness-110 disabled:opacity-40",
-          danger ? "bg-[#e5243b] text-snow" : "bg-accent text-on-accent",
+          danger ? "bg-[#e5243b] text-snow" : "chrome",
         )}
       >
         {confirmLabel}

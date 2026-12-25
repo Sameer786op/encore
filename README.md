@@ -49,7 +49,7 @@ Every story ends on a **picture to share**, sized for an Instagram story (1080×
 
 ### Look and sound (Phase 3)
 
-- **Full-screen player** (click the cover, or press F): the song as a specimen in the middle (see Design below), synced lyrics in a tile on the left, the artist and what's up next on the right, and the controls in a glass bar along the bottom. The cover springs forward when the music plays and sits back when you pause. With **Settings → Appearance → Background** set to **Artwork**, it keeps the moving background painted from the cover's colours that breathes with the bass.
+- **Full-screen player** (click the cover, or press F): the other covers sink into the sea (see Design below) and the song that's playing stands there alone, with its lyrics beside it and the artist and what's up next on the right. The player stays where it is. **Song details** adds how often you play the song to the end, the live bass, its loudness and the stream's quality.
 - **Synced lyrics** (press L): lines light up word by word as they're sung, the view follows the song, long instrumental breaks show animated dots, and clicking a line jumps there. Per-song timing can be nudged if lyrics run early or late. Lyrics come timed from YouTube Music itself first (LyricFind or Musixmatch, timed for that very recording), then from LRCLIB, a free and open lyrics library. A **slowed or sped-up edit** gets the original song's timed lyrics, every line stretched to the edit's length. Instrumentals say so. Words that come without times scroll along with the song, and **Fix timing** lets you tap Space as each line starts: those times are kept for the song and win over everything found (**Undo mine** goes back). Local files use a matching `.lrc` file or lyrics inside their tags. Songs whose lyrics were looked up by an older version are looked up again once.
 - **Karaoke** (press K, or the Karaoke pill next to Edge light in the full-screen player): the voice is taken out of the song, or left in quietly as a **Guide**, and the words fill the middle of the screen, each line lighting up as it's sung, with dots counting you in before the first line and through long breaks. The bass stays at full strength. A mono recording has no voice to separate, and Vyse Music says so.
 - **Edge light**: while the full-screen player shows lyrics, a neon line of light runs round the window. Its colours travel round the edge, it swells with the bass and flashes on the beat, and it dims while paused. Settings → Lyrics has the colours (six presets, rainbow, the cover's colours, or two of your own), speed, glow and the pulse, with a live preview.
@@ -74,7 +74,7 @@ Every story ends on a **picture to share**, sized for an Instagram story (1080×
 
 ### Listen together: Jam
 
-- **Jam** (the people button in the player bar): start a Jam and send friends its code, like `K7QM-P3XR-9TWD`. They paste it into their Jam panel (a whole message with the code in it works too) and hear the same song at the same moment, each on their own computer. Friends need Vyse Music too.
+- **Jam** (the people button in the player): start a Jam and send friends its code, like `K7QM-P3XR-9TWD`. They paste it into their Jam panel (a whole message with the code in it works too) and hear the same song at the same moment, each on their own computer. Friends need Vyse Music too.
 - **Everyone can change what plays**, as in Spotify: anyone in the Jam can play, pause, skip, seek, and arrange or remove songs in the queue, for everyone. The host can switch off **Let others change what's playing**; then guests can only add songs, and a guest's pause only pauses it for them. Shuffle, repeat and radio are always the host's.
 - **Songs people add take turns.** Add to queue in a Jam puts a song after the ones added before it, ahead of the rest of the queue, and the queue shows who added each one.
 - **The host can remove someone**, or switch off **Let new people join** to lock the Jam; people already in it can still come back if they drop out. A Jam holds up to 32 people.
@@ -82,30 +82,25 @@ Every story ends on a **picture to share**, sized for an Instagram story (1080×
 - **No sound is sent.** Everyone plays the songs from YouTube Music themselves; only the queue and the timing go between computers. A song file on the host's computer plays for guests when the same song is on YouTube Music.
 - **No account and no server of ours.** You connect straight to each other where your networks allow it, so people in a Jam can see each other's IP address. Many home and mobile connections (and some office or school Wi-Fi) don't allow direct connections. Then the Jam's messages go through public Nostr relays instead, encrypted with the code, and it still works.
 
-### Design: Ember & Moss
+### Design: Mercury Sea
 
 <p>
-  <img src="docs/screenshots/home-ember.jpg" alt="Home in Ember, the dark look" width="49%">
-  <img src="docs/screenshots/home-moss.jpg" alt="Home in Moss, the light look" width="49%">
-  <img src="docs/screenshots/now-playing-ember.jpg" alt="The full-screen player in Ember, with synced lyrics" width="49%">
-  <img src="docs/screenshots/now-playing-moss.jpg" alt="The full-screen player in Moss" width="49%">
-  <img src="docs/screenshots/artist-ember.jpg" alt="An artist page in Ember" width="49%">
-  <img src="docs/screenshots/listening-moss.jpg" alt="Your listening in Moss" width="49%">
+  <img src="docs/screenshots/home.jpg" alt="Home: covers standing on a sea of liquid metal, with the playing song in front" width="49%">
+  <img src="docs/screenshots/home-light.jpg" alt="Home in the light theme" width="49%">
+  <img src="docs/screenshots/now-playing.jpg" alt="The full-screen player" width="49%">
+  <img src="docs/screenshots/artists.jpg" alt="Your top artists, on their own shelf of the sea" width="49%">
+  <img src="docs/screenshots/library.jpg" alt="Your library, a sheet of glass over the sea" width="49%">
+  <img src="docs/screenshots/listening-light.jpg" alt="Your listening in the light theme" width="49%">
 </p>
 
-Vyse Music has two looks built from one design. It follows Windows between them unless you pick one in **Settings → Appearance**.
-
-- **Ember** is the dark look: a black window lit by slow, grainy ember glows that take a tint from the cover that's playing. Artists appear in black and white, lit from behind.
-- **Moss** is the light look: milky frosted glass over a soft moss floor, with navy text.
-
-Both share the same pieces:
-
-- **The specimen.** The song that's playing is shown like a scanned specimen. Its cover floats inside thin rings with a scan line passing over it, and callouts on leader lines read out the live bass, the loudness and the stream quality. A ring gauge shows how often you play the song to the end. To leave the cover on its own, here and on Home, switch off **Song details** under the lyrics, next to Edge light.
-- **The signature gradient.** An ember → amber → lime gradient runs through the meters, the waveform seek bar, the charts in Your listening and the lyrics as they're sung. With another accent colour, it runs from that colour to a lighter partner.
-- **Tiles.** Home is a bento of glass tiles built from your own listening, and the same glass holds the lyrics, the settings, the stats and the menus. **Settings → Appearance** switches the glass between **Clear** and **Tinted**.
+- **Home is a sea of liquid metal.** Your covers stand on it and are mirrored in it, the song in front is held in chrome, and its name floats behind in giant letters. The music you're playing moves it: the bass lifts the surface, and a kick sends out rings and throws up drops.
+- **Shelves.** What's playing, recently played, your mixes and moods, new releases, your playlists, your top artists and more run along the top. Scroll, drag, click or use the arrow keys to walk along a shelf, ↑ and ↓ to change shelf, and Enter to play or open the cover in front. Home again takes you back to what's playing.
+- **Everything else floats over it.** Pages are sheets of glass with the playing cover standing beside them, and the player is one pill at the bottom. What you've heard of a song is a wave of metal that runs while it plays and lies flat when it's paused; point at it and the song's loudness rises out of it.
+- **The colours come from the covers.** The metal is silver, black in the dark theme and pale in the light one. **Settings → Appearance** tints it with any accent, puts the artwork or your own wallpaper behind the sea, and sets how see-through the glass is.
+- **For slower computers**, **Settings → Appearance → Mercury Sea** has a **Lighter** sea and **Off**, which shows Home as a wall of covers. Without a graphics card that can draw it, Vyse Music does that by itself. The sea stands still when nothing plays and lets go of its memory in the tray.
 - **Type.** Titles and big numbers are set in Sora and everything else in Manrope; both come with the app.
 
-Every number on screen is real: it comes from your history, the music as it plays or the stream itself. Vyse Music also follows your Windows settings. With transparency effects off, the glass turns nearly solid. With animations off, the floating, the scanning and the blur-ins stop. Text keeps at least 4.5:1 contrast in both looks, accent-coloured text included.
+Every number on screen is real: it comes from your history, the music as it plays or the stream itself. Vyse Music also follows your Windows settings. With transparency effects off, the glass turns nearly solid. With animations off, the sea stays still. Text keeps at least 4.5:1 contrast in both themes, accent-coloured text included, and the large titles at least 3:1.
 
 ### Keyboard
 
@@ -202,7 +197,8 @@ src/
   renderer/    the React UI
     player/    two-deck audio engine, transitions, queue rules, player state, Windows media controls
     audio/     equalizer bands, presets and the response curve
-    visuals/   cover colour extraction and the WebGL background
+    sea/       Home: the sea of metal (WebGL2), its shelves, and how it follows the music
+    visuals/   cover colour extraction, the liquid metal of the buttons, and the edge light
     lyrics/    the synced lyrics view
     mini/      the mini player's page
     feed/      the home feed, kept in sync with the main process

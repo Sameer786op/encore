@@ -60,7 +60,8 @@ export const COMMANDS: ShortcutCommand[] = [
     keys: ["L"],
     run: () => {
       const view = useView.getState();
-      if (view.fullscreen && view.lyrics) view.closeFullscreen();
+      // in the full-screen player the words come and go beside the cover
+      if (view.fullscreen) view.setLyrics(!view.lyrics);
       else view.openFullscreen(true);
     },
   },

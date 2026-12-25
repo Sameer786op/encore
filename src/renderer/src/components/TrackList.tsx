@@ -73,7 +73,7 @@ const TrackRow = memo(function TrackRow({ track, index, isCurrent, isPlaying, nu
         // from scrolling at the screen's rate; a row's content is 40px tall (50px with its padding), so the
         // page keeps its true height and the scrollbar never jumps
         "[contain-intrinsic-size:auto_40px] [content-visibility:auto]",
-        isCurrent && "bg-[linear-gradient(90deg,rgb(var(--accent-rgb)/0.16),rgb(var(--accent-rgb)/0.03)_55%,transparent)] shadow-[inset_0_0_0_1px_rgb(var(--accent-rgb)/0.16)]",
+        isCurrent && "bg-[var(--row-on)]",
         showAlbum ? "grid-cols-[28px_minmax(0,4fr)_minmax(0,3fr)_auto_auto_auto]" : "grid-cols-[28px_minmax(0,1fr)_auto_auto_auto]",
       )}
     >
@@ -183,7 +183,7 @@ export function TrackList({ tracks, context, keys, numbered, showAlbum = true, a
   const header = (
     <div
       className={cn(
-        "mb-2 grid items-center gap-4 border-b border-line px-3 pb-2.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-ink-3",
+        "mb-2 grid items-center gap-4 border-b border-line px-3 pb-2.5 text-[12.5px] font-semibold text-ink-2",
         showAlbum ? "grid-cols-[28px_minmax(0,4fr)_minmax(0,3fr)_auto_auto_auto]" : "grid-cols-[28px_minmax(0,1fr)_auto_auto_auto]",
       )}
     >

@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { flightAt, FLIGHT, openingAt, OPENING_END, splash, Spring, stepAll, stepBead } from "./liquid";
+import { fillUniforms } from "./painter";
+
+describe("Spring", () => {
+  it("settles on its target, however slow the frames", () => {
+    for (const dt of [1 / 144, 1 / 60, 0.05]) {
+      const s = new Spring(0);
+      s.target = 100;
+      for (let t = 0; t < 2; t += dt) stepAll([s], dt);
+      expect(s.value).toBeCloseTo(100, 1);
+      expect(s.settled()).toBe(true);
+    }
+  });
+});
+
+describe("openingAt", () => {
+  it("rolls beads in, becomes the logo, then melts", () => {
+    expect(openingAt(0.05).beads).toHaveLength(8);
+    const logo = openingAt(2.2);
+    expect(logo.beads).toHaveLength(0);
+    expect(logo.rings).toBeCloseTo(1, 1);
+    expect(logo.gone).toBe(false);
+    expect(openingAt(OPENING_END)).toMatchObject({ gone: true, metal: 0 });
+  });
+});
+
+describe("flightAt", () => {
+  const from = { x: 900, y: 200 };
+  const to = { x: 50, y: 800 };
+  it("leaves from the click and lands on the cover at its size", () => {
+    expect(flightAt(from, to, 76, 0)).toMatchObject({ x: 900, y: 200, half: 0 });
+    expect(flightAt(from, to, 76, FLIGHT)).toMatchObject({ x: 50, y: 800, half: 38, round: 0, stretch: [0, 0] });
+  });
+  it("never leaves the way by much", () => {
+    for (let t = 0; t <= FLIGHT; t += 0.02) {
+      const at = flightAt(from, to, 76, t);
+      expect(at.y).toBeGreaterThan(200 - 100);
+      expect(Math.hypot(...at.stretch)).toBeLessThan(1.4);
+    }
+  });
+});
+
+describe("splash", () => {
+  it("throws beads that are gone within a second and a half", () => {
+    let beads = splash({ x: 0, y: 0 }, 4, 300, { x: 0, y: 40 });
+    for (let t = 0; t < 1.5; t += 1 / 60) beads = beads.filter((b) => stepBead(b, 1 / 60));
+    expect(beads).toHaveLength(0);
+  });
+});
+
+describe("fillUniforms", () => {
+  it("keeps to the shader's 14 drops and 5 bars", () => {
+    const u = new Float32Array(46 * 4);
+    const blob = { x: 1, y: 2, w: 3, h: 4, r: 5 };
+    expect(fillUniforms(u, { width: 10, height: 20, drops: Array(20).fill(blob), bars: Array(9).fill(blob) }, 2)).toEqual({ drops: 14, bars: 5 });
+    expect([...u.slice(0, 3)]).toEqual([10, 20, 2]);
+    expect([...u.slice(31 * 4, 31 * 4 + 4)]).toEqual([1, 2, 3, 4]);
+    expect(u[45 * 4]).toBe(5);
+  });
+});

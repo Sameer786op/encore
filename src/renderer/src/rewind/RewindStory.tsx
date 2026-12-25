@@ -133,7 +133,7 @@ const RAMP_TEXT = "bg-[linear-gradient(100deg,var(--ramp-1),var(--ramp-2)_55%,va
 
 function Eyebrow({ children, delay = 0 }: { children: ReactNode; delay?: number }) {
   return (
-    <Rise delay={delay} className="text-[13px] font-semibold uppercase tracking-[0.22em] text-snow/60">
+    <Rise delay={delay} className="text-[17px] font-semibold text-snow/70">
       {children}
     </Rise>
   );
@@ -173,7 +173,7 @@ function Intro({ data }: { data: Rewind }) {
         </div>
       ))}
       <div className="relative text-center">
-        <Rise className="flex items-center justify-center gap-2.5 text-[15px] font-semibold uppercase tracking-[0.3em] text-snow/70">
+        <Rise className="flex items-center justify-center gap-2.5 text-[18px] font-semibold text-snow/80">
           <Logo className="size-6" /> {data.month ? "Vyse Highlights" : "Vyse Wrap"}
         </Rise>
         <h2 className="mt-4 font-display text-[clamp(84px,13vw,200px)] font-bold leading-[0.9] tracking-[-0.06em]">
@@ -317,7 +317,7 @@ function ArtistOfTheMonth({ data }: { data: Rewind }) {
             initial={{ opacity: 0, scale: 0.6 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 1.4, ease: OUT }}
-            className="absolute -inset-8 rounded-full bg-[conic-gradient(from_180deg,var(--ramp-1),var(--ramp-2),var(--ramp-3),var(--ramp-1))] opacity-60 blur-2xl"
+            className="absolute -inset-8 rounded-full bg-[conic-gradient(from_180deg,var(--glow-1),var(--glow-2),var(--glow-3),var(--glow-1))] opacity-60 blur-2xl"
           />
           <Cover src={top.artwork} delay={0.15} className="relative size-[min(34vh,290px)] rounded-full" />
         </div>
@@ -454,10 +454,10 @@ function NewToYou({ data }: { data: Rewind }) {
           {data.discoveries.count === 1 ? "song you'd never played before" : "songs you'd never played before"}
         </Rise>
         {top && (
-          <Rise delay={0.9} className="mt-10 flex items-center gap-4 rounded-[24px] bg-snow/[0.06] p-3 pr-6 text-left shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]">
+          <Rise delay={0.9} className="mt-10 flex items-center gap-4 rounded-[22px] bg-snow/[0.06] p-3 pr-6 text-left shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]">
             <Artwork src={top.track?.artwork} className="size-20 rounded-[16px]" fallback={<Music className="size-6 text-snow/40" />} />
             <div className="min-w-0">
-              <div className="text-[12px] font-semibold uppercase tracking-[0.18em] text-snow/50">Your best find</div>
+              <div className="text-[14px] font-semibold text-snow/60">Your best find</div>
               <div className="mt-1 max-w-[420px] truncate text-[20px] font-bold">{top.title}</div>
               <div className="truncate text-[14px] font-semibold text-snow/60">
                 {top.artist} · {plural(top.plays, "play")}
@@ -521,7 +521,7 @@ function Streak({ data }: { data: Rewind }) {
             initial={{ opacity: 0, scale: 0.5 }}
             animate={{ opacity: 0.7, scale: [1, 1.1, 1] }}
             transition={{ opacity: { duration: 1 }, scale: { duration: 3.2, repeat: Infinity, ease: "easeInOut" } }}
-            className="absolute inset-0 -z-[1] rounded-full bg-[radial-gradient(circle,var(--ramp-2),transparent_65%)] blur-2xl"
+            className="absolute inset-0 -z-[1] rounded-full bg-[radial-gradient(circle,var(--glow-2),transparent_65%)] blur-2xl"
           />
           <Rise delay={0.1}>
             <Flame className="mx-auto size-14 text-[var(--ramp-2)]" strokeWidth={1.6} />
@@ -765,7 +765,7 @@ function Story({ data }: { data: Rewind }) {
           />
         )}
       </AnimatePresence>
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_120%,rgb(var(--accent-rgb)/0.35),transparent_60%),linear-gradient(to_bottom,rgb(0_0_0/0.35),rgb(0_0_0/0.55))]" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_120%,color-mix(in_srgb,var(--glow-1)_45%,transparent),transparent_60%),linear-gradient(to_bottom,rgb(0_0_0/0.35),rgb(0_0_0/0.55))]" />
       <span aria-hidden className="grain pointer-events-none absolute inset-0" style={{ opacity: 0.3 }} />
 
       <AnimatePresence mode="wait">
@@ -880,7 +880,7 @@ export function RewindStory() {
           animate={{ opacity: 1, scale: 1, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
           exit={{ opacity: 0, scale: 0.98, filter: "blur(12px)" }}
           transition={{ duration: 0.6, ease: OUT }}
-          className="fixed inset-0 z-[35] overflow-hidden bg-[#070504] text-snow outline-none"
+          className="fixed inset-0 z-[45] overflow-hidden bg-black text-snow outline-none"
         >
           {data ? (
             <Story data={data} />

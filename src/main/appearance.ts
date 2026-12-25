@@ -85,7 +85,7 @@ export class Appearance {
 
   /** what shows while the page is still loading or the window is resized */
   get backgroundColor(): string {
-    return this.dark ? "#07070a" : "#f2f2f7";
+    return this.dark ? "#000000" : "#e4e6eb";
   }
 
   /** the minimise, maximise and close buttons Windows draws over the page */

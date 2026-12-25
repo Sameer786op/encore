@@ -80,7 +80,7 @@ export function SpaceControl({ space, onChange }: { space: SpaceSettings; onChan
               onClick={() => onChange({ ...space, mode: o.value })}
               className={cn(
                 "flex items-center justify-center gap-1.5 rounded-[12px] px-2 py-2 text-[12.5px] font-semibold transition-colors duration-200",
-                on ? "bg-accent text-on-accent" : "bg-white/[0.06] text-ink hover:bg-white/[0.1]",
+                on ? "chrome" : "bg-white/[0.06] text-ink hover:bg-white/[0.1]",
               )}
             >
               <SpaceGlyph mode={o.value} speed={space.speed} className="size-4" />

@@ -45,7 +45,7 @@ function LinkCard() {
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col fill-group rounded-[24px] p-6">
+    <form onSubmit={submit} className="flex flex-col fill-group rounded-[22px] p-6">
       <div className="flex items-center gap-3">
         <div className="grid size-10 place-items-center rounded-xl bg-accent/15 text-accent-ink">
           <Link2 className="size-5" />
@@ -201,7 +201,7 @@ function Guides() {
   return (
     <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
       {GUIDES.map((g) => (
-        <div key={g.origin} className="fill-group rounded-[24px]">
+        <div key={g.origin} className="fill-group rounded-[22px]">
           <button onClick={() => setOpen(open === g.origin ? null : g.origin)} className="flex w-full items-center gap-3 px-5 py-4 text-left">
             <span className="size-2 rounded-full" style={{ background: ORIGIN_COLOR[g.origin] }} />
             <span className="flex-1 text-[14px] font-medium">{g.title}</span>
@@ -237,7 +237,7 @@ function Checkbox({ checked, onChange, label }: { checked: boolean; onChange: (v
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={cn("grid size-5 shrink-0 place-items-center rounded-md border transition-colors", checked ? "border-accent bg-accent text-on-accent" : "border-white/25")}
+      className={cn("grid size-5 shrink-0 place-items-center rounded-md border transition-colors", checked ? "border-accent chrome" : "border-white/25")}
     >
       {checked && <Check className="size-3.5" strokeWidth={3} />}
     </button>
@@ -279,7 +279,7 @@ function ExportChooser({ summary, onClose }: { summary: ExportSummary; onClose: 
   };
 
   return (
-    <motion.div className="fixed inset-0 z-40 grid place-items-center bg-black/45 moss:bg-[rgb(23_21_59/0.22)]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+    <motion.div className="fixed inset-0 z-40 grid place-items-center bg-black/45 moss:bg-black/20" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.div
         role="dialog"
         aria-modal="true"
@@ -346,7 +346,7 @@ function ExportChooser({ summary, onClose }: { summary: ExportSummary; onClose: 
           <button
             onClick={apply}
             disabled={busy || (!history && chosen.size === 0)}
-            className="inline-flex items-center gap-2 pressable rounded-full bg-accent px-5 py-2.5 text-[13.5px] font-semibold text-on-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4)] hover:brightness-110 disabled:opacity-40"
+            className="inline-flex items-center gap-2 pressable rounded-full chrome px-5 py-2.5 text-[13.5px] font-semibold hover:brightness-105 disabled:opacity-40"
           >
             {busy && <LoaderCircle className="size-4 animate-spin" />}
             Import
@@ -375,7 +375,7 @@ export function JobCard({ job }: { job: ImportJob }) {
         });
 
   return (
-    <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="group flex items-center gap-4 fill-group rounded-[24px] p-4">
+    <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="group flex items-center gap-4 fill-group rounded-[22px] p-4">
       <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-white/[0.06]">
         {job.status === "matching" ? <LoaderCircle className="size-5 animate-spin text-accent-ink" /> : job.status === "done" ? <Check className="size-5 text-good" /> : <ListMusic className="size-5 text-ink-2" />}
       </div>
@@ -409,7 +409,7 @@ export function JobCard({ job }: { job: ImportJob }) {
           Open
         </button>
       ) : (
-        <button onClick={() => navigate({ name: "import-job", id: job.id })} className="pressable rounded-full bg-accent px-4 py-1.5 text-[13px] font-semibold text-on-accent hover:brightness-110">
+        <button onClick={() => navigate({ name: "import-job", id: job.id })} className="pressable rounded-full chrome px-4 py-1.5 text-[13px] font-semibold hover:brightness-105">
           {job.status === "matching" ? "View" : "Review"}
         </button>
       )}
@@ -439,7 +439,7 @@ function HistorySources() {
       </SectionTitle>
       <div className="flex flex-col gap-2">
         {sources.map((s) => (
-          <div key={s.origin} className="group flex items-center gap-4 fill-group rounded-[24px] p-4">
+          <div key={s.origin} className="group flex items-center gap-4 fill-group rounded-[22px] p-4">
             <OriginChip origin={s.origin} />
             <span className="flex-1 text-[13px] text-ink-2">
               {plural(s.plays, "play")}, {yearRange(s.firstAt, s.lastAt)}
@@ -472,8 +472,8 @@ export function ImportPage() {
   const [summary, setSummary] = useState<ExportSummary | null>(null);
 
   return (
-    <div className="@container px-8 pb-16 pt-[68px]">
-      <PageTitle eyebrow="Import" title="Bring your music" />
+    <div className="@container px-6 pb-10 pt-[68px]">
+      <PageTitle title="Bring your music" />
       <p className="mt-2 max-w-2xl text-[15px] text-ink-2">
         Import playlists from a link, or everything you've listened to from your data export. To keep YouTube Music or Apple Music playlists up to date by themselves,{" "}
         {/* Connected accounts is the first thing in Settings */}

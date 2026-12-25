@@ -76,7 +76,7 @@ export function Equalizer() {
   };
 
   return (
-    <div className={cn("fill-group rounded-[24px] p-5 transition-opacity", !eq.enabled && "opacity-80")}>
+    <div className={cn("fill-group rounded-[22px] p-5 transition-opacity", !eq.enabled && "opacity-80")}>
       <div className="flex flex-wrap gap-1.5">
         {Object.keys(EQ_PRESETS).map((name) => (
           <button
@@ -84,10 +84,10 @@ export function Equalizer() {
             onClick={() => choosePreset(name)}
             className={cn(
               "relative rounded-full px-3 py-1 text-[12.5px] font-medium transition-colors",
-              eq.enabled && eq.preset === name ? "text-on-accent" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink",
+              eq.enabled && eq.preset === name ? "text-[#0a0b0e]" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink",
             )}
           >
-            {eq.enabled && eq.preset === name && <motion.span layoutId="eq-preset" className="absolute inset-0 rounded-full bg-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4)]" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+            {eq.enabled && eq.preset === name && <motion.span layoutId="eq-preset" className="absolute inset-0 rounded-full chrome" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
             <span className="relative">{name}</span>
           </button>
         ))}

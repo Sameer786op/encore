@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
+import { goTo } from "./nav.mjs";
 
 const shots = process.env.SMOKE_SHOTS;
 const work = mkdtempSync(join(tmpdir(), "encore-smoke-imports-"));
@@ -128,7 +129,7 @@ let win;
 const shot = async (name) => shots && (await win.screenshot({ path: join(shots, `${name}.png`) }));
 
 async function pasteLink(url) {
-  await win.locator("aside button", { hasText: "Import" }).first().click();
+  await goTo(win, "Import");
   const input = win.locator('input[placeholder^="https://open.spotify.com"]');
   await input.fill(url);
   await win.locator("main form").getByRole("button", { name: "Import", exact: true }).click();
@@ -199,7 +200,7 @@ try {
   check("the Apple album becomes a playlist", rows >= 12, `${rows} songs`);
 
   // 4. a Spotify data export
-  await win.locator("aside button", { hasText: "Import" }).first().click();
+  await goTo(win, "Import");
   await win.getByRole("button", { name: "Choose file" }).click();
   await win.waitForSelector("text=Here's what's in your export", { timeout: 30000 });
   await win.waitForTimeout(900);
@@ -223,7 +224,7 @@ try {
   check("liked songs from the export end up in Liked Songs", library.liked.length >= 2, library.liked.map((l) => l.track.title).join(", "));
 
   // 5. "Your listening" from the imported history
-  await win.locator("aside button", { hasText: "Your listening" }).click();
+  await goTo(win, "Your listening");
   await win.waitForSelector("text=Top songs", { timeout: 20000 });
   await win.waitForTimeout(1800);
   await shot("p2-03-listening");
@@ -235,7 +236,7 @@ try {
   check("a top song plays after it is looked up", /one more time/i.test(playingTop ?? ""), playingTop ?? "nothing");
 
   // 6. local files
-  await win.locator("aside button", { hasText: "Local files" }).click();
+  await goTo(win, "Local files");
   await win.getByRole("button", { name: "Choose a folder" }).click();
   await win.waitForSelector('[role="row"]', { timeout: 30000 });
   await win.waitForTimeout(1000);
@@ -251,7 +252,7 @@ try {
   }));
   check("a local file plays", local.playing && local.title === "Closing Song", JSON.stringify(local));
 
-  await win.locator("aside button", { hasText: "Import" }).first().click();
+  await goTo(win, "Import");
   await win.waitForTimeout(1500);
   await shot("p2-05-import-page");
   check("no uncaught errors in the window", errors.length === 0, errors.slice(0, 2).join(" | "));

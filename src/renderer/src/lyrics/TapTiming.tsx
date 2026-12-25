@@ -112,7 +112,7 @@ export function TapTiming({ track, texts, onDone }: { track: Track; texts: strin
           <button
             onClick={() => void save(next)}
             disabled={next === 0 || saving}
-            className="pressable inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-[12.5px] font-semibold text-on-accent hover:brightness-110 disabled:opacity-40"
+            className="pressable inline-flex h-8 items-center gap-1.5 rounded-full chrome px-3 text-[12.5px] font-semibold hover:brightness-105 disabled:opacity-40"
           >
             {saving ? <LoaderCircle className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Keep
           </button>

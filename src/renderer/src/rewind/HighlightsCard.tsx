@@ -5,11 +5,11 @@ import { cn } from "@/lib/cn";
 import { monthName, useRewind } from "./store";
 
 // On Home when highlights are ready and haven't been opened: the newest of them (a Wrap first) as a dark
-// card lit by its covers, with a way in and a way to put it away.
+// card with its covers, with a way in and a way to put it away.
 
 const OUT = [0.16, 1, 0.3, 1] as const;
 
-function newest(list: HighlightSummary[]): HighlightSummary | null {
+export function newest(list: HighlightSummary[]): HighlightSummary | null {
   const unseen = list.filter((h) => !h.seen);
   return unseen.find((h) => h.month === 0) ?? unseen[0] ?? null;
 }
@@ -29,42 +29,31 @@ function Card({ highlight }: { highlight: HighlightSummary }) {
       transition={{ duration: 0.8, ease: OUT }}
       aria-label={wrap ? `Your ${name} Wrap is ready` : `Your ${name} highlights are ready`}
       data-highlights-card={highlight.period}
-      className="group relative isolate mt-7 flex min-h-[184px] cursor-pointer items-center overflow-hidden rounded-[28px] bg-[#0d0806] p-8 text-snow shadow-[0_30px_70px_-34px_rgb(0_0_0/0.9),0_0_0_1px_rgb(255_255_255/0.08)]"
+      className="group relative isolate mt-5 flex min-h-[184px] cursor-pointer items-center overflow-hidden rounded-[22px] bg-[#121214] p-8 text-snow shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]"
       onClick={open}
     >
-      <span
-        aria-hidden
-        className="absolute inset-0 -z-[1] opacity-90 transition-opacity duration-700 group-hover:opacity-100"
-        style={{
-          backgroundImage:
-            "radial-gradient(60% 120% at 0% 100%, color-mix(in srgb, var(--ramp-1) 80%, transparent), transparent 70%), radial-gradient(50% 90% at 70% 0%, color-mix(in srgb, var(--ramp-2) 50%, transparent), transparent 72%), radial-gradient(40% 80% at 100% 100%, color-mix(in srgb, var(--ramp-3) 40%, transparent), transparent 75%)",
-        }}
-      />
-      <span aria-hidden className="grain absolute inset-0 -z-[1]" style={{ opacity: 0.3 }} />
-
       <div className="relative z-[1] min-w-0 max-w-[520px]">
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, delay: 0.15, ease: OUT }}
-          className="flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-[0.24em] text-snow/70"
+          className="flex items-center gap-2 text-[13px] font-semibold text-snow/75"
         >
-          <span className="size-2 rounded-full bg-accent shadow-[0_0_12px_rgb(var(--accent-rgb))]" />
-          {wrap ? (highlight.final ? "Your Wrap is here" : "Your Wrap is here · counting today") : "New highlights"}
+          {wrap ? (highlight.final ? "Your Wrap is here" : "Your Wrap is here, counting today too") : "New highlights"}
         </motion.div>
         <motion.h2
-          initial={{ opacity: 0, y: 14, filter: "blur(8px)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, delay: 0.22, ease: OUT }}
           className="mt-2.5 font-display text-[36px] font-bold leading-[1] tracking-[-0.045em]"
         >
           {wrap ? (
             <>
-              Your <span className="bg-[linear-gradient(100deg,var(--ramp-1),var(--ramp-2)_55%,var(--ramp-3))] bg-clip-text text-transparent">{name}</span>, wrapped up
+              Your {name}, wrapped up
             </>
           ) : (
             <>
-              Your <span className="bg-[linear-gradient(100deg,var(--ramp-1),var(--ramp-2)_55%,var(--ramp-3))] bg-clip-text text-transparent">{name}</span>, told in a story
+              Your {name}, told in a story
             </>
           )}
         </motion.h2>
@@ -82,7 +71,7 @@ function Card({ highlight }: { highlight: HighlightSummary }) {
               e.stopPropagation();
               open();
             }}
-            className="pressable inline-flex h-10 items-center gap-2 rounded-full bg-snow px-5 text-[14px] font-semibold text-black shadow-[0_10px_30px_-12px_rgb(255_255_255/0.55)] hover:bg-snow/90"
+            className="pressable inline-flex h-10 items-center gap-2 rounded-full chrome px-5 text-[14px] font-bold"
           >
             <Play className="size-4" fill="currentColor" strokeWidth={0} /> Watch
           </button>

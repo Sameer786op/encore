@@ -13,16 +13,16 @@ const SHOWN = 14;
 
 /** where each plate's light sits, so a row of them doesn't look stamped out */
 const LIGHTS = [
-  "radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, var(--ramp-2) 60%, transparent), transparent 70%), radial-gradient(80% 70% at 0% 100%, color-mix(in srgb, var(--ramp-1) 75%, transparent), transparent 72%)",
-  "radial-gradient(90% 70% at 0% 0%, color-mix(in srgb, var(--ramp-3) 45%, transparent), transparent 70%), radial-gradient(90% 80% at 100% 100%, color-mix(in srgb, var(--ramp-1) 70%, transparent), transparent 72%)",
-  "radial-gradient(100% 70% at 50% 110%, color-mix(in srgb, var(--ramp-2) 65%, transparent), transparent 70%), radial-gradient(60% 50% at 100% 0%, color-mix(in srgb, var(--ramp-3) 35%, transparent), transparent 72%)",
+  "radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, var(--glow-2) 60%, transparent), transparent 70%), radial-gradient(80% 70% at 0% 100%, color-mix(in srgb, var(--glow-1) 75%, transparent), transparent 72%)",
+  "radial-gradient(90% 70% at 0% 0%, color-mix(in srgb, var(--glow-3) 45%, transparent), transparent 70%), radial-gradient(90% 80% at 100% 100%, color-mix(in srgb, var(--glow-1) 70%, transparent), transparent 72%)",
+  "radial-gradient(100% 70% at 50% 110%, color-mix(in srgb, var(--glow-2) 65%, transparent), transparent 70%), radial-gradient(60% 50% at 100% 0%, color-mix(in srgb, var(--glow-3) 35%, transparent), transparent 72%)",
 ];
 
 const WRAP_LIGHT =
-  "radial-gradient(70% 90% at 0% 100%, color-mix(in srgb, var(--ramp-1) 85%, transparent), transparent 70%), radial-gradient(70% 80% at 100% 0%, color-mix(in srgb, var(--ramp-3) 55%, transparent), transparent 72%), radial-gradient(60% 60% at 60% 60%, color-mix(in srgb, var(--ramp-2) 45%, transparent), transparent 75%)";
+  "radial-gradient(70% 90% at 0% 100%, color-mix(in srgb, var(--glow-1) 85%, transparent), transparent 70%), radial-gradient(70% 80% at 100% 0%, color-mix(in srgb, var(--glow-3) 55%, transparent), transparent 72%), radial-gradient(60% 60% at 60% 60%, color-mix(in srgb, var(--glow-2) 45%, transparent), transparent 75%)";
 
 const PLATE =
-  "group relative isolate flex h-[208px] shrink-0 snap-start flex-col justify-start overflow-hidden rounded-[24px] bg-[#0d0806] p-4 text-left text-snow shadow-[0_18px_40px_-22px_rgb(0_0_0/0.8),0_0_0_1px_rgb(255_255_255/0.08)] outline-none focus-visible:shadow-[0_0_0_2px_rgb(var(--accent-rgb))]";
+  "group relative isolate flex h-[208px] shrink-0 snap-start flex-col justify-start overflow-hidden rounded-[22px] bg-[#121214] p-4 text-left text-snow shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)] outline-none focus-visible:shadow-[0_0_0_2px_rgb(var(--accent-rgb))]";
 
 function Minutes({ ms }: { ms: number }) {
   return (
@@ -59,7 +59,6 @@ function Plate({ highlight, index }: { highlight: HighlightSummary; index: numbe
       className={cn(PLATE, wrap ? "w-[296px]" : "w-[164px]")}
     >
       <span aria-hidden className="absolute inset-0 -z-[1] transition-opacity duration-500 group-hover:opacity-100" style={{ backgroundImage: wrap ? WRAP_LIGHT : LIGHTS[index % LIGHTS.length], opacity: 0.85 }} />
-      <span aria-hidden className="grain absolute inset-0 -z-[1]" style={{ opacity: 0.3 }} />
       {wrap ? (
         <>
           {/* the year's top covers, fanned out behind */}
@@ -75,7 +74,7 @@ function Plate({ highlight, index }: { highlight: HighlightSummary; index: numbe
             ))}
           </span>
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-snow/70">Wrap</span>
+            <span className="text-[13px] font-semibold text-snow/70">Wrap</span>
             {!highlight.final && <span className="rounded-full bg-snow/15 px-2 py-0.5 text-[10.5px] font-bold text-snow/85 backdrop-blur-sm">Counting today</span>}
           </div>
           <div className="mt-2 font-display text-[52px] font-bold leading-[0.9] tracking-[-0.06em]">{highlight.year}</div>
@@ -89,11 +88,11 @@ function Plate({ highlight, index }: { highlight: HighlightSummary; index: numbe
           >
             {String(highlight.month).padStart(2, "0")}
           </span>
-          <span className="text-[11px] font-bold tabular-nums tracking-[0.18em] text-snow/55">{highlight.year}</span>
+          <span className="text-[13px] font-semibold tabular-nums text-snow/60">{highlight.year}</span>
           <div className="mt-2 font-display text-[27px] font-bold leading-[0.95] tracking-[-0.045em]">{monthName(highlight.year, highlight.month)}</div>
         </>
       )}
-      {!highlight.seen && <span aria-label="New" className="absolute right-4 top-4 size-2.5 rounded-full bg-accent shadow-[0_0_12px_rgb(var(--accent-rgb))]" />}
+      {!highlight.seen && <span aria-label="New" className="absolute right-4 top-4 size-2.5 rounded-full chrome" />}
       <Minutes ms={highlight.ms} />
       <PlayChip />
     </motion.button>

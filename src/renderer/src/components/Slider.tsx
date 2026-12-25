@@ -114,8 +114,8 @@ export function useScrub({ value, max, label, onChange, onCommit, step = 1, form
 export function Slider({ value, max, label, onChange, onCommit, step = 1, formatValue, className, thin }: SliderProps) {
   const { percent, engaged, tip, tipPercent, props } = useScrub({ value, max, label, onChange, onCommit, step, formatValue });
 
-  // Apple style: no knob. The bar swells while you hover or drag it, and the
-  // part you've passed stays white.
+  // No knob: the bar swells while you hover or drag it, and the part you've
+  // passed is metal.
   return (
     <div
       {...props}
@@ -129,7 +129,7 @@ export function Slider({ value, max, label, onChange, onCommit, step = 1, format
         )}
       >
         <div
-          className={cn("absolute inset-y-0 left-0 rounded-full transition-colors duration-300", engaged ? "bg-white" : "bg-white/80")}
+          className={cn("absolute inset-y-0 left-0 rounded-full transition-colors duration-300", "bg-[linear-gradient(180deg,var(--ramp-1),var(--ramp-2))]")}
           style={{ width: `${percent}%` }}
         />
       </div>

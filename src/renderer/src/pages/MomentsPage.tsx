@@ -63,7 +63,7 @@ function MomentRow({ moment, index, current, paused, onPlay }: { moment: SongMom
       onContextMenu={(e) => openMenu(e, trackMenu(track))}
       className={cn(
         "group grid grid-cols-[28px_minmax(0,1.3fr)_minmax(120px,1fr)_auto_auto] items-center gap-4 rounded-[14px] px-3 py-[5px] outline-none transition-colors duration-200 hover:bg-[var(--row-hover)] focus-visible:bg-[var(--row-hover)]",
-        current && "bg-[linear-gradient(90deg,rgb(var(--accent-rgb)/0.16),rgb(var(--accent-rgb)/0.03)_55%,transparent)] shadow-[inset_0_0_0_1px_rgb(var(--accent-rgb)/0.16)]",
+        current && "bg-[var(--row-on)]",
       )}
     >
       <div className="relative grid h-10 place-items-center font-display text-[12.5px] tabular-nums text-ink-3">

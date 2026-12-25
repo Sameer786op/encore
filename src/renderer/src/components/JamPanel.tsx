@@ -34,14 +34,14 @@ export const useJamGuest = () => useJam((s) => s.role === "guest" && (s.status =
 const input =
   "h-10 w-full rounded-[12px] border border-transparent bg-white/[0.07] px-3 text-[13.5px] text-ink outline-none transition-colors placeholder:text-ink-3 focus:border-accent/60";
 const accentButton =
-  "pressable inline-flex h-10 items-center justify-center gap-2 rounded-full bg-accent px-5 text-[13.5px] font-semibold text-on-accent hover:brightness-110 disabled:opacity-50";
+  "pressable inline-flex h-10 items-center justify-center gap-2 rounded-full chrome px-5 text-[13.5px] font-semibold hover:brightness-105 disabled:opacity-50";
 const plainButton = "glass-control pressable inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-[13.5px] font-medium hover:brightness-125 disabled:opacity-50";
 
 /** everyone in the Jam; the host can remove guests */
 function People({ people, hosting }: { people: Person[]; hosting?: boolean }) {
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between px-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">
+      <div className="mb-1 flex items-center justify-between px-1.5 text-[12.5px] font-semibold text-ink-2">
         <span>In this Jam</span>
         <span className="normal-case tabular-nums tracking-normal">
           {people.length} of {MAX_PEOPLE}
@@ -121,7 +121,7 @@ function Start() {
       <button onClick={() => useJam.getState().start(name)} disabled={!named} className={cn(accentButton, "w-full")}>
         Start a Jam
       </button>
-      <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">
+      <div className="flex items-center gap-3 text-[12.5px] font-semibold text-ink-2">
         <span className="h-px flex-1 bg-white/10" />
         or join one
         <span className="h-px flex-1 bg-white/10" />
@@ -170,7 +170,7 @@ function Hosting() {
         <h2 className="font-display text-[17px] font-bold tracking-[-0.02em]">Your Jam is on</h2>
       </div>
       <div className="rounded-[16px] bg-white/[0.06] px-4 py-3.5">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">Jam code</div>
+        <div className="text-[12.5px] font-semibold text-ink-2">Jam code</div>
         <div className="mt-1 flex items-center gap-2">
           <span aria-label="Jam code" className="min-w-0 flex-1 select-all whitespace-nowrap font-mono text-[20px] font-semibold tracking-[0.06em]">
             {code}

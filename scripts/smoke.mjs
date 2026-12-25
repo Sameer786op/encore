@@ -5,6 +5,7 @@ import { _electron as electron } from "playwright-core";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { goToPlaylist } from "./nav.mjs";
 
 const profile = mkdtempSync(join(tmpdir(), "encore-smoke-"));
 const results = [];
@@ -125,7 +126,7 @@ try {
   const good = (await win.evaluate(() => window.encore.catalog.search("adele hello"))).tracks[0];
   const broken = { id: "youtube:zzzzzzzzzzz", source: "youtube", sourceId: "zzzzzzzzzzz", title: "Broken song", artists: [{ name: "Nobody" }], durationMs: 0 };
   const playlist = await win.evaluate(([b, g]) => window.encore.library.createPlaylist("Smoke test", [b, g]), [broken, good]);
-  await win.locator("aside button", { hasText: "Smoke test" }).click();
+  await goToPlaylist(win, "Smoke test");
   await win.waitForSelector('[role="row"]');
   await win.locator('[role="row"]').first().dblclick();
   await win.waitForTimeout(9000);

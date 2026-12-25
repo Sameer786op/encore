@@ -4,8 +4,8 @@ import { Clock3, LoaderCircle, Play, RefreshCw, Search, SearchX, X } from "lucid
 import type { LyricMatch, LyricWord, SearchResults, SearchTab } from "@shared/types";
 import { Artwork } from "@/components/Artwork";
 import { AlbumCard, ArtistCard, CardGrid, CardRow, RemotePlaylistCard, TrackCard } from "@/components/Cards";
-import { EmptyState, KindDot, SectionTitle, SPRING } from "@/components/common";
-import { Eyebrow, Glow } from "@/components/home/Tile";
+import { EmptyState, SectionTitle, SPRING } from "@/components/common";
+import { Label } from "@/components/home/Tile";
 import { TrackList } from "@/components/TrackList";
 import { navigate } from "@/nav/store";
 import { usePlayer } from "@/player/store";
@@ -35,25 +35,21 @@ function TopResult({ results }: { results: SearchResults }) {
       transition={{ type: "spring", stiffness: 500, damping: 34 }}
       className="tile group relative isolate flex flex-1 items-center gap-5 overflow-hidden p-4 pr-20 transition-[filter] duration-300 hover:brightness-110 @3xl:flex-col @3xl:items-start @3xl:justify-end @3xl:gap-0 @3xl:p-6"
     >
-      <Glow className="ember-only" style={{ background: "radial-gradient(70% 80% at 100% 100%, rgb(var(--accent-rgb) / 0.28), transparent 70%)" }} />
-      <Glow className="moss-only" style={{ background: "radial-gradient(70% 80% at 100% 100%, rgb(150 210 40 / 0.3), transparent 70%)" }} />
       <Artwork
         src={art}
         className={cn(
-          "size-20 shadow-[0_0_0_1px_var(--ring),0_14px_30px_-12px_rgb(0_0_0/calc(0.7*var(--shadow-k)))] @3xl:mb-auto @3xl:size-28",
-          // an artist in black and white, back in colour under the pointer
-          top.kind === "artist" ? "rounded-full grayscale transition-[filter] duration-500 group-hover:grayscale-0" : "rounded-[18px]",
+          "size-20 shadow-[0_0_0_1px_var(--ring)] @3xl:mb-auto @3xl:size-32",
+          top.kind === "artist" ? "rounded-full" : "rounded-[18px]",
         )}
       />
       <div className="min-w-0 @3xl:mt-5 @3xl:w-full">
-        <Eyebrow className="flex items-center gap-2">
-          <KindDot />
+        <Label>
           {kind}
-        </Eyebrow>
+        </Label>
         <div className="mt-1.5 line-clamp-2 pb-[0.06em] font-display text-[26px] font-bold leading-[1.04] tracking-[-0.04em] @3xl:text-[34px]">{title}</div>
         {byline && <div className="mt-1 truncate text-[13.5px] text-ink-2">{byline}</div>}
       </div>
-      <div className="absolute bottom-1/2 right-5 grid size-11 translate-y-1/2 scale-90 place-items-center rounded-full bg-accent text-on-accent opacity-0 shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4),0_8px_22px_-8px_rgb(var(--accent-rgb)/0.7)] transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-100 group-hover:opacity-100 @3xl:bottom-5 @3xl:translate-y-0">
+      <div className="absolute bottom-1/2 right-5 grid size-11 translate-y-1/2 scale-90 place-items-center rounded-full chrome opacity-0 transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-100 group-hover:opacity-100 @3xl:bottom-5 @3xl:translate-y-0">
         <Play className="ml-0.5 size-5" fill="currentColor" strokeWidth={0} />
       </div>
     </motion.div>
@@ -101,9 +97,7 @@ function LyricCard({ match, query }: { match: LyricMatch; query: string }) {
       transition={{ type: "spring", stiffness: 500, damping: 34 }}
       className="tile group relative isolate flex items-center gap-6 overflow-hidden p-5 transition-[filter] duration-300 hover:brightness-110"
     >
-      <Glow className="ember-only" style={{ background: "radial-gradient(60% 90% at 0% 50%, rgb(var(--accent-rgb) / 0.22), transparent 70%)" }} />
-      <Glow className="moss-only" style={{ background: "radial-gradient(60% 90% at 0% 50%, rgb(150 210 40 / 0.26), transparent 70%)" }} />
-      <Artwork src={match.track.artwork} className="size-28 shrink-0 rounded-[18px] shadow-[0_0_0_1px_var(--ring),0_14px_30px_-12px_rgb(0_0_0/calc(0.7*var(--shadow-k)))]" />
+      <Artwork src={match.track.artwork} className="size-28 shrink-0 rounded-[18px] shadow-[0_0_0_1px_var(--ring)]" />
       <div className="min-w-0 flex-1">
         {match.before && <p className="truncate text-[13.5px] text-ink-3">{match.before}</p>}
         <blockquote className="my-1.5 font-display text-[23px] font-bold leading-[1.18] tracking-[-0.03em] @3xl:text-[27px]">
@@ -115,14 +109,13 @@ function LyricCard({ match, query }: { match: LyricMatch; query: string }) {
         </blockquote>
         {match.after && <p className="truncate text-[13.5px] text-ink-3">{match.after}</p>}
         <div className="mt-3.5 flex min-w-0 items-center gap-2 text-[13.5px]">
-          <KindDot />
           <span className="truncate">
             <span className="font-semibold text-ink">{match.track.title}</span>
             <span className="text-ink-2"> · {artistNames(match.track.artists)}</span>
           </span>
         </div>
       </div>
-      <span className="pressable inline-flex h-10 shrink-0 items-center gap-2 self-end rounded-full bg-accent px-4 text-[13px] font-semibold text-on-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4),0_8px_22px_-8px_rgb(var(--accent-rgb)/0.7)] transition-[scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-105">
+      <span className="pressable inline-flex h-10 shrink-0 items-center gap-2 self-end rounded-full chrome px-4 text-[13px] font-semibold transition-[scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-105">
         <Play className="size-4" fill="currentColor" strokeWidth={0} />
         {from}
       </span>
@@ -192,7 +185,7 @@ function RefreshResults() {
 function SearchSkeleton() {
   return (
     <div className="mt-2 grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <div className="skeleton h-[112px] rounded-[24px] @3xl:h-[236px]" />
+      <div className="skeleton h-[112px] rounded-[22px] @3xl:h-[236px]" />
       <div className="flex flex-col gap-3">
         {Array.from({ length: 4 }, (_, i) => (
           <div key={i} className="flex items-center gap-3">
@@ -253,7 +246,7 @@ const TABS: { value: SearchTab; label: string }[] = [
   { value: "playlists", label: "Playlists" },
 ];
 
-/** All, Songs, Videos… the accent pill slides to the one picked */
+/** All, Songs, Videos… the chrome pill slides to the one picked */
 function SearchTabs() {
   const tab = useSearch((s) => s.tab);
   const setTab = useSearch((s) => s.setTab);
@@ -267,14 +260,14 @@ function SearchTabs() {
           onClick={() => setTab(t.value)}
           className={cn(
             "pressable relative h-8 rounded-full px-4 text-[13px] font-semibold transition-[color,filter] duration-200",
-            tab === t.value ? "text-on-accent" : "glass-control text-ink hover:brightness-125",
+            tab === t.value ? "text-[#0a0b0e]" : "glass-control text-ink hover:brightness-125",
           )}
         >
           {tab === t.value && (
             <motion.span
               layoutId="search-tab"
               transition={{ type: "spring", stiffness: 520, damping: 40 }}
-              className="absolute inset-0 rounded-full bg-accent shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.45),inset_0_-1px_1px_rgb(0_0_0/0.18),0_6px_18px_-8px_rgb(var(--accent-rgb)/0.7)]"
+              className="absolute inset-0 rounded-full chrome"
             />
           )}
           <span className="relative">{t.label}</span>
@@ -529,7 +522,7 @@ export function SearchPage() {
   const hasAnything = results && (results.tracks.length || results.albums.length || results.artists.length || results.videos.length || results.playlists.length);
 
   return (
-    <div className="@container px-8 pb-16 pt-[68px]">
+    <div className="@container px-6 pb-10 pt-[68px]">
       {!query.trim() && <RecentSearches />}
 
       {query.trim() && loading && !results && <SearchSkeleton />}

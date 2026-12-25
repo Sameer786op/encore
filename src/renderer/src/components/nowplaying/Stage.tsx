@@ -1,218 +1,147 @@
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { Activity, AudioLines, LoaderCircle, RadioTower } from "lucide-react";
+import { Fragment, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Track } from "@shared/types";
-import { Artwork } from "@/components/Artwork";
-import { LikeButton } from "@/components/common";
-import { useLiveLevels } from "@/components/home/hooks";
-import { Callout, CALLOUT_H, EASE, FinishGauge, LeaderLines, leader, LiveBassCallout, Pin, Rings, ScanLine, signed } from "@/components/Specimen";
+import { Artwork, SharpCover } from "@/components/Artwork";
+import { useFinishRate, useLiveLevels } from "@/components/home/hooks";
+import { Tile } from "@/components/home/Tile";
+import { trackMenu } from "@/components/trackMenu";
 import { navigate } from "@/nav/store";
 import { codecName, useLoudness, useStreamQuality } from "@/player/quality";
 import { usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
+import { openMenu } from "@/ui/menu";
 import { useView } from "@/ui/view";
 import { artAt } from "@/lib/art";
 import { cn } from "@/lib/cn";
+import { COVER_SPOT } from "@/visuals/metal/LiquidLayer";
 
-// The middle of the full-screen player: the cover as a specimen, floating in
-// its rings with a scan line passing over it while it plays, live readings
-// pinned to it on leader lines, the Finish-rate gauge, and the song's name
-// under it. Everything is placed from the room the stage has, so it follows
-// the lyrics and the queue opening and closing beside it. The gauge and the
-// readings can be turned off (the Song details pill under the lyrics), leaving
-// the cover alone; they fade out together and come back one by one.
+// The left of the full-screen player: the cover, which grows out of the player bar's and shrinks back into it,
+// the song's name, and (with Song details on) four readings about how it sounds and how you listen to it.
 
-/** the room a callout needs beside the cover */
-const CALLOUT_W = 172;
-const GAUGE = 112;
-/** the title and artist under the cover, with the gap above them */
-const TITLE = 92;
+export const SONG_H = 104;
+export const READINGS_H = 76;
 
-/** where everything goes on a stage this big; without details there's no gauge or callouts to make room for */
-export function stageLayout(width: number, height: number, details = true) {
-  const roomy = details && width >= 2 * CALLOUT_W + 250;
-  const size = Math.round(Math.max(150, Math.min(330, height - TITLE - 56, roomy ? width - 2 * (CALLOUT_W - 4) : width - 48)));
-  const x = Math.round((width - size) / 2);
-  const y = Math.round(Math.max(GAUGE * 0.32, (height - size - TITLE) / 2));
-  const at = (fx: number, fy: number) => ({ x: x + size * fx, y: y + size * fy });
-  // the right-hand callouts start here; the left-hand one ends here
-  const right = Math.min(width - CALLOUT_W, x + size + 24);
-  const left = Math.max(CALLOUT_W, x - 24);
-  return {
-    roomy,
-    size,
-    x,
-    y,
-    pins: { bass: at(0.76, 0.22), loudness: at(0.18, 0.64), stream: at(0.66, 0.86) },
-    right,
-    left,
-    bassTop: y - 40,
-    streamTop: y + size - 6,
-    loudnessTop: Math.round(y + size * 0.64 - CALLOUT_H / 2),
-    gauge: details && x >= GAUGE + 16 ? { left: Math.max(0, x - GAUGE - 26), top: Math.round(y - GAUGE * 0.32) } : null,
-  };
+/** where the player bar shows its cover, seen from the middle of a cover of `size` */
+function fromBar(size: number, middle: { x: number; y: number }) {
+  const spot = document.querySelector(`[${COVER_SPOT}]`)?.getBoundingClientRect();
+  if (!spot) return { opacity: 0, scale: 0.9 };
+  return { x: spot.x + spot.width / 2 - middle.x, y: spot.y + spot.height / 2 - middle.y, scale: spot.width / size, borderRadius: (14 * size) / spot.width };
 }
 
 /** for the smoke test: sound is reaching the analyser. Its own component, so the live reading re-renders only this */
-function EnergyProbe() {
+export function EnergyProbe() {
   const { energy } = useLiveLevels(4);
   return <span hidden data-energy={energy.toFixed(3)} />;
 }
 
-export function Stage({ track }: { track: Track }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState({ width: 0, height: 0 });
+export function StageCover({ track, size }: { track: Track; size: number }) {
   const status = usePlayer((s) => s.status);
-  const pure = useSettings((s) => s.pureSound);
-  const levelling = useSettings((s) => s.levelling);
-  const details = useSettings((s) => s.songDetails);
-  const quality = useStreamQuality(track);
-  const loudness = useLoudness(track);
-  const playing = status === "playing";
-  // the cover leans back while paused and springs forward when the music starts, like Apple Music
-  const forward = playing || status === "loading";
-
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const measure = () => setRoom((r) => (r.width === el.clientWidth && r.height === el.clientHeight ? r : { width: el.clientWidth, height: el.clientHeight }));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  const at = stageLayout(room.width, room.height, details);
-  const kHz = quality && quality !== "local" && quality.sampleRate > 0 ? Number((quality.sampleRate / 1000).toFixed(1)) : null;
+  const still = useReducedMotion();
+  // while paused the cover sits back a little, and comes forward when the music starts
+  const forward = status === "playing" || status === "loading";
   const src = track.artwork ? artAt(track.artwork, 1000) : undefined;
-  const lines = at.roomy
-    ? [
-        leader(at.pins.bass, { x: at.right, y: at.bassTop + CALLOUT_H / 2 }, "right"),
-        leader(at.pins.stream, { x: at.right, y: at.streamTop + CALLOUT_H / 2 }, "right"),
-        ...(loudness !== null ? [leader(at.pins.loudness, { x: at.left, y: at.loudnessTop + CALLOUT_H / 2 }, "left")] : []),
-      ]
-    : [];
+  // its middle, worked out before it's on screen: the column is centred, and the name and readings are under it
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const middle = () => {
+    const rect = box?.parentElement?.getBoundingClientRect();
+    const at = box ? box.offsetTop + size / 2 : 0;
+    return rect ? { x: rect.x + rect.width / 2, y: rect.y + at } : { x: 0, y: 0 };
+  };
+  return (
+    <div ref={setBox} className="relative shrink-0" style={{ width: size, height: size }}>
+      {box && (
+        <motion.div
+          initial={still ? { opacity: 0 } : fromBar(size, middle())}
+          animate={{ opacity: 1, x: 0, y: 0, scale: 1, borderRadius: 22 }}
+          exit={still ? { opacity: 0 } : { ...fromBar(size, middle()), transition: { type: "spring", stiffness: 330, damping: 34 } }}
+          transition={{ type: "spring", stiffness: 240, damping: 27, mass: 0.9 }}
+          onContextMenu={(e) => openMenu(e, trackMenu(track))}
+          className="absolute inset-0 z-[2] overflow-hidden shadow-[0_40px_90px_-30px_rgb(0_0_0/calc(0.8*var(--shadow-k)))]"
+        >
+          <motion.div initial={false} animate={{ scale: forward ? 1 : 1.04, opacity: forward ? 1 : 0.78 }} transition={{ type: "spring", stiffness: 210, damping: 24 }} className="absolute inset-0">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div key={track.artwork ?? track.id} initial={{ opacity: 0, scale: 1.08 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ type: "spring", stiffness: 180, damping: 26 }} className="absolute inset-0">
+                {/* the player bar's own copy first, which is here already, then the big one over it */}
+                <Artwork src={track.artwork} alt={track.title} className="size-full" />
+                {src !== track.artwork && <SharpCover src={src} />}
+              </motion.div>
+            </AnimatePresence>
+          </motion.div>
+          <span aria-hidden className="absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_var(--ring)]" />
+        </motion.div>
+      )}
+    </div>
+  );
+}
+
+export function SongName({ track }: { track: Track }) {
   const openArtist = (id: string) => {
     useView.getState().closeFullscreen();
     navigate({ name: "artist", id });
   };
-
+  const long = track.title.length > 26;
   return (
-    <div ref={box} className="relative h-full min-w-0 flex-1">
-      <EnergyProbe />
-      {room.width > 0 && (
-        <>
-          <Rings x={at.x + at.size / 2} y={at.y + at.size / 2} size={at.size} playing={playing} />
-
-          <motion.div
-            className="absolute z-[1]"
-            style={{ left: at.x, top: at.y, width: at.size, height: at.size }}
-            animate={{ scale: forward ? 1 : 0.86 }}
-            transition={{ type: "spring", stiffness: 210, damping: 22, mass: 0.9 }}
-          >
-            <div
-              className={cn(
-                "relative size-full animate-float overflow-hidden rounded-[22px] transition-shadow duration-700",
-                forward
-                  ? "shadow-[0_40px_90px_-20px_rgb(0_0_0/calc(0.75*var(--shadow-k))),0_0_0_1px_rgb(255_255_255/0.08)]"
-                  : "shadow-[0_16px_40px_-16px_rgb(0_0_0/calc(0.6*var(--shadow-k))),0_0_0_1px_rgb(255_255_255/0.08)]",
-              )}
-            >
-              <AnimatePresence mode="popLayout" initial={false}>
-                <motion.div
-                  key={src ?? track.id}
-                  initial={{ opacity: 0, scale: 0.94 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.96 }}
-                  transition={{ type: "spring", stiffness: 180, damping: 24 }}
-                  className="absolute inset-0"
-                >
-                  <Artwork src={src} alt={track.title} className="size-full" />
-                </motion.div>
-              </AnimatePresence>
-              {playing && <ScanLine height={Math.round(at.size * 0.13)} />}
-            </div>
-          </motion.div>
-
-          <AnimatePresence>
-            {details && (
-              <motion.div
-                key="details"
-                className="pointer-events-none absolute inset-0 z-[2]"
-                exit={{ opacity: 0, filter: "blur(6px)" }}
-                transition={{ duration: 0.4, ease: EASE }}
-              >
-                {at.gauge && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.9, delay: 0.35, ease: EASE }}
-                    className="pointer-events-auto absolute"
-                    style={{ ...at.gauge, width: GAUGE, height: GAUGE }}
-                  >
-                    <FinishGauge track={track} size={GAUGE} style={{ left: 0, top: 0 }} />
-                  </motion.div>
-                )}
-                {at.roomy && (
-                  <>
-                    <Pin x={at.pins.bass.x} y={at.pins.bass.y} />
-                    <Pin x={at.pins.stream.x} y={at.pins.stream.y} delay={1} />
-                    {loudness !== null && <Pin x={at.pins.loudness.x} y={at.pins.loudness.y} delay={0.5} />}
-                    <LeaderLines paths={lines} />
-                    <LiveBassCallout
-                      delay={0.45}
-                      style={{ left: at.right, top: at.bassTop }}
-                      icon={<AudioLines className="size-4" />}
-                      note={playing ? "live, as it plays" : "when it plays"}
-                    />
-                    {loudness !== null && (
-                      <Callout
-                        delay={0.6}
-                        style={{ right: room.width - at.left, top: at.loudnessTop }}
-                        icon={<Activity className="size-4" />}
-                        title={`Loudness ${signed(loudness)} dB`}
-                        note={!pure && levelling ? "levelled for you" : "as it was mastered"}
-                      />
-                    )}
-                    <Callout
-                      delay={0.75}
-                      style={{ left: at.right, top: at.streamTop }}
-                      icon={quality ? <RadioTower className="size-4" /> : <LoaderCircle className="size-4 animate-spin" />}
-                      title={quality === "local" ? "Your own file" : quality ? `${codecName(quality)} ${quality.kbps} kbps` : "Stream"}
-                      note={quality === "local" ? "plays as it is" : kHz ? `${kHz} kHz stream` : "checking…"}
-                    />
-                  </>
-                )}
-              </motion.div>
+    <div className="tile flex flex-col justify-center overflow-hidden px-6" style={{ height: SONG_H }}>
+      <h2 key={track.id} title={track.title} className={cn("truncate pb-[0.08em] font-display font-bold leading-[1.1] tracking-[-0.04em]", long ? "text-[25px]" : "text-[32px]")}>
+        {track.title}
+      </h2>
+      <div className="mt-1 truncate text-[15px] font-medium text-ink-2">
+        {track.artists.map((artist, i) => (
+          <Fragment key={i}>
+            {i > 0 && ", "}
+            {artist.id ? (
+              <button onClick={() => openArtist(artist.id!)} className="transition-colors hover:text-ink hover:underline hover:underline-offset-2">
+                {artist.name}
+              </button>
+            ) : (
+              artist.name
             )}
-          </AnimatePresence>
+          </Fragment>
+        ))}
+        {track.album?.title && track.album.title !== track.title && <span className="text-ink-3">, from {track.album.title}</span>}
+      </div>
+    </div>
+  );
+}
 
-          {/* the song */}
-          <div className="absolute text-center" style={{ left: at.x, top: at.y + at.size + 30, width: at.size }}>
-            <div className="flex items-center justify-center gap-2">
-              <h2 key={track.id} title={track.title} className="min-w-0 animate-blur-in truncate font-display text-[26px] font-bold leading-tight tracking-[-0.035em]">
-                {track.title}
-              </h2>
-              <LikeButton track={track} size="size-5" className="shrink-0 text-ink-2" />
-            </div>
-            <div className="mt-1 truncate text-[14.5px] font-semibold text-ink-2">
-              {track.artists.map((artist, i) => (
-                <Fragment key={i}>
-                  {i > 0 && ", "}
-                  {artist.id ? (
-                    <button onClick={() => openArtist(artist.id!)} className="transition-colors hover:text-ink hover:underline hover:underline-offset-2">
-                      {artist.name}
-                    </button>
-                  ) : (
-                    artist.name
-                  )}
-                </Fragment>
-              ))}
-              {track.album?.title && track.album.title !== track.title && <span className="text-ink-3"> · {track.album.title}</span>}
-            </div>
-          </div>
-        </>
-      )}
+/** "+2.1" or "−4.0" */
+export const signed = (db: number) => `${db > 0 ? "+" : db < 0 ? "−" : ""}${Math.abs(db).toFixed(1)}`;
+
+function Reading({ value, unit, name, title }: { value: string; unit?: string; name: string; title?: string }) {
+  return (
+    <Tile label={name} className="flex flex-1 flex-col justify-center px-4">
+      <span title={title} className="truncate font-display text-[20px] font-semibold leading-tight tracking-[-0.03em] tabular-nums">
+        {value}
+        {unit && <small className="ml-1 text-[12.5px] font-medium tracking-normal text-ink-2">{unit}</small>}
+      </span>
+      <span className="mt-0.5 truncate text-[12px] font-medium text-ink-2">{name}</span>
+    </Tile>
+  );
+}
+
+/** the bass, read live as it plays: only this re-renders with it */
+function LiveBass() {
+  const { bass } = useLiveLevels(8);
+  return <Reading value={`${Math.round(bass * 100)}`} unit="%" name="Bass" title="How loud the low end is, 30 to 250 Hz" />;
+}
+
+export function Readings({ track }: { track: Track }) {
+  const quality = useStreamQuality(track);
+  const loudness = useLoudness(track);
+  const rate = useFinishRate(track);
+  const levelled = useSettings((s) => !s.pureSound && s.levelling);
+  const kHz = quality && quality !== "local" && quality.sampleRate > 0 ? Number((quality.sampleRate / 1000).toFixed(1)) : null;
+  return (
+    <div className="flex gap-2" style={{ height: READINGS_H }}>
+      <Reading
+        value={rate ? `${Math.round(rate.rate * 100)}` : rate === null ? "New" : "…"}
+        unit={rate ? "%" : undefined}
+        name="Finished"
+        title={rate ? `${rate.finished} of the ${rate.plays} times you played it` : undefined}
+      />
+      <LiveBass />
+      {loudness !== null && <Reading value={signed(loudness)} unit="dB" name={levelled ? "Loudness, levelled" : "Loudness"} title="How loud the song is mastered, against YouTube's reference level" />}
+      <Reading value={quality === "local" ? "Your file" : quality ? String(quality.kbps) : "…"} unit={quality && quality !== "local" ? "kbps" : undefined} name={quality && quality !== "local" ? `${codecName(quality)}${kHz ? `, ${kHz} kHz` : ""}` : "Stream"} />
     </div>
   );
 }

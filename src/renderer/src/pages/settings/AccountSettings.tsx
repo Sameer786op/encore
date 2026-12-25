@@ -38,7 +38,7 @@ function playlistLine(p: SyncedPlaylistInfo): string {
 }
 
 const pill = "glass-control pressable inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium hover:brightness-125 disabled:opacity-60";
-const accentPill = "pressable inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-[13px] font-semibold text-on-accent hover:brightness-110 disabled:opacity-70";
+const accentPill = "pressable inline-flex items-center gap-1.5 rounded-full chrome px-4 py-1.5 text-[13px] font-semibold hover:brightness-105 disabled:opacity-70";
 
 function Way({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (

@@ -2,6 +2,7 @@
 // screenshots for a visual check. Usage: node scripts/screenshots.mjs <output folder>
 import { _electron as electron } from "playwright-core";
 import { mkdirSync } from "node:fs";
+import { goTo, goToPlaylist } from "./nav.mjs";
 
 const outDir = process.argv[2];
 mkdirSync(outDir, { recursive: true });
@@ -80,17 +81,17 @@ await win.keyboard.press("Control+a");
 await win.keyboard.type("Test mix");
 await win.keyboard.press("Enter");
 await win.waitForTimeout(1200);
-await win.locator("aside button", { hasText: "Test mix" }).click();
+await goToPlaylist(win, "Test mix");
 await win.waitForTimeout(1500);
 await shot("08-playlist");
 
 step("liked songs");
-await win.locator("aside button", { hasText: "Liked Songs" }).click();
+await goTo(win, "Liked Songs");
 await win.waitForTimeout(1500);
 await shot("09-liked");
 
 step("home again");
-await win.locator("aside button", { hasText: "Home" }).click();
+await goTo(win, "Home");
 await win.waitForTimeout(2000);
 await shot("10-home-after");
 

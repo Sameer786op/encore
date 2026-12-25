@@ -73,7 +73,7 @@ function PlaylistsTab({ query, sort }: { query: string; sort: PlaylistSort }) {
       {!query.trim() && (
         <button
           onClick={() => openModal({ kind: "create-playlist" })}
-          className="pressable m-2.5 grid aspect-square place-items-center rounded-[18px] border border-dashed border-white/15 text-ink-2 transition-colors duration-300 hover:border-[rgb(var(--accent-rgb)/0.55)] hover:bg-[rgb(var(--accent-rgb)/0.05)] hover:text-ink"
+          className="pressable m-1 grid aspect-square place-items-center rounded-[18px] border border-dashed border-white/15 text-ink-2 transition-colors duration-300 hover:border-white/40 hover:bg-white/[0.04] hover:text-ink"
         >
           <span className="flex flex-col items-center gap-2 font-display text-[13.5px] font-semibold tracking-[-0.015em]">
             <Plus className="size-7" strokeWidth={1.5} />
@@ -146,9 +146,9 @@ export function LibraryPage() {
   const empty = (tab === "albums" && snapshot.albums.length === 0) || (tab === "artists" && snapshot.artists.length === 0);
 
   return (
-    <div className="px-8 pb-16 pt-[68px]">
+    <div className="px-6 pb-10 pt-[68px]">
       <div className="flex items-end justify-between">
-        <PageTitle eyebrow="Your music" title="Your Library" />
+        <PageTitle title="Your Library" />
         <PillButton icon={<Plus className="size-4" />} onClick={() => openModal({ kind: "create-playlist" })}>
           New playlist
         </PillButton>
@@ -408,9 +408,9 @@ export function HistoryPage() {
   }, [history, shown]);
 
   return (
-    <div className="px-8 pb-16 pt-[68px]">
+    <div className="px-6 pb-10 pt-[68px]">
       <div className="flex items-end justify-between">
-        <PageTitle eyebrow="History" title="Recently played" />
+        <PageTitle title="Recently played" />
         {history.length > 0 && (
           <PillButton
             icon={<Trash2 className="size-4" />}

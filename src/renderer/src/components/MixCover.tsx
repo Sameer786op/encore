@@ -5,11 +5,10 @@ import { cn } from "@/lib/cn";
 import { MoodShard } from "./MoodPicker";
 
 // A mood mix is the glossy shard in its mood's colours over a dark plate lit
-// by them. A daily mix is its lead artist in black and white, lit from behind
-// in the mix's own colour, with the mix number set large. Both have grain, like
-// the rest of Ember & Moss, and stay dark in both modes: they're pictures.
+// by them. A daily mix is its lead artist, lit in the mix's own colour, with the
+// mix number set large. Both stay dark in both themes: they're pictures.
 
-/** each daily mix's light, starting from the signature ember */
+/** each daily mix's light, one after another */
 const HUES = [18, 42, 84, 330, 262, 190];
 
 export function mixHue(id: string): number {
@@ -25,7 +24,7 @@ export function MixCover({ mix, className, live }: { mix: DailyMix; className?: 
 /** the small label in a cover's top corner, after a dot of its colour */
 function CoverLabel({ children, color }: { children: string; color: string }) {
   return (
-    <div className="absolute left-[7cqw] top-[7cqw] flex items-center gap-[2.6cqw] text-[5.6cqw] font-semibold uppercase tracking-[0.2em] text-snow/80">
+    <div className="absolute left-[7cqw] top-[7cqw] flex items-center gap-[2.6cqw] text-[7cqw] font-semibold text-snow/85">
       <span className="size-[3.4cqw] rounded-full" style={{ background: color, boxShadow: `0 0 4cqw ${color}` }} />
       {children}
     </div>
@@ -44,7 +43,6 @@ function MoodCover({ mood, className, live }: { mood: Mood; className?: string; 
         <MoodShard mood={mood} className="block size-full" />
       </div>
       <div className="absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.62),transparent_52%)]" />
-      <span aria-hidden className="grain absolute inset-0" style={{ opacity: 0.35 }} />
       <CoverLabel color={light}>Mood mix</CoverLabel>
       <div className="absolute inset-x-[7cqw] bottom-[6cqw] font-display text-[15cqw] font-bold leading-[0.92] tracking-[-0.045em] text-snow">{mood.name}</div>
     </div>
@@ -70,15 +68,14 @@ function DailyMixCover({ mix, className }: { mix: DailyMix; className?: string }
             if (img?.complete && img.naturalWidth > 0 && shown !== photo) setShown(photo);
           }}
           onLoad={() => setShown(photo)}
-          className={cn("absolute inset-0 size-full object-cover object-[50%_25%] brightness-[0.82] contrast-125 grayscale transition-opacity duration-700", shown === photo ? "opacity-100" : "opacity-0")}
+          className={cn("absolute inset-0 size-full object-cover object-[50%_25%] transition-opacity duration-700", shown === photo ? "opacity-100" : "opacity-0")}
         />
       )}
       {/* the rim light, and a dark floor for the number */}
       <div
         className="absolute inset-0"
-        style={{ background: `radial-gradient(75% 62% at 100% 100%, hsl(${hue} 95% 56% / 0.85), transparent 70%), radial-gradient(52% 42% at 0% 0%, hsl(${(hue + 28) % 360} 90% 62% / 0.22), transparent 70%), linear-gradient(to top, rgb(0 0 0 / 0.66), transparent 55%)` }}
+        style={{ background: `radial-gradient(70% 58% at 100% 100%, hsl(${hue} 90% 52% / 0.6), transparent 70%), linear-gradient(to top, rgb(0 0 0 / 0.72), transparent 58%)` }}
       />
-      <span aria-hidden className="grain absolute inset-0" style={{ opacity: 0.35 }} />
       <CoverLabel color={glow}>Daily mix</CoverLabel>
       <div className="absolute bottom-[3cqw] left-[6cqw] font-display text-[36cqw] font-bold leading-[0.85] tracking-[-0.06em] text-snow">{number}</div>
     </div>

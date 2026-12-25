@@ -120,7 +120,7 @@ export function SharePanel({ data, png, url, onClose }: { data: Rewind; png: Uin
         <img src={url} alt="The picture to share" draggable={false} className="h-[min(68vh,640px)] w-auto rounded-[22px] shadow-[0_30px_80px_-30px_rgb(0_0_0/0.9),0_0_0_1px_rgb(255_255_255/0.1)]" />
 
         <div className="w-[360px]">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-snow/55">Share</div>
+          <div className="text-[14px] font-semibold text-snow/65">Share</div>
           <h2 className="mt-2 font-display text-[30px] font-bold leading-[1.05] tracking-[-0.04em]">Post it to your Instagram story</h2>
 
           <div className="mt-6 flex items-center gap-5">

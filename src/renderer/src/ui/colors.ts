@@ -12,6 +12,7 @@ export interface AccentPreset {
 }
 
 export const ACCENTS: AccentPreset[] = [
+  { id: "mercury", name: "Silver", color: "#eef1f7", logo: ["#ffffff", "#8f99ad"], ramp: ["#f5f7fb", "#aab4c8", "#66718a"] },
   { id: "ember", name: "Ember", color: "#ff5a1f", logo: ["#ffb35c", "#ff4d14"], ramp: ["#ff5a1f", "#ffc23d", "#93d920"] },
   { id: "encore", name: "Ruby", color: "#fa2d48" },
   { id: "sunset", name: "Sunset", color: "#ff7a1a" },
@@ -47,6 +48,8 @@ export function mix(a: Rgb, b: Rgb, amount: number): Rgb {
 
 const WHITE: Rgb = [255, 255, 255];
 const BLACK: Rgb = [0, 0, 0];
+/** the words and icons on polished metal */
+const INK: Rgb = [10, 11, 14];
 
 function luminance([r, g, b]: Rgb): number {
   const lin = (v: number) => {
@@ -72,7 +75,7 @@ function readable(color: Rgb, background: Rgb, minimum: number): Rgb {
 export interface AccentShades {
   /** buttons, highlights and links */
   accent: string;
-  /** the accent as text: deepened on Moss (or lifted on Ember) until it reads at 4.5:1 or better */
+  /** the accent as text: deepened on silver (or lifted on black) until it reads at 4.5:1 or better */
   ink: string;
   /** a lighter partner for gradients */
   light: string;
@@ -82,27 +85,35 @@ export interface AccentShades {
   rgb: string;
   /** white or near-black, whichever reads better on the accent */
   onAccent: string;
-  /** the logo's gradient, top to bottom */
-  logo: [string, string, string];
   /** the signature gradient for meters, the seek bar and gradient text, start to end */
   ramp: [string, string, string];
+  /** polished metal in this colour, five stops of light and shade; silver when the accent is */
+  chrome: [string, string, string, string, string];
+  /** what lights a dark plate from its corners (the highlights, their share picture): the gradient, or steel for
+   *  silver, whose own near-white would wash the words out */
+  glow: [string, string, string];
+  /** switches, whose white knob has to show against them */
+  steel: string;
 }
+
+const SILVER: [string, string, string, string, string] = ["#cfd5e0", "#ffffff", "#b4bccb", "#98a2b5", "#f4f6fa"];
 
 // roughly what sits behind the accent in each theme
 const DARK_SURFACE: Rgb = [24, 24, 28];
-const LIGHT_SURFACE: Rgb = [242, 242, 247];
+const LIGHT_SURFACE: Rgb = [246, 247, 250];
 
-export function accentShades(color: string, theme: "dark" | "light", logo?: [string, string], ramp?: [string, string, string]): AccentShades {
+export function accentShades(color: string, theme: "dark" | "light", ramp?: [string, string, string]): AccentShades {
   const base = parseHex(color) ?? parseHex(DEFAULT_ACCENT.color)!;
   const surface = theme === "light" ? LIGHT_SURFACE : DARK_SURFACE;
   // the accent is also used for text and small icons, so it must stand out from the window
   const accent = readable(base, surface, 2.6);
   const onAccent = contrast(WHITE, accent) >= 3 ? "#ffffff" : "#16161a";
   const light = mix(accent, WHITE, 0.32);
-  // the gradient's bright end (lime, amber) would vanish on Moss, so each stop is deepened until it shows
+  // the gradient's bright end (lime, amber) would vanish on silver, so each stop is deepened until it shows
+  const silver = color.toLowerCase() === ACCENTS[0].color;
   const stops: Rgb[] = ramp ? ramp.map((c) => parseHex(c) ?? accent) : [accent, mix(accent, light, 0.5), light];
-  // Moss's page is a little darker than the glass, so text aims above 4.5:1 against the glass
-  const ink = readable(base, surface, theme === "light" ? 5.2 : 4.5);
+  // the light page is a little darker than its panes, so text aims above 4.5:1 against them
+  const ink = readable(base, surface, theme === "light" ? 5.6 : 4.5);
   return {
     accent: toHex(accent),
     ink: toHex(ink),
@@ -110,8 +121,10 @@ export function accentShades(color: string, theme: "dark" | "light", logo?: [str
     deep: toHex(mix(accent, BLACK, 0.35)),
     rgb: accent.map(Math.round).join(" "),
     onAccent,
-    logo: logo ? [logo[0], toHex(mix(parseHex(logo[0])!, parseHex(logo[1])!, 0.5)), logo[1]] : [toHex(mix(base, WHITE, 0.3)), toHex(base), toHex(mix(base, BLACK, 0.22))],
     ramp: stops.map((c) => toHex(readable(c, surface, 2))) as [string, string, string],
+    glow: silver ? ["#59627a", "#454d61", "#2f3648"] : (stops.map((c) => toHex(readable(c, surface, 2))) as [string, string, string]),
+    chrome: silver ? SILVER : [toHex(mix(base, WHITE, 0.42)), toHex(mix(base, WHITE, 0.86)), toHex(readable(mix(base, WHITE, 0.2), INK, 4.5)), toHex(readable(mix(base, BLACK, 0.16), INK, 4.5)), toHex(mix(base, WHITE, 0.62))],
+    steel: silver ? (theme === "light" ? "#3c4250" : "#76819b") : toHex(accent),
   };
 }
 

@@ -26,7 +26,7 @@ function QueueRow({ item, current, playing, onRemove, fixed }: { item: QueueItem
       className={cn(
         "group flex items-center gap-3 rounded-[14px] px-2 py-1.5 transition-colors duration-200",
         // the playing song lit in the accent from the left, as in the track lists
-        current ? "bg-[linear-gradient(90deg,rgb(var(--accent-rgb)/0.16),rgb(var(--accent-rgb)/0.03)_60%,transparent)] shadow-[inset_0_0_0_1px_rgb(var(--accent-rgb)/0.16)]" : "hover:bg-white/[0.06]",
+        current ? "bg-[var(--row-on)]" : "hover:bg-white/[0.06]",
       )}
     >
       <Artwork src={item.track.artwork} className="size-10 rounded-[10px] shadow-[0_0_0_1px_var(--ring),0_4px_10px_-4px_rgb(0_0_0/calc(0.5*var(--shadow-k)))]" />
@@ -91,11 +91,11 @@ export function QueuePanel() {
           animate={{ opacity: 1, x: 0, scale: 1 }}
           exit={{ opacity: 0, x: 48, scale: 0.98, transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] } }}
           transition={{ type: "spring", stiffness: 340, damping: 34, mass: 0.9 }}
-          className="absolute bottom-2 right-2 top-[52px] z-30 w-[352px]"
+          className="pointer-events-auto absolute bottom-[calc(var(--dock)+4px)] right-3 top-[60px] z-30 w-[352px]"
         >
-          <LiquidGlass as="aside" area="player" radius={22} sheen className="flex h-full flex-col">
+          <LiquidGlass as="aside" area="player" radius={28} sheen className="flex h-full flex-col">
             <div className="flex items-center justify-between pb-2 pl-5 pr-3 pt-3.5">
-              <h2 className="font-display text-[18px] font-bold tracking-[-0.03em]">Playing Next</h2>
+              <h2 className="font-display text-[18px] font-bold tracking-[-0.03em]">Queue</h2>
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={saveAsPlaylist}
@@ -133,7 +133,7 @@ export function QueuePanel() {
             <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3 [mask-image:linear-gradient(to_bottom,transparent,black_8px,black_calc(100%_-_14px),transparent)]">
               {current ? (
                 <>
-                  <div className="px-2 pb-2 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-ink-3">Now playing</div>
+                  <div className="px-2 pb-2 pt-1 text-[12.5px] font-semibold text-ink-2">Now playing</div>
                   <QueueRow item={current} current playing={status === "playing"} />
                 </>
               ) : (
@@ -144,7 +144,7 @@ export function QueuePanel() {
                 <>
                   <div className="mt-4 flex items-center justify-between px-2 pb-1.5">
                     <div className="min-w-0">
-                      <div className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-ink-3">Next up</div>
+                      <div className="text-[12.5px] font-semibold text-ink-2">Next up</div>
                       {queue.context && <div className="truncate text-[11.5px] text-ink-3">From {queue.context.label}</div>}
                     </div>
                     {!guest && (
