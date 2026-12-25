@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vyse Music, a free music player for Windows</title>
+    <meta name="description" content="Vyse Music is a free, open-source music player for Windows. Search any song and press play, and keep your playlists from Spotify, YouTube Music and Apple Music in one place." />
+    <meta name="theme-color" content="#000000" />
+    <link rel="icon" href="site/icon.png" />
+    <link rel="stylesheet" href="site/page.css" />
+  </head>
+  <body>
+    <main>
+      <section class="sea">
+        <video src="site/sea.mp4" poster="site/sea.jpg" autoplay muted loop playsinline aria-hidden="true" tabindex="-1"></video>
+        <div>
+          <h1>Vyse Music plays it all.</h1>
+          <p>A free music player for Windows. Search any song and press play, and keep your playlists from Spotify, YouTube Music and Apple Music in one place.</p>
+          <div class="go">
+            <a class="button" href="https://github.com/Sameer786op/encore/releases/latest">Download for Windows</a>
+            <a class="plain" href="https://github.com/Sameer786op/encore">See the code on GitHub</a>
+          </div>
+        </div>
+      </section>
+
+      <div class="wide">
+        <img class="shot" src="screenshots/home.jpg" width="1440" height="900" alt="Vyse Music's Home: album covers standing on a sea of liquid metal" />
+      </div>
+
+      <section class="pair">
+        <div>
+          <h2>Full screen, the song takes over</h2>
+          <p>Lyrics follow along line by line, the next songs wait at the side, and Spatial Audio and 8D open the sound up on headphones.</p>
+        </div>
+        <img class="shot" src="screenshots/now-playing.jpg" width="1440" height="900" loading="lazy" alt="The full-screen player" />
+      </section>
+
+      <section class="pair turned">
+        <div>
+          <h2>Your playlists come with you</h2>
+          <p>Connect an account or paste a link, and your playlists turn up here and stay up to date. The music files on your computer play too.</p>
+        </div>
+        <img class="shot" src="screenshots/library.jpg" width="1440" height="900" loading="lazy" alt="The library, with playlists, albums and artists" />
+      </section>
+
+      <section class="pair">
+        <div>
+          <h2>Know when your artists put something out</h2>
+          <p>Vyse Music looks for new releases from the artists you play, and tells you when there is one.</p>
+        </div>
+        <img class="shot" src="screenshots/artists.jpg" width="1440" height="900" loading="lazy" alt="Artists on Vyse Music's Home" />
+      </section>
+
+      <section class="words">
+        <h2>Listen with friends</h2>
+        <p>Start a Jam and send its code. Everyone hears the same song at the same moment, each on their own computer.</p>
+      </section>
+
+      <section class="words" id="google">
+        <h2>Signing in with Google</h2>
+        <p>Signing in is up to you. If you do, Google shares your name, email address and profile picture, and Vyse Music uses them to show who's signed in. They're kept on your computer and sent to nobody. Vyse Music has no server of its own.</p>
+        <p><a href="privacy.html">Read the privacy policy</a></p>
+      </section>
+
+      <section class="words last">
+        <h2>Free, and it stays free</h2>
+        <div class="go">
+          <a class="button" href="https://github.com/Sameer786op/encore/releases/latest">Download for Windows</a>
+        </div>
+        <small>Windows may say it protected your PC, because Vyse Music isn't signed with a paid certificate. Choose More info, then Run anyway.</small>
+      </section>
+    </main>
+    <footer>
+      <span>Vyse Music is an independent open-source project. It isn't made by or connected with Google, YouTube, Spotify or Apple.</span>
+      <a href="privacy.html">Privacy policy</a>
+      <a href="https://github.com/Sameer786op/encore">GitHub</a>
+      <a href="https://github.com/Sameer786op/encore/issues">Ask a question</a>
+    </footer>
+    <script>
+      // someone who asked for less motion gets the still picture
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.querySelector("video").removeAttribute("autoplay"), document.querySelector("video").pause();
+    </script>
+  </body>
+</html>

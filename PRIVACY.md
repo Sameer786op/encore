@@ -1,8 +1,17 @@
 # Vyse Music privacy policy
 
-*Last updated: October 25, 2026*
+*Last updated: December 25, 2026*
 
-Vyse Music is a free music player that runs on your own computer. It has no accounts of its own, no servers, no ads and no analytics. Nobody behind Vyse Music can see what you listen to.
+Vyse Music is a free music player that runs on your own computer. It has no servers, no ads and no analytics. Nobody behind Vyse Music can see who you are or what you listen to.
+
+## Signing in with Google
+
+You can sign in with your Google account, or skip it: everything else works the same. You sign in on Google's own page, in your own browser, so your password never reaches Vyse Music.
+
+- **What Google shares:** your name, email address and profile picture. Vyse Music doesn't ask for anything else from this sign-in.
+- **What it's for:** showing your name and picture in the app, and which account you're signed in with.
+- **Where it's kept:** only on your computer, encrypted with your Windows account. It isn't sent to anyone, sold, or used for ads. Your picture is loaded from Google when it's shown.
+- **Deleting it:** choose **Sign out** from your picture at the top of the app, and it's deleted from your computer. You can also remove Vyse Music at [myaccount.google.com/connections](https://myaccount.google.com/connections).
 
 ## What stays on your computer
 
@@ -12,14 +21,15 @@ Your library, playlists, liked songs, listening history, settings and anything y
 
 To work, Vyse Music asks these services for things, the same way a web browser would. They see your IP address and what was asked for, under their own privacy policies.
 
-- **YouTube Music**, to search, show artwork and play songs. Playback never uses your Google account, even if you connect it below.
+- **YouTube Music**, to search, show artwork and lyrics, and play songs. If you connect your YouTube Music account (below), songs can also play through that account.
 - **LRCLIB** (lrclib.net), to find lyrics for the song that's playing. It is sent the song's title, artist, album and length.
 - **Playlist links you paste** from Spotify, YouTube Music or Apple Music, to read the list of songs on that public page.
 - **GitHub**, to look for new versions of Vyse Music. The Microsoft Store version doesn't do this; the Store updates it.
 
-Only if you turn them on in Settings:
+Only if you use them:
 
-- **Spotify, YouTube Music or Apple Music**, if you connect them under Connected accounts. You sign in on their own page, in a window from Vyse Music (Spotify and Apple Music) or in your own browser (YouTube Music, on Google's page for signing in a TV, where Google calls it "YouTube on TV"); your password goes only to them. The sign-in is kept on your computer, separately for each service (YouTube Music's encrypted with your Windows account), and Vyse Music uses it only to read your playlists, liked songs and the artists you follow. It never changes anything on your account. Disconnecting deletes that sign-in from your computer; for YouTube Music you can also remove "YouTube on TV" under Security in your Google account, though that may sign out a TV you watch YouTube on too. Song titles from Spotify and Apple Music playlists are searched on YouTube Music to find each song, as with imports.
+- **Spotify, YouTube Music or Apple Music**, if you connect them under Connected accounts. This is separate from signing in with Google above. You sign in on their own page, in your own browser (Spotify and YouTube Music, where Google calls it "YouTube on TV") or in a window from Vyse Music (Apple Music); your password goes only to them. The sign-in is kept on your computer (Spotify's and YouTube Music's encrypted with your Windows account), and Vyse Music uses it to read your playlists, liked songs and the artists you follow, and, with YouTube Music, to play songs. It never changes your playlists or likes there. Disconnecting deletes that sign-in from your computer; for YouTube Music you can also remove "YouTube on TV" in your Google account, though that may sign out a TV you watch YouTube on too. Song titles from Spotify and Apple Music playlists are searched on YouTube Music to find each song, as with imports.
+- **Jam**, when you listen together. Your computer connects to the other people in the Jam, who can then see your IP address, the songs in the Jam and the name you give yourself. To find each other, and when a direct connection isn't possible, messages pass through public relays, scrambled so that only people with the Jam's code can read them.
 - **Last.fm** or **ListenBrainz**, which are sent the songs you play, using the account you connect.
 - **Discord**, which shows what you're playing on your Discord profile. This goes to the Discord app on your computer.
 
