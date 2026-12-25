@@ -346,6 +346,30 @@
   }
 }
 
+/* a dialog stands clear of YouTube's own player, which may have nothing on top of it (OfficialTile.tsx) */
+@utility beside-tile {
+  padding-left: var(--tile-left, 0px);
+  padding-right: var(--tile-right, 0px);
+}
+
+/* the welcome screen has gone: the strip and the player come in from their edges, once */
+@keyframes from-above {
+  from {
+    transform: translateY(-90px);
+  }
+}
+@keyframes from-below {
+  from {
+    transform: translateY(150px);
+  }
+}
+[data-arriving] header {
+  animation: from-above 0.9s 0.25s var(--ease-out-expo) backwards;
+}
+[data-arriving] footer[data-pane="player"] {
+  animation: from-below 1s 0.35s var(--ease-out-expo) backwards;
+}
+
 /* the little bars next to the song that is playing */
 @keyframes eq-bounce {
   0%,
@@ -387,6 +411,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  [data-arriving] header,
+  [data-arriving] footer[data-pane="player"],
   .eq-bar,
   .skeleton,
   .animate-float,

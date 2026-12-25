@@ -5,6 +5,7 @@ import type { AccountService, Track } from "@shared/types";
 import { ACCOUNT_NAMES } from "@shared/types";
 import { artistNames, formatTime } from "@/lib/format";
 import { Artwork } from "./Artwork";
+import { ConnectYouTube } from "./ConnectYouTube";
 import { Toggle } from "./common";
 import { useLibrary } from "@/library/store";
 import { navigate } from "@/nav/store";
@@ -20,7 +21,7 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
 
   return (
     <motion.div
-      className="fixed inset-0 z-40 grid place-items-center bg-black/45 moss:bg-black/20"
+      className="beside-tile fixed inset-0 z-40 grid place-items-center bg-black/45 moss:bg-black/20"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -203,6 +204,8 @@ function ModalBody({ modal, close }: { modal: ModalState; close: () => void }) {
       );
     case "disconnect-account":
       return <DisconnectAccount service={modal.service} playlists={modal.playlists} close={close} />;
+    case "connect-youtube":
+      return <ConnectYouTube song={modal.song} official={modal.official} onNotNow={modal.onNotNow} close={close} />;
   }
 }
 

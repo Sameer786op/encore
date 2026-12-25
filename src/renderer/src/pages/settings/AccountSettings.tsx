@@ -1,15 +1,15 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, Copy, ExternalLink, FileArchive, Import, Link2, LoaderCircle, RefreshCw } from "lucide-react";
+import { ChevronDown, ExternalLink, FileArchive, Import, Link2, LoaderCircle, RefreshCw } from "lucide-react";
 import type { AccountService, AccountStatus, SyncedPlaylistInfo } from "@shared/types";
 import { ACCOUNT_NAMES, ACCOUNT_SERVICES } from "@shared/types";
+import { connectAccount } from "@/accounts/connect";
 import { useAccounts } from "@/accounts/store";
 import { Toggle } from "@/components/common";
 import { ServiceIcon } from "@/components/ServiceIcon";
 import { plural, timeAgo } from "@/lib/format";
 import { navigate } from "@/nav/store";
 import { openModal } from "@/ui/modal";
-import { toast } from "@/ui/toast";
 import { cn } from "@/lib/cn";
 import { Card } from "./parts";
 import { needsSpotifyApp, SpotifyAppSetup, useSpotifyApp, type SpotifyApp } from "./SpotifyAppSettings";
@@ -94,15 +94,9 @@ function AccountRow({ account, spotifyApp }: { account: AccountStatus; spotifyAp
     </button>
   );
 
-  const connect = async () => {
-    if (await window.encore.accounts.connect(service)) toast(`${name} is connected. Your playlists are on their way.`);
-  };
+  // YouTube Music has a card of its own, with the code for your phone
+  const connect = () => (service === "youtube" ? openModal({ kind: "connect-youtube" }) : void connectAccount(service));
   const cancel = () => void window.encore.accounts.cancelConnect(service);
-  const copyCode = (code: string) =>
-    void navigator.clipboard.writeText(code).then(
-      () => toast("Code copied"),
-      () => undefined,
-    );
   const disconnect = () => openModal({ kind: "disconnect-account", service, playlists: account.playlists.filter((p) => p.playlistId).length });
 
   return (
@@ -122,7 +116,7 @@ function AccountRow({ account, spotifyApp }: { account: AccountStatus; spotifyAp
             {noApp ? (
               importSpotify
             ) : account.state === "signed-out" ? (
-              <button onClick={() => void connect()} className={accentPill}>
+              <button onClick={connect} className={accentPill}>
                 Connect again
               </button>
             ) : (
@@ -144,7 +138,7 @@ function AccountRow({ account, spotifyApp }: { account: AccountStatus; spotifyAp
                 Cancel
               </button>
             )}
-            <button onClick={() => void connect()} disabled={connecting} aria-label={`Connect ${name}`} className={accentPill}>
+            <button onClick={connect} disabled={connecting} aria-label={`Connect ${name}`} className={accentPill}>
               {connecting && <LoaderCircle className="size-4 animate-spin" />}
               {connecting ? "Waiting for sign-in" : "Connect"}
             </button>
@@ -173,33 +167,6 @@ function AccountRow({ account, spotifyApp }: { account: AccountStatus; spotifyAp
               Open the page again
             </button>
           </div>
-        </div>
-      )}
-      {connecting && service === "youtube" && (
-        <div className="ml-14 mt-3 rounded-[14px] bg-white/[0.06] px-4 py-3.5">
-          {account.signIn ? (
-            <>
-              <p className="text-[12.5px] leading-relaxed text-ink-2">
-                Google's page is open in your browser. Paste this code there (it's on your clipboard), pick your Google account and click Allow. There's no password to type.
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <span aria-label="Sign-in code" className="mr-2 select-all font-mono text-[22px] font-semibold tracking-[0.14em]">
-                  {account.signIn.code}
-                </span>
-                <button onClick={() => copyCode(account.signIn!.code)} className={pill}>
-                  <Copy className="size-3.5" />
-                  Copy code
-                </button>
-                <button onClick={() => void window.encore.accounts.reopenSignIn(service)} className={pill}>
-                  <ExternalLink className="size-3.5" />
-                  Open the page again
-                </button>
-              </div>
-              <p className="mt-2.5 text-[12px] leading-relaxed text-ink-3">Google calls it "YouTube on TV": that's the sign-in YouTube lets apps like this use.</p>
-            </>
-          ) : (
-            <p className="text-[12.5px] text-ink-3">Getting a sign-in code from Google…</p>
-          )}
         </div>
       )}
       {noApp && <SpotifyByImport connected={account.connected} />}

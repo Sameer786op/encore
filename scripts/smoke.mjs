@@ -5,7 +5,7 @@ import { _electron as electron } from "playwright-core";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { goToPlaylist } from "./nav.mjs";
+import { goToPlaylist, skipWelcome, stopIfRefused } from "./nav.mjs";
 
 const profile = mkdtempSync(join(tmpdir(), "encore-smoke-"));
 const results = [];
@@ -19,8 +19,8 @@ let lastWindow = null;
 
 async function launch() {
   // SMOKE_EXE=release/win-unpacked/Encore.exe tests the packaged app instead of the dev build
-  const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: ["."], cwd: process.cwd() };
-  const app = await electron.launch({ ...target, env: { ...process.env, ENCORE_USER_DATA: profile } });
+  const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: [process.env.SMOKE_APP ?? "."], cwd: process.cwd() };
+  const app = await electron.launch({ ...target, env: { ...process.env, ENCORE_USER_DATA: profile, ENCORE_GOOGLE_CLIENT_ID: "1-smoke.apps.googleusercontent.com" } });
   running.add(app);
   app.on("close", () => running.delete(app));
   const win = await app.firstWindow();
@@ -30,10 +30,10 @@ async function launch() {
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));
   win.on("console", (m) => m.type() === "error" && console.log(`  [renderer] ${m.text()}`));
-  await win.waitForSelector("footer");
+  const welcomed = await skipWelcome(win);
   await win.waitForSelector("h1");
   await win.waitForTimeout(500);
-  return { app, win, errors };
+  return { app, win, errors, welcomed };
 }
 
 /** player state as the UI shows it */
@@ -61,7 +61,8 @@ async function seekToEnd(win) {
 }
 
 try {
-  let { app, win, errors } = await launch();
+  let { app, win, errors, welcomed } = await launch();
+  check("the first time, it welcomes you, and Skip goes in", welcomed);
 
   // 1. search and play through the UI
   await win.keyboard.press("Control+k");
@@ -76,6 +77,7 @@ try {
   await win.locator('[role="row"]').first().dblclick();
   await win.waitForTimeout(5000);
   let s = await state(win);
+  await stopIfRefused(win);
   check("double-click plays the song", s.playing && s.position > 0 && s.title === firstTitle, `"${s.title}" at ${s.position}s`);
   check("Windows media controls know the song", s.title.length > 0);
 
@@ -140,7 +142,8 @@ try {
   check("no uncaught errors in the window", errors.length === 0, errors.slice(0, 2).join(" | "));
   await app.close();
 
-  ({ app, win, errors } = await launch());
+  ({ app, win, errors, welcomed } = await launch());
+  check("after that it opens straight away", !welcomed);
   await win.waitForTimeout(2500);
   const lib = await win.evaluate(() => window.encore.library.get());
   check("liked songs and playlists survive a restart", lib.liked.length === 1 && lib.playlists.some((p) => p.id === playlist.id), `${lib.liked.length} liked, ${lib.playlists.length} playlists`);

@@ -12,6 +12,7 @@ import type {
   ImportOrigin,
   NowPlaying,
   PlayerCommand,
+  ProfileStatus,
   ReleaseItem,
   Rewind,
   ScrobbleService,
@@ -25,6 +26,7 @@ import { isMoodId } from "@shared/moods";
 import { shouldScrobble } from "@shared/scrobbleRules";
 import { AppleProvider } from "./accounts/apple";
 import { GoogleSignIn } from "./accounts/google";
+import { GoogleLogin, isGoogleClientId } from "./accounts/googleLogin";
 import type { AccountAuth, AccountProvider } from "./accounts/provider";
 import { SpotifyProvider } from "./accounts/spotify";
 import { isClientId, SPOTIFY_REDIRECT, SpotifySignIn } from "./accounts/spotifyAuth";
@@ -111,6 +113,7 @@ let scrobbler: Scrobbler;
 let updates: Updater;
 let appearance: Appearance;
 let accounts: AccountSync;
+let login: GoogleLogin;
 let accountWeb: AccountWeb | null = null;
 const discord = new DiscordRpc();
 let discordShowWhenPaused = false;
@@ -138,7 +141,7 @@ const ORIGINS: ImportOrigin[] = ["spotify", "apple", "youtube", "csv", "encore"]
 const inTray = new WeakSet<BrowserWindow>();
 
 function windowState(win: BrowserWindow): WindowState {
-  return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), focused: win.isFocused(), visible: win.isVisible(), inTray: inTray.has(win) };
+  return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), focused: win.isFocused(), visible: win.isVisible(), minimized: win.isMinimized(), inTray: inTray.has(win) };
 }
 
 /** the renderer, at a given view ("" for the main app, "mini" for the mini player) */
@@ -262,6 +265,16 @@ function scheduleHighlights(): void {
   }, next.getTime() - at.getTime());
 }
 
+/** who we are to YouTube's own player, the way it asks of desktop apps: the app's ID as an address */
+const OFFICIAL_PLAYER = "https://www.youtube-nocookie.com";
+const APP_ADDRESS = "https://app.encore.player";
+
+/** YouTube's own player says no (error 153) to an app that doesn't say which one it is; and all it may ask of the computer is full screen */
+function introduceToYouTube(): void {
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${OFFICIAL_PLAYER}/embed/*`] }, (details, answer) => answer({ requestHeaders: { ...details.requestHeaders, Referer: APP_ADDRESS } }));
+  session.defaultSession.setPermissionRequestHandler((_page, permission, answer, details) => answer(details.isMainFrame || permission === "fullscreen"));
+}
+
 function createWindow(show: boolean): BrowserWindow {
   const win = new BrowserWindow({
     title: "Vyse Music",
@@ -313,7 +326,7 @@ function createWindow(show: boolean): BrowserWindow {
   const sendState = () => {
     if (!win.isDestroyed()) win.webContents.send(IPC.windowState, windowState(win));
   };
-  for (const event of ["maximize", "unmaximize", "focus", "blur", "enter-full-screen", "leave-full-screen", "show", "hide"] as const) {
+  for (const event of ["maximize", "unmaximize", "minimize", "restore", "focus", "blur", "enter-full-screen", "leave-full-screen", "show", "hide"] as const) {
     win.on(event as "maximize", sendState);
   }
 
@@ -503,6 +516,30 @@ function setSpotifyApp(value: unknown): SpotifyAppInfo {
   return spotifyApp();
 }
 
+// Vyse Music's own Google app, built into releases the same way
+const GOOGLE_APP = (process.env.ENCORE_GOOGLE_CLIENT_ID ?? import.meta.env.MAIN_VITE_GOOGLE_CLIENT_ID ?? "").trim();
+const GOOGLE_APP_SECRET = (import.meta.env.MAIN_VITE_GOOGLE_CLIENT_SECRET ?? "").trim();
+
+function createLogin(onChange: (status: ProfileStatus) => void): GoogleLogin {
+  return new GoogleLogin({
+    store: {
+      get: () => {
+        const saved = getSetting(db, "profile");
+        return saved ? electronVault.decrypt(saved) : null;
+      },
+      set: (value) => setSetting(db, "profile", value === null ? null : electronVault.encrypt(value)),
+    },
+    clientId: isGoogleClientId(GOOGLE_APP) ? GOOGLE_APP : null,
+    clientSecret: GOOGLE_APP_SECRET || undefined,
+    openPage: (url) => {
+      if (!process.env.ENCORE_NO_BROWSER) void shell.openExternal(url);
+    },
+    onChange,
+    pageUrl: process.env.ENCORE_GOOGLE_PAGE_URL,
+    tokenUrl: process.env.ENCORE_GOOGLE_TOKEN_URL,
+  });
+}
+
 /** the real sign-ins and readers, or the stand-ins automated tests use */
 function accountConnections(): { providers: Record<AccountService, AccountProvider>; auth: Record<AccountService, AccountAuth> } {
   if (process.env.ENCORE_ACCOUNTS_STANDIN) return standinAccounts(process.env.ENCORE_ACCOUNTS_STANDIN);
@@ -543,7 +580,7 @@ function accountConnections(): { providers: Record<AccountService, AccountProvid
       },
       set: (value) => setSetting(db, "accounts.youtube.signIn", value === null ? null : electronVault.encrypt(value)),
     },
-    // Google's page opens in the person's own browser, where they're signed in to Google already; the code is ready to paste
+    // for someone who'd rather not use their phone: Google's page in their own browser, with the code filled in (and on the clipboard, should the page ask for it)
     openPage: ({ code, url }) => {
       if (process.env.ENCORE_NO_BROWSER) return;
       clipboard.writeText(code);
@@ -552,7 +589,7 @@ function accountConnections(): { providers: Record<AccountService, AccountProvid
     create: createYouTube,
   });
   // a connected YouTube Music account with Premium streams at 256 kbps
-  usePremiumAccount(google.client);
+  usePremiumAccount(google.client, () => google.connected);
   return {
     providers: {
       spotify: new SpotifyProvider(spotify.api, (id) => readSpotify({ service: "spotify", kind: "playlist", id }), fetch, process.env.ENCORE_SPOTIFY_API_URL),
@@ -670,8 +707,24 @@ function registerIpc(): void {
   });
   handle(IPC.removeMoment, (trackId: unknown) => library.removeMoment(stringArg(trackId, "song id")));
 
+  handle(IPC.profileGet, () => login.status());
+  handle(IPC.profileSignIn, async () => {
+    const signedIn = await login.signIn();
+    // it finished in the browser: back to where they came from
+    if (signedIn && mainWindow?.isVisible()) mainWindow.focus();
+    return signedIn;
+  });
+  handle(IPC.profileCancel, () => login.cancel());
+  handle(IPC.profileReopen, () => login.reopen());
+  handle(IPC.profileSignOut, () => login.signOut());
+
   handle(IPC.accountsList, () => accounts.list());
-  handle(IPC.accountsConnect, (service: unknown) => accounts.connect(serviceArg(service)));
+  handle(IPC.accountsConnect, async (service: unknown) => {
+    const connected = await accounts.connect(serviceArg(service));
+    // the sign-in finished in the browser: back to where they came from
+    if (connected && mainWindow?.isVisible()) mainWindow.focus();
+    return connected;
+  });
   handle(IPC.accountsCancelConnect, (service: unknown) => accounts.cancelConnect(serviceArg(service)));
   handle(IPC.accountsReopenSignIn, (service: unknown) => accounts.reopenSignIn(serviceArg(service)));
   handle(IPC.accountsDisconnect, (service: unknown, keep: unknown) => accounts.disconnect(serviceArg(service), keep === true));
@@ -966,6 +1019,8 @@ app.whenReady().then(() => {
   scrobbler.onStatus((status) => send(IPC.scrobbleStatusChanged, status));
   updates.onStatus((status) => send(IPC.updateStatusChanged, status));
   accounts.onChange((list) => send(IPC.accountsChanged, list));
+  login = createLogin((status) => send(IPC.profileChanged, status));
+  introduceToYouTube();
   highlights = new Highlights(db, {
     now,
     months: () => history.rewindMonths().map(({ year, month }) => ({ year, month })),

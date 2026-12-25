@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { MotionConfig } from "motion/react";
+import { AnimatePresence, MotionConfig } from "motion/react";
 import { Backdrop } from "@/components/Backdrop";
 import { ContextMenu } from "@/components/ContextMenu";
 import { FullscreenPlayer } from "@/components/FullscreenPlayer";
 import { RewindStory } from "@/rewind/RewindStory";
 import { connectHighlights } from "@/rewind/store";
 import { Modals } from "@/components/Modals";
+import { OfficialTile } from "@/components/OfficialTile";
 import { PlayerBar } from "@/components/PlayerBar";
 import { QueuePanel } from "@/components/QueuePanel";
 import { Sheet } from "@/components/Sheet";
@@ -21,6 +22,7 @@ import { useLibrary } from "@/library/store";
 import { navigate, useNav, type Route } from "@/nav/store";
 import { connectMediaSession } from "@/player/mediaSession";
 import { connectOutputWatch } from "@/player/outputWatch";
+import { setOfficialAway } from "@/player/store";
 import { connectPlayerSync } from "@/player/sync";
 import { connectWaveform } from "@/player/waveform";
 import { useView } from "@/ui/view";
@@ -35,6 +37,9 @@ import { HomePage } from "@/pages/HomePage";
 import { MixPage } from "@/pages/MixPage";
 import { RemotePlaylistPage } from "@/pages/RemotePlaylistPage";
 import { useFeed } from "@/feed/store";
+import { connectDoor, useDoor } from "@/accounts/door";
+import { FirstOpen } from "@/accounts/FirstOpen";
+import { useProfile } from "@/accounts/profile";
 import { useAccounts } from "@/accounts/store";
 import { HistoryPage, LibraryPage, LikedPage, PlaylistPage } from "@/pages/LibraryPages";
 import { MomentsPage } from "@/pages/MomentsPage";
@@ -118,15 +123,15 @@ function useAwake(): boolean {
 const HIDDEN_AFTER_MS = 4000;
 
 /** the sea behind everything, and Home, which is what's written over it */
-function Sea({ home }: { home: boolean }) {
+function Sea({ home, inside }: { home: boolean; inside: boolean }) {
   const { shelves, isNew, refreshing, refresh } = useShelves();
   const id = useSea((s) => s.shelf);
   const shelf = shelves.find((s) => s.id === id) ?? shelves[0];
   const away = useAway();
   return (
     <>
-      <SeaStage shelf={shelf} home={home} />
-      {home && (
+      <SeaStage shelf={shelf} home={home && inside} />
+      {home && inside && (
         <div className={away}>
           <SeaHome shelves={shelves} shelf={shelf} isNew={isNew} refreshing={refreshing} onRefresh={() => void refresh()} />
         </div>
@@ -150,6 +155,9 @@ export default function App() {
   const picture = useSettings(hasPicture);
   const atSea = useAtSea();
   const home = atSea && route.name === "home";
+  const inside = useDoor((s) => s.door === "shut");
+  const welcome = useDoor((s) => s.door === "open");
+  const arriving = useDoor((s) => s.arriving);
 
   useEffect(() => {
     useLibrary.getState().init();
@@ -157,6 +165,8 @@ export default function App() {
     useLocal.getState().init();
     useFeed.getState().init();
     useAccounts.getState().init();
+    useProfile.getState().init();
+    const stopDoor = connectDoor();
     const stopAppearance = connectAppearance();
     const stopUpdates = connectUpdates();
     const stopSync = connectPlayerSync();
@@ -167,6 +177,7 @@ export default function App() {
     const stopShortcuts = connectShortcuts();
     const stopGlobalKeys = connectGlobalKeys();
     const stopFlights = connectFlights();
+    const stopAway = window.encore.window.onState((s) => setOfficialAway("window", s.minimized || s.inTray));
     const stopMini = window.encore.mini.onVisible((miniOpen) => useView.setState({ miniOpen }));
     // a new-release notification was clicked
     const stopReleases = window.encore.feed.onOpenAlbum((albumId) => {
@@ -174,6 +185,7 @@ export default function App() {
       navigate(albumId ? { name: "album", id: albumId } : { name: "home" });
     });
     return () => {
+      stopDoor();
       stopAppearance();
       stopUpdates();
       stopSync();
@@ -184,6 +196,7 @@ export default function App() {
       stopShortcuts();
       stopGlobalKeys();
       stopFlights();
+      stopAway();
       stopMini();
       stopReleases();
     };
@@ -197,21 +210,27 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative h-full overflow-hidden text-ink">
+      <div data-arriving={arriving || undefined} className="relative h-full overflow-hidden text-ink">
         {(!atSea || picture) && <Backdrop />}
-        {atSea && <Sea home={home} />}
+        {atSea && <Sea home={home} inside={inside} />}
         {/* Menus, dialogs and messages stay outside what makes way for the full-screen player, as they show over it. */}
-        <div className={away}>
-          {!home && (
-            <Sheet page={`${index}:${JSON.stringify(route)}`}>
-              <Page route={route} />
-            </Sheet>
-          )}
-          <TopNav />
-          <QueuePanel />
-        </div>
-        <FullscreenPlayer />
-        <PlayerBar />
+        {inside && (
+          <>
+            <div className={away}>
+              {!home && (
+                <Sheet page={`${index}:${JSON.stringify(route)}`}>
+                  <Page route={route} />
+                </Sheet>
+              )}
+              <TopNav />
+              <QueuePanel />
+            </div>
+            <FullscreenPlayer />
+            <PlayerBar />
+            <OfficialTile />
+          </>
+        )}
+        <AnimatePresence>{welcome && <FirstOpen key="welcome" />}</AnimatePresence>
         <RewindStory />
         <ContextMenu />
         <Modals />

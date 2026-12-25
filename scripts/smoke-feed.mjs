@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { crc32 } from "node:zlib";
-import { goTo as go, openCover, toShelf } from "./nav.mjs";
+import { goTo as go, openCover, skipWelcome, toShelf } from "./nav.mjs";
 
 const shots = process.env.SMOKE_SHOTS;
 const work = mkdtempSync(join(tmpdir(), "encore-smoke-feed-"));
@@ -178,7 +178,7 @@ async function waitFor(fn, timeoutMs, everyMs = 2000) {
 }
 
 try {
-  const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: ["."], cwd: process.cwd() };
+  const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: [process.env.SMOKE_APP ?? "."], cwd: process.cwd() };
   app = await electron.launch({
     ...target,
     env: {
@@ -192,6 +192,7 @@ try {
   win = await app.firstWindow();
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));
+  await skipWelcome(win);
   await win.waitForSelector("h1");
   await app.evaluate(({ dialog, shell, Notification }, music) => {
     // answer the folder picker, and keep links and notifications inside the test

@@ -42,7 +42,7 @@ export function standinAccounts(path: string): { providers: Record<AccountServic
         await sleep(300);
         const code = read(service)?.code;
         if (code) {
-          showCode?.({ code, url: "https://www.google.com/device" });
+          showCode?.({ code, url: `https://www.google.com/device?user_code=${code}` });
           while (!cancelled && !read(service)?.approved && !read(service)?.refuseSignIn) await sleep(200);
           if (cancelled) return false;
         }

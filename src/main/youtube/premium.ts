@@ -213,19 +213,21 @@ export interface PremiumStream {
 type Session = () => Promise<Innertube>;
 
 let signedIn: Session | null = null;
+let connected: () => boolean = () => false;
 let current: Innertube | null = null;
 let misses = 0;
 let hasPremium = false;
 let retryAt = 0;
 
-/** where the signed-in YouTube Music session comes from */
-export function usePremiumAccount(session: Session): void {
+/** where the signed-in YouTube Music session comes from, and whether there's a sign-in to make one with */
+export function usePremiumAccount(session: Session, isConnected: () => boolean): void {
   signedIn = session;
+  connected = isConnected;
 }
 
 /** whether a YouTube Music account is connected at all */
 export function hasSignedInAccount(): boolean {
-  return signedIn !== null;
+  return signedIn !== null && connected();
 }
 
 /** what the TV app is told about a song: its formats and where to stream them from */
@@ -233,12 +235,15 @@ async function playerInfo(yt: Innertube, videoId: string) {
   // the session's own player script matters: YouTube checks the URL's "n" challenge against the
   // script version the request names, and without one it refuses about one song in five
   const player = yt.session.player;
-  if (!player) return null;
+  // why the account got nothing is for whoever reads the log; it says nothing about whose account it is
+  const nothing = (why: string) => (console.warn(`[account] ${videoId}: ${why.replace(/\s+/g, " ").slice(0, 200)}`), null);
+  if (!player) return nothing("no player script");
   const info = await yt.getBasicInfo(videoId, { client: "TV" });
-  if (info.playability_status?.status !== "OK") return null;
+  const answer = info.playability_status;
+  if (answer?.status !== "OK") return nothing(`${answer?.status ?? "no answer"}: ${answer?.reason ?? "no reason given"}`);
   const data = info.streaming_data;
   const ustreamer = info.player_config?.media_common_config?.media_ustreamer_request_config?.video_playback_ustreamer_config;
-  if (!data?.server_abr_streaming_url || !ustreamer) return null;
+  if (!data?.server_abr_streaming_url || !ustreamer) return nothing(`nowhere to stream from (${data?.adaptive_formats?.length ?? 0} formats, address ${!!data?.server_abr_streaming_url}, settings ${!!ustreamer})`);
   const url = await player.decipher(data.server_abr_streaming_url);
   return { info, data, url, ustreamer };
 }
@@ -251,18 +256,25 @@ export function resolvePremium(videoId: string): Promise<PremiumStream | null> {
 /**
  * Whatever audio the person's own sign-in gets for a song, Premium or not: for
  * songs the usual clients are refused, such as age-restricted ones, which
- * YouTube only plays to a signed-in account.
+ * YouTube only plays to a signed-in account. In December 2026 an account
+ * without Premium got nothing this way ("The page needs to be reloaded").
  */
 export function resolveThroughAccount(videoId: string): Promise<PremiumStream | null> {
   return resolveSignedIn(videoId, true);
 }
 
 async function resolveSignedIn(videoId: string, anyFormat: boolean): Promise<PremiumStream | null> {
-  if (!signedIn || Date.now() < retryAt) return null;
+  // checked first, so an account connected a moment ago is used for the very next song
+  if (!signedIn || !connected()) {
+    retryAt = 0;
+    return null;
+  }
+  if (Date.now() < retryAt) return null;
   let yt: Innertube;
   try {
     yt = await signedIn();
-  } catch {
+  } catch (error) {
+    console.warn(`[account] the sign-in didn't load: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
     retryAt = Date.now() + SIGN_IN_RETRY_MS;
     return null;
   }
@@ -275,7 +287,11 @@ async function resolveSignedIn(videoId: string, anyFormat: boolean): Promise<Pre
   if (!anyFormat && !hasPremium && misses >= MISSES_BEFORE_GIVING_UP) return null;
 
   const player = await playerInfo(yt, videoId);
-  if (!player) return null;
+  if (!player) {
+    // an account that gets nothing has no Premium either, and needn't be asked twice for every song
+    if (!anyFormat && !hasPremium) misses++;
+    return null;
+  }
   const formats = player.data.adaptive_formats;
   const usable = (f: (typeof formats)[number]) => Boolean(f.content_length && f.mime_type && f.has_audio && !f.has_video && !f.is_drc);
   let format = PREMIUM_ITAGS.map((itag) => formats.find((f) => f.itag === itag && usable(f))).find(Boolean);
@@ -288,7 +304,10 @@ async function resolveSignedIn(videoId: string, anyFormat: boolean): Promise<Pre
     if (!anyFormat) return null;
     // the best of the usual formats, streamed the way the TV app streams them
     format = formats.filter(usable).sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0) || (b.audio_sample_rate ?? 0) - (a.audio_sample_rate ?? 0))[0];
-    if (!format) return null;
+    if (!format) {
+      console.warn(`[account] ${videoId}: no whole audio among ${formats.length} formats`);
+      return null;
+    }
   }
 
   const chosen = format;

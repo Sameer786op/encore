@@ -1,11 +1,12 @@
 import { Innertube } from "youtubei.js";
 import { SignedOutError, sleep, type AccountAuth, type SignInCode } from "./provider";
 
-// YouTube Music connects through Google's own "sign in on a TV" page, opened in
-// the person's own browser, where they're usually signed in to Google already:
-// Vyse Music shows a short code, they enter it at google.com/device and pick
-// their account. No password passes through Vyse Music. YouTube accepts this
-// sign-in only from its TV app, so youtube.ts reads the library the way a TV does.
+// YouTube Music connects through Google's own "sign in on a TV" page, the way a TV
+// does it: Vyse Music shows a QR code, the person points their phone at it (or
+// opens the same link in this computer's browser), presses Continue and picks
+// their account. The link carries the short code, so nobody types it. No password
+// passes through Vyse Music. YouTube accepts this sign-in only from its TV app, so
+// youtube.ts reads the library the way a TV does.
 
 const TOKEN_URL = "https://www.youtube.com/o/oauth2/token";
 const DEVICE_GRANT = "http://oauth.net/grant_type/device/1.0";
@@ -28,6 +29,13 @@ export interface GoogleTokens {
 export interface SecretStore {
   get(): string | null;
   set(value: string | null): void;
+}
+
+/** Google's page fills the code in by itself when the link brings it, so there's nothing to copy or type */
+export function withCode(page: string, code: string): string {
+  const url = new URL(page);
+  url.searchParams.set("user_code", code);
+  return url.href;
 }
 
 /** Google no longer takes the sign-in: it was removed from the Google account, or the password changed */
@@ -55,7 +63,7 @@ export class GoogleSignIn implements AccountAuth {
     return this.options.create?.() ?? Innertube.create({ retrieve_player: false });
   }
 
-  /** ask Google for a code, open its page, then wait for the person to approve it there */
+  /** ask Google for a code to show, and another when one runs out, until the person approves it on Google's page */
   async signIn(showCode?: (code: SignInCode) => void): Promise<boolean> {
     this.cancel();
     let stopped = false;
@@ -73,53 +81,67 @@ export class GoogleSignIn implements AccountAuth {
       const oauth = yt.session.oauth;
       const client = (await oauth.getClientID()) as ClientId;
       oauth.client_id = client;
-      const device = await oauth.getDeviceAndUserCode();
-      if (stopped) return false;
-      waiting.code = { code: device.user_code, url: device.verification_url };
-      showCode?.(waiting.code);
-      this.options.openPage(waiting.code);
-
-      let interval = Math.max(device.interval, 1) * 1_000;
-      const until = Date.now() + device.expires_in * 1_000;
-      while (Date.now() < until) {
-        await Promise.race([sleep(interval), stoppedEarly]);
-        if (stopped) return false;
-        const answer = (await (this.options.fetch ?? fetch)(TOKEN_URL, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ...client, code: device.device_code, grant_type: DEVICE_GRANT }),
-        })
-          .then((r) => r.json())
-          // a dropped connection: ask again next time round
-          .catch(() => null)) as Record<string, unknown> | null;
-        if (stopped) return false;
-        if (!answer || answer.error === "authorization_pending") continue;
-        if (answer.error === "slow_down") {
-          interval += 5_000;
-          continue;
-        }
-        // turned down on Google's page, or the code ran out
-        if (answer.error || typeof answer.refresh_token !== "string" || typeof answer.access_token !== "string") return false;
-        const tokens: GoogleTokens = {
-          access_token: answer.access_token,
-          refresh_token: answer.refresh_token,
-          expiry_date: new Date(Date.now() + Number(answer.expires_in ?? 3_600) * 1_000).toISOString(),
-          client,
-        };
-        this.options.store.set(JSON.stringify(tokens));
-        this.session = null;
-        return true;
+      for (;;) {
+        const answer = await this.approval(yt, client, stoppedEarly, () => stopped, waiting, showCode);
+        if (answer !== "expired") return answer;
       }
-      return false;
     } finally {
       if (this.waiting === waiting) this.waiting = null;
     }
+  }
+
+  /** one code: true once it's approved, false when it's turned down or the person stops */
+  private async approval(yt: Innertube, client: ClientId, stoppedEarly: Promise<void>, stopped: () => boolean, waiting: { code?: SignInCode }, showCode?: (code: SignInCode) => void): Promise<boolean | "expired"> {
+    const device = await yt.session.oauth.getDeviceAndUserCode();
+    if (stopped()) return false;
+    waiting.code = { code: device.user_code, url: withCode(device.verification_url, device.user_code) };
+    showCode?.(waiting.code);
+
+    let interval = Math.max(device.interval, 1) * 1_000;
+    const until = Date.now() + device.expires_in * 1_000;
+    while (Date.now() < until) {
+      await Promise.race([sleep(interval), stoppedEarly]);
+      if (stopped()) return false;
+      const answer = (await (this.options.fetch ?? fetch)(TOKEN_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...client, code: device.device_code, grant_type: DEVICE_GRANT }),
+      })
+        .then((r) => r.json())
+        // a dropped connection: ask again next time round
+        .catch(() => null)) as Record<string, unknown> | null;
+      if (stopped()) return false;
+      if (!answer || answer.error === "authorization_pending") continue;
+      if (answer.error === "slow_down") {
+        interval += 5_000;
+        continue;
+      }
+      if (answer.error === "expired_token") return "expired";
+      // turned down on Google's page
+      if (answer.error || typeof answer.refresh_token !== "string" || typeof answer.access_token !== "string") return false;
+      const tokens: GoogleTokens = {
+        access_token: answer.access_token,
+        refresh_token: answer.refresh_token,
+        expiry_date: new Date(Date.now() + Number(answer.expires_in ?? 3_600) * 1_000).toISOString(),
+        client,
+      };
+      this.options.store.set(JSON.stringify(tokens));
+      this.session = null;
+      return true;
+    }
+    return "expired";
+  }
+
+  /** there's a saved sign-in; Google may still have stopped taking it */
+  get connected(): boolean {
+    return this.options.store.get() !== null;
   }
 
   cancel(): void {
     this.waiting?.stop();
   }
 
+  /** Google's page in this computer's browser, for someone without their phone to hand */
   reopen(): void {
     if (this.waiting?.code) this.options.openPage(this.waiting.code);
   }

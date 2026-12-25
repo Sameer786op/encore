@@ -179,6 +179,7 @@ export class World {
   private titles: [Title, Title];
   private title = 0;
   private titleOf = "";
+  private said = "";
 
   private things: Thing[] = [];
   private index = new Map<string, number>();
@@ -352,6 +353,17 @@ export class World {
     if (this.risen) return;
     this.risen = true;
     this.since = 0;
+    this.retitle(0);
+  }
+
+  /** puts words up in the giant letters, whatever stands on the sea; "" gives the letters back to the cover in front */
+  say(words: string): void {
+    if (words === this.said) return;
+    this.said = words;
+    if (words && this.risen) {
+      this.ripple(0, 0.1, 1);
+      this.splash(0, 0.4, 11, 1.35);
+    }
     this.retitle(0);
   }
 
@@ -595,8 +607,8 @@ export class World {
   // ---- the giant name ----
 
   private retitle(way: number): void {
-    const thing = this.solo === null && this.risen && this.look.titles ? this.things[this.focus] : undefined;
-    const name = thing ? giantName(thing.title) : "";
+    const words = !this.risen ? "" : this.said || (this.solo === null && this.look.titles ? this.things[this.focus]?.title : "");
+    const name = words ? giantName(words) : "";
     if (name === this.titleOf) return;
     this.titleOf = name;
     const old = this.titles[this.title];
@@ -605,7 +617,7 @@ export class World {
     if (!name) return;
     this.title ^= 1;
     const next = this.titles[this.title];
-    this.letter(next.texture, name);
+    this.letter(next.texture, name, !this.said);
     next.y.set(-1.7);
     next.y.target = 0;
     next.alpha.set(0);
@@ -615,7 +627,7 @@ export class World {
   }
 
   /** the name as a picture: the letters in red, and the same letters softened in green, which rounds them like metal */
-  private letter(texture: WebGLTexture, name: string): void {
+  private letter(texture: WebGLTexture, name: string, spread: boolean): void {
     const canvas = document.createElement("canvas");
     canvas.width = TITLE_W;
     canvas.height = TITLE_H;
@@ -631,9 +643,9 @@ export class World {
     ctx.font = font(px);
     let spacing = -0.06 * px;
     if (wide < 1500) {
-      // a short name spreads out, so letters show on both sides of the cover
+      // a short name spreads out, so letters show on both sides of the cover; with no cover there it stays a word
       ctx.letterSpacing = "0px";
-      spacing = clamp((1900 - ctx.measureText(name).width) / Math.max(1, [...name].length - 1), -20, 520);
+      spacing = clamp((1900 - ctx.measureText(name).width) / Math.max(1, [...name].length - 1), -20, spread ? 520 : 70);
     }
     ctx.letterSpacing = `${spacing}px`;
     ctx.textAlign = "center";

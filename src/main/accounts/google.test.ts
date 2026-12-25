@@ -39,7 +39,7 @@ describe("GoogleSignIn", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("shows the code, opens Google's page, and keeps the sign-in once it's approved there", async () => {
+  it("shows a link with the code in it, and keeps the sign-in once it's approved on Google's page", async () => {
     const store = memoryStore();
     const opened: SignInCode[] = [];
     const shown: SignInCode[] = [];
@@ -48,8 +48,9 @@ describe("GoogleSignIn", () => {
 
     const signingIn = google.signIn((c) => shown.push(c));
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(shown).toEqual([{ code: "ABC-DEF-GHIJ", url: "https://www.google.com/device" }]);
-    expect(opened).toEqual(shown);
+    expect(shown).toEqual([{ code: "ABC-DEF-GHIJ", url: "https://www.google.com/device?user_code=ABC-DEF-GHIJ" }]);
+    // the page opens on the phone; in this computer's browser only when asked
+    expect(opened).toEqual([]);
     expect(store.value).toBeNull();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(await signingIn).toBe(true);
@@ -69,14 +70,24 @@ describe("GoogleSignIn", () => {
     expect(store.value).toBeNull();
   });
 
-  it("stops waiting straight away on Cancel, and can open the page again before that", async () => {
+  it("shows a new code when one runs out", async () => {
+    const shown: SignInCode[] = [];
+    const server = tokenServer({ error: "expired_token" }, { access_token: "access-1", refresh_token: "refresh-1" });
+    const google = new GoogleSignIn({ store: memoryStore(), openPage: () => undefined, fetch: server.fetch, create: async () => fakeYouTube() as unknown as Innertube });
+    const signingIn = google.signIn((c) => shown.push(c));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await signingIn).toBe(true);
+    expect(shown).toHaveLength(2);
+  });
+
+  it("stops waiting straight away on Cancel, and opens the page in this computer's browser when asked", async () => {
     const opened: SignInCode[] = [];
     const server = tokenServer({ error: "authorization_pending" });
     const google = new GoogleSignIn({ store: memoryStore(), openPage: (c) => opened.push(c), fetch: server.fetch, create: async () => fakeYouTube() as unknown as Innertube });
     const signingIn = google.signIn();
     await vi.advanceTimersByTimeAsync(5_000);
     google.reopen();
-    expect(opened).toHaveLength(2);
+    expect(opened).toHaveLength(1);
     google.cancel();
     await vi.advanceTimersByTimeAsync(0);
     expect(await signingIn).toBe(false);

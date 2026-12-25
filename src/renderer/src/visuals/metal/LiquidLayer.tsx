@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
+import { useDoor } from "@/accounts/door";
 import { currentItem } from "@/player/queue";
 import { usePlayer } from "@/player/store";
 import { artAt } from "@/lib/art";
@@ -159,7 +160,8 @@ function OpeningLayer({ onDone }: { onDone: () => void }) {
       let panes: { box: Record<"x" | "y" | "w" | "h" | "r", Spring> }[] = [];
       const pour = () => {
         const pool = { x: width * 0.29, y: height * 0.7, width: width * 0.42, height: 5 };
-        const places = [rectOf(`[${PANE}="player"]`), pool];
+        // the welcome screen has words where the sea would be
+        const places = [rectOf(`[${PANE}="player"]`), useDoor.getState().door === "open" ? null : pool];
         panes = places.flatMap((rect, i) => {
           if (!rect) return [];
           const stiff = [150, 118][i];

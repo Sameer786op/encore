@@ -11,6 +11,7 @@ import type {
   LocalScanState,
   NowPlaying,
   PlayerCommand,
+  ProfileStatus,
   ScrobbleStatus,
   UpdateStatus,
   WindowState,
@@ -126,6 +127,14 @@ const api: EncoreApi = {
     onOpenAlbum: (listener) => subscribe<string>(IPC.feedOpenAlbum, listener),
     setNotifications: (on) => ipcRenderer.invoke(IPC.feedSetNotifications, on),
     moodMix: (mood, fresh) => ipcRenderer.invoke(IPC.feedMoodMix, mood, fresh),
+  },
+  profile: {
+    get: () => ipcRenderer.invoke(IPC.profileGet),
+    onChange: (listener) => subscribe<ProfileStatus>(IPC.profileChanged, listener),
+    signIn: () => ipcRenderer.invoke(IPC.profileSignIn),
+    cancel: () => ipcRenderer.invoke(IPC.profileCancel),
+    reopen: () => ipcRenderer.invoke(IPC.profileReopen),
+    signOut: () => ipcRenderer.invoke(IPC.profileSignOut),
   },
   accounts: {
     list: () => ipcRenderer.invoke(IPC.accountsList),

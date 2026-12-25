@@ -56,9 +56,13 @@ if (exists) {
 
 // a copy can come with a Spotify app built in; its Client ID lives in .env.local (never committed)
 const envLocal = join(root, ".env.local");
-const spotifyId = /^MAIN_VITE_SPOTIFY_CLIENT_ID=\s*([0-9a-f]{32})\s*$/im.exec(existsSync(envLocal) ? readFileSync(envLocal, "utf8") : "")?.[1];
+const env = existsSync(envLocal) ? readFileSync(envLocal, "utf8") : "";
+const spotifyId = /^MAIN_VITE_SPOTIFY_CLIENT_ID=\s*([0-9a-f]{32})\s*$/im.exec(env)?.[1];
 if (!spotifyId) {
   console.warn("No Spotify Client ID in .env.local (MAIN_VITE_SPOTIFY_CLIENT_ID=...): this build can only connect Spotify through someone's own Spotify app.");
+}
+if (!/^MAIN_VITE_GOOGLE_CLIENT_ID=\s*\d+-[\w-]+\.apps\.googleusercontent\.com\s*$/m.test(env)) {
+  console.warn("No Google client ID in .env.local (MAIN_VITE_GOOGLE_CLIENT_ID=...): this build has no Sign in with Google.");
 }
 
 console.log(`Building Vyse Music ${version}…`);

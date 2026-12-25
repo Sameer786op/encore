@@ -1,16 +1,13 @@
-import { createHash, randomBytes } from "node:crypto";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
 import type { SecretStore } from "./google";
 import type { ApiAuth } from "./http";
+import { pkcePair, signInThroughBrowser, type Waiting } from "./loopback";
 import { AccountRefusedError, SignedOutError, type AccountAuth } from "./provider";
 
 // Spotify connects through its official sign-in, in the person's own browser:
 // Vyse Music opens Spotify's page, they sign in there (or already are) and click
-// Agree, and Spotify sends the browser back to a page Vyse Music serves on this
-// computer only (127.0.0.1) with a one-time code. That code, with a secret only
-// this sign-in knows (PKCE), is swapped for the sign-in. No password passes
-// through Vyse Music, and there's no app secret to keep.
+// Agree, and Spotify sends the browser back (loopback.ts) with a one-time code.
+// That code, with a secret only this sign-in knows (PKCE), is swapped for the
+// sign-in, and there's no app secret to keep.
 //
 // Spotify lets an app like this read only the accounts added by email in its
 // developer dashboard (5 at most), and only while the app's owner has Premium.
@@ -20,8 +17,6 @@ export const SPOTIFY_SCOPES = ["playlist-read-private", "playlist-read-collabora
 export const SPOTIFY_REDIRECT = "http://127.0.0.1/callback";
 
 const ACCOUNTS = "https://accounts.spotify.com";
-/** how long a sign-in waits for the browser to come back */
-const WAIT_MS = 15 * 60_000;
 
 /** what's kept between runs; the store encrypts it */
 export interface SpotifyTokens {
@@ -38,14 +33,8 @@ export function isClientId(value: string): boolean {
   return /^[0-9a-f]{32}$/i.test(value);
 }
 
-/** a code verifier and its S256 challenge (RFC 7636) */
-export function pkcePair(): { verifier: string; challenge: string } {
-  const verifier = randomBytes(64).toString("base64url");
-  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
-}
-
 export class SpotifySignIn implements AccountAuth {
-  private waiting: { url?: string; stop(): void } | null = null;
+  private waiting: Waiting<SpotifyTokens> | null = null;
   private renewing: Promise<SpotifyTokens> | null = null;
 
   constructor(
@@ -73,65 +62,9 @@ export class SpotifySignIn implements AccountAuth {
       return Promise.reject(new AccountRefusedError("Connecting Spotify needs a Spotify app. Add its Client ID under Use your own Spotify app, below."));
     }
     const { verifier, challenge } = pkcePair();
-    const state = randomBytes(24).toString("base64url");
-
-    return new Promise<boolean>((resolve, reject) => {
-      let redirect = "";
-      let busy = false;
-      let settled = false;
-      const server = createServer((req, res) => {
-        void answer(req, res).catch(() => undefined);
-      });
-      const finish = (outcome: boolean | Error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        server.close();
-        server.closeAllConnections();
-        if (this.waiting === waiting) this.waiting = null;
-        if (outcome instanceof Error) reject(outcome);
-        else resolve(outcome);
-      };
-      const waiting: { url?: string; stop(): void } = { stop: () => finish(false) };
-      this.waiting = waiting;
-      const timer = setTimeout(() => finish(false), WAIT_MS);
-
-      const answer = async (req: IncomingMessage, res: ServerResponse) => {
-        const url = new URL(req.url ?? "/", "http://127.0.0.1");
-        if (req.method !== "GET" || url.pathname !== "/callback") {
-          res.writeHead(404).end();
-          return;
-        }
-        // only the page this sign-in opened can finish it
-        if (url.searchParams.get("state") !== state || settled || busy) {
-          page(res, 400, "This sign-in link has run out", "Start again in Vyse Music: Settings → Accounts → Spotify → Connect.");
-          return;
-        }
-        const error = url.searchParams.get("error");
-        const code = url.searchParams.get("code");
-        if (error || !code) {
-          page(res, 200, "Spotify wasn't connected", "You can close this tab. To connect later, go to Settings → Accounts in Vyse Music.");
-          finish(false);
-          return;
-        }
-        busy = true;
-        try {
-          const tokens = await this.exchange({ grant_type: "authorization_code", code, redirect_uri: redirect, client_id: clientId, code_verifier: verifier }, clientId);
-          if (settled) return;
-          this.options.store.set(JSON.stringify(tokens));
-          page(res, 200, "You're signed in to Spotify", "You can close this tab and go back to Vyse Music. Your playlists are on their way.", true);
-          finish(true);
-        } catch (failure) {
-          page(res, 502, "Spotify couldn't finish signing in", "Go back to Vyse Music to see what happened, then try connecting again.");
-          finish(failure instanceof Error ? failure : new Error(String(failure)));
-        }
-      };
-
-      server.on("error", (error) => finish(error));
-      server.listen(0, "127.0.0.1", () => {
-        if (settled) return;
-        redirect = `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`;
-        const params = new URLSearchParams({
+    const waiting = signInThroughBrowser({
+      pageUrl: (redirect, state) =>
+        `${this.accounts}/authorize?${new URLSearchParams({
           client_id: clientId,
           response_type: "code",
           redirect_uri: redirect,
@@ -141,11 +74,25 @@ export class SpotifySignIn implements AccountAuth {
           scope: SPOTIFY_SCOPES.join(" "),
           // lets someone signed in to Spotify in the browser pick a different account
           show_dialog: "true",
-        });
-        waiting.url = `${this.accounts}/authorize?${params}`;
-        this.options.openPage(waiting.url);
-      });
+        })}`,
+      openPage: this.options.openPage,
+      finish: (code, redirect) => this.exchange({ grant_type: "authorization_code", code, redirect_uri: redirect, client_id: clientId, code_verifier: verifier }, clientId),
+      words: {
+        done: ["You're signed in to Spotify", "You can close this tab and go back to Vyse Music. Your playlists are on their way."],
+        refused: ["Spotify wasn't connected", "You can close this tab. To connect later, go to Settings → Accounts in Vyse Music."],
+        failed: ["Spotify couldn't finish signing in", "Go back to Vyse Music to see what happened, then try connecting again."],
+        stale: ["This sign-in link has run out", "Start again in Vyse Music: Settings → Accounts → Spotify → Connect."],
+      },
     });
+    this.waiting = waiting;
+    return waiting.result
+      .then((tokens) => {
+        if (tokens) this.options.store.set(JSON.stringify(tokens));
+        return tokens !== null;
+      })
+      .finally(() => {
+        if (this.waiting === waiting) this.waiting = null;
+      });
   }
 
   /** ask Spotify's token endpoint; a refused code or sign-in comes back as the error the person can act on */
@@ -214,7 +161,7 @@ export class SpotifySignIn implements AccountAuth {
   }
 
   reopen(): void {
-    if (this.waiting?.url) this.options.openPage(this.waiting.url);
+    this.waiting?.reopen();
   }
 
   /** forget the sign-in on this computer; the person can also remove Vyse Music at spotify.com/account/apps */
@@ -222,29 +169,4 @@ export class SpotifySignIn implements AccountAuth {
     this.cancel();
     this.options.store.set(null);
   }
-}
-
-/** the page the browser lands on after Spotify; it never loads anything else */
-function page(res: ServerResponse, status: number, title: string, body: string, ok = false): void {
-  const mark = ok
-    ? `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#1ed760" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`
-    : `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#a7a7ad" stroke-width="2.5" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>`;
-  res.writeHead(status, {
-    "content-type": "text/html; charset=utf-8",
-    "cache-control": "no-store",
-    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
-    "referrer-policy": "no-referrer",
-  });
-  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Vyse Music</title>
-<style>
-:root{color-scheme:dark}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(1200px 600px at 50% -10%,#3a1420,#0b0b0d 60%);color:#f5f5f7;font:15px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-main{width:min(440px,calc(100vw - 32px));padding:36px 32px;border-radius:28px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);box-shadow:0 30px 80px rgba(0,0,0,.45);text-align:center;animation:rise .6s cubic-bezier(.32,.72,0,1)}
-.mark{width:56px;height:56px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.07)}
-h1{margin:0 0 8px;font-size:21px;font-weight:600;letter-spacing:-.01em}
-p{margin:0;color:#a7a7ad}
-.brand{margin-top:22px;font-size:12px;color:#6e6e73;letter-spacing:.02em}
-@keyframes rise{from{opacity:0;transform:translateY(12px) scale(.98)}}
-@media (prefers-reduced-motion:reduce){main{animation:none}}
-</style></head><body><main><div class="mark">${mark}</div><h1>${title}</h1><p>${body}</p><div class="brand">Vyse Music</div></main></body></html>`);
 }

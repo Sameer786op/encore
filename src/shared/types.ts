@@ -168,6 +168,31 @@ export interface StartupStatus {
 
 /** the reason a song couldn't play when nothing could reach YouTube at all: the player waits on the song instead of skipping */
 export const NO_CONNECTION = "there's no internet connection";
+/**
+ * YouTube sent only the start of the song and refused the rest, as it has done to many listeners without an account
+ * since December 2026. Every song gets the same answer, so the player waits on this one instead of skipping.
+ */
+export const NEEDS_ACCOUNT = "YouTube isn't sending whole songs to people who aren't signed in right now";
+/** the same refusal, with a YouTube Music account already connected */
+export const HELD_BACK = "YouTube isn't sending whole songs to this computer right now";
+
+// ---- who's signed in to Vyse Music, with Google ----
+
+export interface Profile {
+  name: string;
+  firstName: string;
+  email?: string;
+  photo?: string;
+}
+
+export interface ProfileStatus {
+  /** this copy of Vyse Music has a Google app to sign in through */
+  available: boolean;
+  /** Google's page is open in the browser */
+  waiting: boolean;
+  profile?: Profile;
+  error?: string;
+}
 
 // ---- connected accounts: playlists brought over from Spotify, YouTube Music and Apple Music ----
 
@@ -610,6 +635,7 @@ export interface WindowState {
   focused: boolean;
   /** on screen, not hidden in the tray */
   visible: boolean;
+  minimized: boolean;
   /** closed to the tray, or built unseen to play from it, until it's shown again (minimized isn't) */
   inTray: boolean;
 }
@@ -634,7 +660,7 @@ export interface EncoreApi {
     quality(trackId: string): Promise<StreamQuality | null>;
     /** resolves and caches the stream ahead of time so the next track starts instantly */
     prefetch(trackId: string): Promise<void>;
-    /** why a YouTube song couldn't play, in plain words, or null when there's nothing to say; NO_CONNECTION when the internet is gone */
+    /** why a YouTube song couldn't play, in plain words, or null when there's nothing to say; NO_CONNECTION, NEEDS_ACCOUNT and HELD_BACK would stop every other song too */
     problem(trackId: string): Promise<string | null>;
     /** whether YouTube answers at all, to know when the internet is back */
     reachable(): Promise<boolean>;
@@ -743,14 +769,25 @@ export interface EncoreApi {
     /** today's mix for a mood from what you play, made now if there isn't one; `fresh` makes a different one */
     moodMix(mood: MoodId, fresh?: boolean): Promise<DailyMix>;
   };
+  /** signing in to Vyse Music itself */
+  profile: {
+    get(): Promise<ProfileStatus>;
+    onChange(listener: (status: ProfileStatus) => void): () => void;
+    /** opens Google's sign-in in the browser; true once they're in */
+    signIn(): Promise<boolean>;
+    cancel(): Promise<void>;
+    /** opens Google's page again */
+    reopen(): Promise<void>;
+    signOut(): Promise<void>;
+  };
   accounts: {
     list(): Promise<AccountStatus[]>;
     onChange(listener: (accounts: AccountStatus[]) => void): () => void;
-    /** opens the service's own sign-in page (in the browser for Spotify and YouTube Music, a window for Apple Music); true once signed in */
+    /** opens the service's own sign-in page (in the browser for Spotify, a window for Apple Music), or for YouTube Music gives a link to show as a QR code; true once signed in */
     connect(service: AccountService): Promise<boolean>;
     /** stops waiting for a sign-in under way */
     cancelConnect(service: AccountService): Promise<void>;
-    /** opens the sign-in page again */
+    /** opens the sign-in page, or opens it again, in the browser */
     reopenSignIn(service: AccountService): Promise<void>;
     /** signs out; its playlists are removed, or kept as ordinary playlists */
     disconnect(service: AccountService, keepPlaylists: boolean): Promise<void>;
@@ -842,10 +879,13 @@ export type ThemeSetting = "dark" | "light" | "system";
 export type AppIconChoice = "white" | "black";
 export const APP_ICONS: AppIconChoice[] = ["white", "black"];
 
-/** the URL the audio element plays; the main process proxies it to the real stream */
-export function mediaUrl(track: Pick<Track, "source" | "sourceId">, attempt = 0): string {
-  const base = `${MEDIA_SCHEME}://${track.source}/${encodeURIComponent(track.sourceId)}`;
-  return attempt > 0 ? `${base}?fresh=${attempt}` : base;
+/**
+ * the URL the audio element plays; the main process proxies it to the real stream. `failures` is how often this song
+ * has failed to load: Chromium remembers a URL that failed and doesn't ask for it again, so each try needs its own
+ */
+export function mediaUrl(track: Pick<Track, "source" | "sourceId">, attempt = 0, failures = 0): string {
+  const query = [attempt > 0 && `fresh=${attempt}`, failures > 0 && `try=${failures}`].filter(Boolean).join("&");
+  return `${MEDIA_SCHEME}://${track.source}/${encodeURIComponent(track.sourceId)}${query && `?${query}`}`;
 }
 
 export function trackId(source: TrackSource, sourceId: string): string {

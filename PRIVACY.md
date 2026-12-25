@@ -22,6 +22,7 @@ Your library, playlists, liked songs, listening history, settings and anything y
 To work, Vyse Music asks these services for things, the same way a web browser would. They see your IP address and what was asked for, under their own privacy policies.
 
 - **YouTube Music**, to search, show artwork and lyrics, and play songs. If you connect your YouTube Music account (below), songs can also play through that account.
+- **YouTube's own player**, when YouTube doesn't let a song play in Vyse Music's. It's YouTube's page, in its privacy-enhanced mode, so YouTube sees what you play there, may show ads and may keep cookies, as on any website with a YouTube video. [Google's privacy policy](https://policies.google.com/privacy) and [YouTube's terms](https://www.youtube.com/t/terms) apply to it.
 - **LRCLIB** (lrclib.net), to find lyrics for the song that's playing. It is sent the song's title, artist, album and length.
 - **Playlist links you paste** from Spotify, YouTube Music or Apple Music, to read the list of songs on that public page.
 - **GitHub**, to look for new versions of Vyse Music. The Microsoft Store version doesn't do this; the Store updates it.

@@ -7,6 +7,7 @@ import { _electron as electron } from "playwright-core";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { skipWelcome, stopIfRefused } from "./nav.mjs";
 
 const shots = process.env.SMOKE_SHOTS;
 const profile = mkdtempSync(join(tmpdir(), "encore-smoke-player-"));
@@ -44,7 +45,7 @@ async function seekToRemaining(seconds) {
 }
 
 try {
-  const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: ["."], cwd: process.cwd() };
+  const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: [process.env.SMOKE_APP ?? "."], cwd: process.cwd() };
   app = await electron.launch({ ...target, env: { ...process.env, ENCORE_USER_DATA: profile } });
   win = await app.firstWindow();
   // the window opens over whatever is on screen: let real clicks pass through it
@@ -67,6 +68,7 @@ try {
   /** moved on by one song, or by more only because a song couldn't play */
   const advanced = (before, after) =>
     after.index === before.index + 1 || (after.index > before.index && [...toasts].some((t) => t.startsWith("Couldn't play")));
+  await skipWelcome(win);
   await win.waitForSelector("h1");
 
   // play a well-known song with time-synced lyrics
@@ -79,6 +81,7 @@ try {
   await win.locator('[role="row"]').nth(Math.floor(index / 2)).dblclick();
   await sleep(6000);
   let s = await state();
+  await stopIfRefused(win);
   check("the song plays through the new audio engine", s.playing && s.position > 1, `"${s.title}" at ${s.position}s`);
 
   // full-screen player: sound reaches the analyser, lyrics appear and follow the song

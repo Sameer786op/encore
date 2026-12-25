@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./client", () => ({ getYouTube: () => Promise.reject(new Error("offline in tests")), resetYouTube: () => undefined }));
 
 const { explainProblem, pickAudioFormat } = await import("./streams");
-const { NO_CONNECTION } = await import("@shared/types");
+const { HELD_BACK, NEEDS_ACCOUNT, NO_CONNECTION } = await import("@shared/types");
 
 describe("explainProblem", () => {
   it("puts YouTube's refusals into plain words", () => {
@@ -16,6 +16,14 @@ describe("explainProblem", () => {
   it("tells someone without a connected account how an age-restricted song could play", () => {
     expect(explainProblem("LOGIN_REQUIRED: Sign in to confirm your age", false)).toMatch(/age-restricted; connect your YouTube Music account/);
     expect(explainProblem("LOGIN_REQUIRED: Sign in to confirm your age", true)).toBe("it's age-restricted on YouTube");
+  });
+
+  it("says when YouTube holds songs back, and that an account would help someone without one", () => {
+    const held = "VISIONOS: YouTube sends only the start of the song; ANDROID_VR: YouTube sends only the start of the song; IOS: no usable audio";
+    expect(explainProblem(held, false)).toBe(NEEDS_ACCOUNT);
+    expect(explainProblem(held, true)).toBe(HELD_BACK);
+    // a song that's gone is gone, whatever else was refused
+    expect(explainProblem("VISIONOS: YouTube sends only the start of the song; IOS: This video is unavailable", false)).toBe("it isn't available on YouTube any more");
   });
 
   it("has nothing to add for an unknown failure", () => {

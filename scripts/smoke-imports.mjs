@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
-import { goTo } from "./nav.mjs";
+import { goTo, skipWelcome } from "./nav.mjs";
 
 const shots = process.env.SMOKE_SHOTS;
 const work = mkdtempSync(join(tmpdir(), "encore-smoke-imports-"));
@@ -162,11 +162,12 @@ async function finishImport() {
 
 try {
   // SMOKE_EXE=release/win-unpacked/Encore.exe tests the packaged app instead of the dev build
-  const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: ["."], cwd: process.cwd() };
+  const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: [process.env.SMOKE_APP ?? "."], cwd: process.cwd() };
   app = await electron.launch({ ...target, env: { ...process.env, ENCORE_USER_DATA: profile } });
   win = await app.firstWindow();
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));
+  await skipWelcome(win);
   await win.waitForSelector("h1");
   // answer the native file pickers without a person clicking
   await app.evaluate(({ dialog }, paths) => {

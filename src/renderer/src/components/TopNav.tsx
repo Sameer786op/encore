@@ -10,6 +10,7 @@ import { openModal } from "@/ui/modal";
 import { useUpdates } from "@/ui/updates";
 import { toShelf } from "@/sea/store";
 import { useView } from "@/ui/view";
+import { AccountChip } from "./AccountChip";
 import { Logo } from "./Logo";
 import { SearchBox } from "./TopBar";
 
@@ -96,8 +97,9 @@ export function TopNav() {
           { dot: waiting > 0 || updateReady, text: false },
         )}
       </nav>
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-2.5">
         <SearchBox />
+        <AccountChip />
       </div>
     </header>
   );

@@ -2,7 +2,7 @@
 // screenshots for a visual check. Usage: node scripts/screenshots.mjs <output folder>
 import { _electron as electron } from "playwright-core";
 import { mkdirSync } from "node:fs";
-import { goTo, goToPlaylist } from "./nav.mjs";
+import { goTo, goToPlaylist, skipWelcome } from "./nav.mjs";
 
 const outDir = process.argv[2];
 mkdirSync(outDir, { recursive: true });
@@ -19,6 +19,9 @@ const status = () => win.evaluate(() => (document.querySelector('footer button[a
 const position = () => win.evaluate(() => document.querySelector('footer [role="slider"][aria-label="Seek"]')?.getAttribute("aria-valuenow"));
 
 await win.waitForTimeout(4000);
+await shot("00-welcome");
+await skipWelcome(win);
+await win.waitForTimeout(2500);
 await shot("01-home");
 
 step("search");

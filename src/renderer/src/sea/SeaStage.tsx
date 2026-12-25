@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useDoor } from "@/accounts/door";
 import { useNav } from "@/nav/store";
 import { useCurrentTrack, usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
@@ -28,6 +29,8 @@ export const QUEUE_SPACE = 352 + 20;
 const WHEEL = 70;
 /** a drag this long moves the shelf one cover along */
 const DRAG = 92;
+/** while the welcome screen waits for a sign-in, a ring runs out over the sea this often */
+const WAITING_MS = 1900;
 /** this long after you last moved the shelf, the song that's playing comes back to the front */
 const COME_BACK_MS = 9000;
 
@@ -230,6 +233,24 @@ export function SeaStage({ shelf, home }: { shelf: Shelf | undefined; home: bool
     sea.world?.alone(live ? null : singing ? "nobody" : (spot ?? "nobody"));
     clock.current.wake();
   }, [live, spot, singing, clock, ready]);
+
+  // the welcome screen has the giant letters to itself
+  const says = useDoor((s) => (s.door === "open" ? s.says : ""));
+  const waiting = useDoor((s) => s.door === "open" && s.waiting);
+  useEffect(() => {
+    sea.world?.say(says);
+    clock.current.wake();
+  }, [says, clock, ready]);
+  useEffect(() => {
+    if (!waiting || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const ring = () => {
+      sea.world?.ripple(0, 0.5, 0.8);
+      clock.current.wake();
+    };
+    ring();
+    const timer = setInterval(ring, WAITING_MS);
+    return () => clearInterval(timer);
+  }, [waiting, clock, ready]);
 
   // the light in the room: the cover in front, or the song that plays while a page is open
   const lit = live ? (shelf?.items[front]?.art.src ?? track?.artwork) : track?.artwork;

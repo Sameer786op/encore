@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { scrobbleThreshold } from "@shared/scrobbleRules";
-import { NO_CONNECTION, type SongMoment, type Track } from "@shared/types";
+import { HELD_BACK, NEEDS_ACCOUNT, NO_CONNECTION, type SongMoment, type Track } from "@shared/types";
+import { offerAccount, withdrawOffer } from "@/accounts/offer";
+import { useAccounts } from "@/accounts/store";
 import { useLibrary } from "@/library/store";
 import { useSettings } from "@/settings/store";
 import { toast, useToasts } from "@/ui/toast";
@@ -86,6 +88,7 @@ const MAX_FAILURES_IN_A_ROW = 3;
 const CONNECTION_CHECK_MS = 10_000;
 const CONNECTION_WAIT_MS = 10 * 60_000;
 const OFFLINE_MESSAGE = "No internet connection. The song carries on when it's back.";
+const HELD_BACK_MESSAGE = "YouTube stopped this song after the start, with your account too. Press play to try again, or wait a few minutes.";
 /** the song counts as "played" for history after this much listening */
 const MIN_LISTEN_MS = 30_000;
 /** a moment flows into the next with a crossfade at least this long and at most the longer one, whatever the setting,
@@ -97,6 +100,17 @@ let engine: AudioEngine | null = null;
 let failuresInARow = 0;
 /** the song that stopped because the internet went, while it waits for the connection */
 let connectionWait: { uid: string; stop(): void } | null = null;
+/** why YouTube's own player can't be seen right now, if it can't */
+const officialAway = new Set<string>();
+let explainedAway = false;
+/** says once why the music waits, while the window that would say it is out of sight */
+function explainAway(): void {
+  if (explainedAway) return;
+  explainedAway = true;
+  new Notification("The music is waiting for you", { body: "YouTube's own player only plays while it's on screen. Open Vyse Music and it carries on.", silent: true });
+}
+/** stops waiting for an account to be connected */
+let accountWait: (() => void) | null = null;
 // queue items we already got ready, faded into, or asked radio about
 let preparedFor = "";
 let crossfadedFrom = "";
@@ -358,6 +372,8 @@ export const usePlayer = create<PlayerStore>((set, get) => {
           }
           return;
         }
+        // YouTube's own player plays a song to its end; there's no fading it out
+        if (getEngine().onYouTube) return;
         const fade = fadeLength(settings.crossfadeSeconds, duration, next.track.durationMs / 1000);
 
         // smart transitions: move on where the song really ends, as it fades out or falls silent.
@@ -391,27 +407,39 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       onDuration: (seconds) => set({ duration: seconds }),
       onPlaying() {
         failuresInARow = 0;
+        accountWait?.();
+        withdrawOffer();
         set({ status: "playing" });
       },
       onPaused: () => set({ status: get().queue.index >= 0 ? "paused" : "idle" }),
       onWaiting: () => set({ status: "loading" }),
       onEnded: () => !following && void advance(true),
       onFailed(track) {
+        // the main process knows why, when YouTube gave a reason
+        const reason = track.source === "youtube" ? window.encore.catalog.problem(track.id).catch(() => null) : Promise.resolve(null);
         if (following) {
-          toast(`Couldn't play "${track.title}" here`, { kind: "error" });
+          const at = engine?.currentTime ?? get().position;
+          void reason.then((why) => {
+            if (why !== NEEDS_ACCOUNT && why !== HELD_BACK) return toast(`Couldn't play "${track.title}" here`, { kind: "error" });
+            if (currentItem(get().queue)?.track.id === track.id) getEngine().playOnYouTube(track, at);
+          });
           return;
         }
         const failed = currentItem(get().queue);
         // the engine knows where the song was meant to be (a seek into a part that never loaded, say)
         const position = engine ? engine.currentTime : get().position;
-        // the main process knows why, when YouTube gave a reason
-        const reason = track.source === "youtube" ? window.encore.catalog.problem(track.id).catch(() => null) : Promise.resolve(null);
         void reason.then((why) => {
           // a press may have moved on while we asked; then there's nothing to skip
           const stillOn = !!failed && currentItem(get().queue)?.uid === failed.uid;
           if (why === NO_CONNECTION) {
             // skipping would only fail again on every song after this one
             if (stillOn) holdForConnection(failed, position);
+            return;
+          }
+          if (why === NEEDS_ACCOUNT || why === HELD_BACK) {
+            // YouTube stops songs here, but plays them whole in its own player
+            if (stillOn) getEngine().playOnYouTube(failed.track, position);
+            if (stillOn && officialAway.has("window")) explainAway();
             return;
           }
           failuresInARow += 1;
@@ -425,8 +453,21 @@ export const usePlayer = create<PlayerStore>((set, get) => {
           if (stillOn) void advance(true);
         });
       },
+      onOfficialFailed(track, why) {
+        const item = currentItem(get().queue);
+        if (item?.track.id !== track.id) return;
+        if (following) return toast(`Couldn't play "${track.title}" here`, { kind: "error" });
+        const position = get().position;
+        // not every song may play outside youtube.com; and with no internet there's nothing to tell them about YouTube
+        void (why === "unreachable" ? window.encore.catalog.reachable().catch(() => false) : Promise.resolve(true)).then((online) => {
+          if (currentItem(get().queue)?.uid !== item.uid) return;
+          if (online) holdForAccount(item, position, NEEDS_ACCOUNT);
+          else holdForConnection(item, position);
+        });
+      },
     });
     engine.setVolume(get().volume, get().muted);
+    for (const reason of officialAway) engine.hideOfficial(reason, true);
     const settings = useSettings.getState();
     engine.setPure(settings.pureSound);
     engine.setEq(settings.eq);
@@ -468,6 +509,32 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     scheduleSave();
   }
 
+  /** still paused on the song that failed, with nothing pressed since */
+  const heldOn = (item: QueueItem) => currentItem(get().queue)?.uid === item.uid && get().status === "paused" && getEngine().failed;
+
+  /** YouTube won't send whole songs: the song waits here, and plays by itself once an account is connected */
+  function holdForAccount(item: QueueItem, position: number, why: string): void {
+    set({ status: "paused", position });
+    if (why === HELD_BACK) {
+      if (!useToasts.getState().toasts.some((t) => t.message === HELD_BACK_MESSAGE)) toast(HELD_BACK_MESSAGE, { kind: "error", durationMs: 10_000 });
+      return;
+    }
+    offerAccount(item.track);
+    accountWait?.();
+    const stop = useAccounts.subscribe(({ accounts }) => {
+      if (!heldOn(item)) return accountWait?.();
+      if (!accounts.some((a) => a.service === "youtube" && a.connected && a.state !== "signed-out" && a.state !== "connecting")) return;
+      accountWait?.();
+      withdrawOffer();
+      set({ status: "loading" });
+      getEngine().play();
+    });
+    accountWait = () => {
+      stop();
+      accountWait = null;
+    };
+  }
+
   /** the internet went: stay on the song, say so, and carry on from the same point once YouTube answers again
    *  (the engine keeps the failed song where it was meant to be, and play() loads it afresh from there) */
   function holdForConnection(item: QueueItem, position: number): void {
@@ -478,7 +545,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
 
     const giveUpAt = Date.now() + CONNECTION_WAIT_MS;
     let asking = false;
-    const waiting = () => connectionWait === wait && currentItem(get().queue)?.uid === item.uid && get().status === "paused" && getEngine().failed;
+    const waiting = () => connectionWait === wait && heldOn(item);
     const check = async () => {
       // a press since (Play, another song), or gone too long
       if (!waiting() || Date.now() > giveUpAt) return wait.stop();
@@ -798,6 +865,16 @@ export const useCurrentTrack = () => usePlayer((s) => currentItem(s.queue)?.trac
 
 /** live audio levels for visuals; null until something has played */
 export const getAnalyser = (): AnalyserNode | null => engine?.analyser ?? null;
+
+/** the frame YouTube's own player stands in (components/OfficialTile.tsx) */
+export const attachOfficial = (frame: HTMLIFrameElement | null): void => engine?.attachOfficial(frame);
+/** YouTube's own player can't be seen for this reason, or can again */
+export function setOfficialAway(reason: string, away: boolean): void {
+  if (away) officialAway.add(reason);
+  else officialAway.delete(reason);
+  if (reason === "window" && away && engine?.onYouTube && !engine.isPaused) explainAway();
+  engine?.hideOfficial(reason, away);
+}
 
 /** how much of the music is outside the middle while karaoke is on (near 0 for a mono recording), or null */
 export const getKaraokeWidth = (): number | null => engine?.karaokeWidth() ?? null;

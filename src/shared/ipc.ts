@@ -102,6 +102,13 @@ export const IPC = {
   feedSetNotifications: "feed:set-notifications",
   feedMoodMix: "feed:mood-mix",
 
+  profileGet: "profile:get",
+  profileChanged: "profile:changed",
+  profileSignIn: "profile:sign-in",
+  profileCancel: "profile:cancel",
+  profileReopen: "profile:reopen",
+  profileSignOut: "profile:sign-out",
+
   accountsList: "accounts:list",
   accountsChanged: "accounts:changed",
   accountsConnect: "accounts:connect",

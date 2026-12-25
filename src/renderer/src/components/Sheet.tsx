@@ -82,7 +82,7 @@ export function Sheet({ page, children }: { page: string; children: ReactNode })
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ opacity: { duration: 0.24, ease: "easeOut" }, y: { type: "spring", stiffness: 260, damping: 32, mass: 0.8 } }}
-            className="relative min-h-full pb-6"
+            className="relative min-h-full pb-[calc(24px+var(--tile-room,0px))]"
           >
             {children}
           </motion.div>
