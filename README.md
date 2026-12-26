@@ -89,8 +89,8 @@ Every story ends on a **picture to share**, sized for an Instagram story (1080×
 <p>
   <img src="docs/screenshots/home.jpg" alt="Home: the playing song standing in clear water over a lake of lava, with rows of covers under it" width="49%">
   <img src="docs/screenshots/home-light.jpg" alt="Home in the light theme" width="49%">
-  <img src="docs/screenshots/now-playing.jpg" alt="The full-screen player" width="49%">
-  <img src="docs/screenshots/artists.jpg" alt="Further down Home: mixes, artists and new releases" width="49%">
+  <img src="docs/screenshots/now-playing.jpg" alt="The full-screen player: the cover over the lava, and what's up next beside it" width="49%">
+  <img src="docs/screenshots/artists.jpg" alt="Further down Home: songs on repeat, and your top artists" width="49%">
   <img src="docs/screenshots/library.jpg" alt="Your library, with your listening and your files in it" width="49%">
   <img src="docs/screenshots/listening-light.jpg" alt="Your listening in the light theme" width="49%">
 </p>
