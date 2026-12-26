@@ -31,7 +31,7 @@ function CoverLabel({ children, color }: { children: string; color: string }) {
   );
 }
 
-function MoodCover({ mood, className, live }: { mood: Mood; className?: string; live?: boolean }) {
+export function MoodCover({ mood, className, live }: { mood: Mood; className?: string; live?: boolean }) {
   const [light, mid, deep] = mood.colors;
   return (
     <div

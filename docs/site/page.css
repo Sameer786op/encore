@@ -1,4 +1,4 @@
-/* Vyse Music's home page: black, silver, and the covers' own colours, as in the app */
+/* Vyse Music's home page: lava on dark stone, and the covers' own colours, as in the app */
 @font-face {
   font-family: Sora;
   src: url(sora.woff2) format("woff2");
@@ -13,7 +13,9 @@
 }
 :root {
   color-scheme: dark;
-  --silver: linear-gradient(112deg, #cfd5e0, #fff 32%, #b4bccb 56%, #98a2b5 66%, #f4f6fa);
+  --page: #0c0506;
+  /* lit from below, with a glint on its shoulder */
+  --lava: radial-gradient(30px 9px at 36px 15px, rgb(255 255 255 / 0.85), transparent 78%), linear-gradient(0deg, #ffd69e, transparent 56%), linear-gradient(180deg, #ff7d45, #fb4f1f 58%);
   --soft: rgb(255 255 255 / 0.72);
   --faint: rgb(255 255 255 / 0.56);
   --side: clamp(20px, 5vw, 80px);
@@ -26,7 +28,7 @@ html {
 }
 body {
   margin: 0;
-  background: #000;
+  background: var(--page);
   color: #fff;
   font: 500 17px/1.6 Manrope, "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -58,8 +60,11 @@ a {
   height: 58px;
   padding: 0 32px;
   border-radius: 999px;
-  background: var(--silver);
-  color: #0a0b0e;
+  background: var(--lava);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.45),
+    0 12px 44px -14px rgb(255 102 43 / 0.75);
+  color: #1c0504;
   font-size: 17px;
   font-weight: 750;
   text-decoration: none;
@@ -82,7 +87,7 @@ a {
   color: #fff;
 }
 
-/* the sea of liquid metal the app opens on */
+/* the lake of lava the app opens on */
 .sea {
   position: relative;
   display: grid;
@@ -105,8 +110,8 @@ a {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(52% 46% at 50% 100%, rgb(0 0 0 / 0.86) 30%, transparent),
-    linear-gradient(to top, #000, transparent 22%);
+    radial-gradient(62% 60% at 50% 100%, rgb(12 5 6 / 0.94) 44%, transparent),
+    linear-gradient(to top, var(--page), transparent 26%);
 }
 .sea > div {
   position: relative;

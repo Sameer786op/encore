@@ -34,7 +34,9 @@ export interface EngineEvents {
   onPaused(): void;
   onWaiting(): void;
   onEnded(): void;
-  /** the stream failed even after asking for a fresh URL */
+  /** the stream failed once: whether a fresh URL could help, which it can't when YouTube said no */
+  worthAnotherTry(track: Track): Promise<boolean>;
+  /** the stream failed for good */
   onFailed(track: Track): void;
   /** YouTube's own player can't play it either */
   onOfficialFailed(track: Track, why: number | "unreachable"): void;
@@ -305,13 +307,17 @@ export class AudioEngine {
         deck.clear();
         return;
       }
-      if (deck.attempt === 0) {
+      if (deck.attempt > 0) return this.events.onFailed(track);
+      // it may have failed before it got to the place it was meant to start from
+      const at = deck.seekOnLoad ?? audio.currentTime;
+      void this.events.worthAnotherTry(track).then((worth) => {
+        // another song was opened while we asked
+        if (deck.track !== track || deck.attempt > 0 || !isActive() || audio.error === null) return;
+        if (!worth) return this.events.onFailed(track);
         // the cached URL may have expired; ask the main process for a new one
-        deck.open(track, 1, audio.currentTime);
+        deck.open(track, 1, at);
         this.playDeck(deck);
-        return;
-      }
-      this.events.onFailed(track);
+      });
     });
   }
 

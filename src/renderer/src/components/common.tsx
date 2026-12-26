@@ -4,6 +4,7 @@ import { Heart, LoaderCircle, Pause, Play, Shuffle } from "lucide-react";
 import type { ArtistRef, Track } from "@shared/types";
 import { useLibrary } from "@/library/store";
 import { navigate } from "@/nav/store";
+import { LiquidFill } from "@/visuals/liquid/Liquid";
 import { cn } from "@/lib/cn";
 
 /** a soft spring for small things that pop: hearts, knobs, badges */
@@ -72,7 +73,7 @@ export function LikeButton({ track, className, size = "size-4" }: { track: Track
   );
 }
 
-/** the Play capsule on album, playlist and artist headers, in chrome */
+/** the Play capsule on album, playlist and artist headers, in lava */
 export function BigPlayButton({ playing, loading, onClick, label = "Play", className }: { playing?: boolean; loading?: boolean; onClick: () => void; label?: string; className?: string }) {
   return (
     <motion.button
@@ -80,8 +81,9 @@ export function BigPlayButton({ playing, loading, onClick, label = "Play", class
       transition={SPRING}
       onClick={onClick}
       aria-label={playing ? "Pause" : label}
-      className={cn("chrome relative inline-flex h-11 min-w-[124px] items-center justify-center gap-2 rounded-full px-6 text-[15px] font-bold transition-[filter] duration-200 hover:brightness-105", className)}
+      className={cn("relative isolate inline-flex h-11 min-w-[124px] items-center justify-center gap-2 rounded-full px-6 text-[15px] font-bold text-on-lava transition-[filter] duration-200 hover:brightness-105", className)}
     >
+      <LiquidFill r={22} />
       {loading ? (
         <LoaderCircle className="size-[18px] animate-spin" />
       ) : playing ? (
@@ -140,7 +142,7 @@ export function IconButton({ label, onClick, children, active, className }: { la
   );
 }
 
-/** a switch: steel (or the accent) when on, and its knob stretches while pressed */
+/** a switch: the accent when on, and its knob stretches while pressed */
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   const [pressed, setPressed] = useState(false);
   // the track is 48 wide with 2px of padding, so the knob travels within 44
@@ -166,7 +168,7 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
         initial={false}
         animate={{ width, x: checked ? 44 - width : 0 }}
         transition={{ type: "spring", stiffness: 700, damping: 40 }}
-        className="block h-6 rounded-full bg-[linear-gradient(180deg,#fff,#e4e8f0)] shadow-[0_3px_8px_rgb(0_0_0/0.15),0_3px_1px_rgb(0_0_0/0.06)]"
+        className="block h-6 rounded-full bg-[linear-gradient(180deg,#fff,#f6e6df)] shadow-[0_3px_8px_rgb(0_0_0/0.15),0_3px_1px_rgb(0_0_0/0.06)]"
       />
     </button>
   );
@@ -182,13 +184,13 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cn("relative min-w-[84px] rounded-full px-3.5 py-1 text-[13px] font-semibold transition-colors", value === o.value ? "text-[#0a0b0e]" : "text-ink-2 hover:text-ink")}
+          className={cn("relative min-w-[84px] rounded-full px-3.5 py-1 text-[13px] font-semibold transition-colors", value === o.value ? "text-on-lava" : "text-ink-2 hover:text-ink")}
         >
           {value === o.value && (
             <motion.span
               layoutId={`seg-${label}`}
               transition={{ type: "spring", stiffness: 520, damping: 40 }}
-              className="chrome absolute inset-0 rounded-full"
+              className="molten absolute inset-0 rounded-full"
             />
           )}
           <span className="relative">{o.label}</span>
@@ -234,7 +236,8 @@ export function BlurTitle({ text, className, onClick, delay = 0.08 }: { text: st
           {i > 0 && " "}
           <motion.span
             aria-hidden
-            className="inline-block"
+            // lit from below like every big title, with room for the marks over and under its letters
+            className="lit -mb-[0.16em] -mt-[0.2em] inline-block pb-[0.16em] pt-[0.2em]"
             initial={still ? false : { opacity: 0, y: "0.22em", filter: "blur(10px)" }}
             animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
             transition={{ duration: 0.75, delay: delay + Math.min(i, 8) * 0.055, ease: [0.32, 0.72, 0, 1] }}

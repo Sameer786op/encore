@@ -1,5 +1,5 @@
-// Finds the beat in the bass, so the sea can send out a ring on every kick. It learns how loud this song's bass gets
-// and how quiet it falls, so a soft song moves the sea as much as a loud one.
+// Finds the beat in the bass, so the lake can send out a ring on every kick. It learns how loud this song's bass gets
+// and how quiet it falls, so a soft song moves the lake as much as a loud one.
 
 export class BeatFinder {
   private low = 0.35;

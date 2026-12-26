@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Disc3, Ellipsis, Heart, History, ListMusic, MicVocal, Plus, Trash2 } from "lucide-react";
-import type { HistoryEntry, Track } from "@shared/types";
+import { ChartColumnBig, Disc3, Ellipsis, HardDrive, Heart, History, Import, ListMusic, MicVocal, Plus, Sparkles, Trash2, type LucideIcon } from "lucide-react";
+import type { HistoryEntry } from "@shared/types";
 import { ACCOUNT_NAMES } from "@shared/types";
 import { Mosaic } from "@/components/Artwork";
 import { AmbientBackground } from "@/components/AmbientBackground";
@@ -14,8 +14,10 @@ import { ServiceIcon } from "@/components/ServiceIcon";
 import { TrackList } from "@/components/TrackList";
 import { playlistMenu } from "@/components/playlistMenu";
 import { useAccounts } from "@/accounts/store";
+import { isWaiting, useImports, useLocal } from "@/imports/store";
 import { useLibrary } from "@/library/store";
-import { navigate } from "@/nav/store";
+import { navigate, type Route } from "@/nav/store";
+import { cn } from "@/lib/cn";
 import { artistNames, formatTotal, plural, relativeDate, timeAgo } from "@/lib/format";
 import { byText, matchesQuery } from "@/lib/search";
 import { openMenu } from "@/ui/menu";
@@ -135,6 +137,33 @@ function ArtistsTab({ query, sort }: { query: string; sort: ArtistSort }) {
   );
 }
 
+/** the rest of what's yours, each by its name: your numbers, your files and bringing music in */
+function Yours() {
+  const moments = useLibrary((s) => s.snapshot.moments.length);
+  const files = useLocal((s) => s.state.tracks);
+  const waiting = useImports((s) => s.jobs.filter(isWaiting).length);
+  const places: { name: string; line: string; icon: LucideIcon; to: Route; news?: boolean }[] = [
+    { name: "Your listening", line: "Stats and stories", icon: ChartColumnBig, to: { name: "listening" } },
+    { name: "Moments", line: moments ? `${moments} marked` : "Best parts of songs", icon: Sparkles, to: { name: "moments" } },
+    { name: "Local files", line: files ? plural(files, "song") : "Music on this PC", icon: HardDrive, to: { name: "local" } },
+    { name: "Bring in your music", line: waiting ? `${waiting} waiting for you` : "From Spotify and more", icon: Import, to: { name: "import" }, news: waiting > 0 },
+  ];
+  return (
+    <nav aria-label="Yours" className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(186px,1fr))] gap-2.5">
+      {places.map(({ name, line, icon: Icon, to, news }) => (
+        <button key={name} aria-label={name} onClick={() => navigate(to)} className="pressable group relative flex h-[66px] items-center gap-3.5 rounded-[18px] bg-ink/8 px-4 text-left hover:bg-ink/14">
+          <Icon className="size-[21px] shrink-0 text-ink-2 transition-colors group-hover:text-ink" strokeWidth={2} />
+          <span className="min-w-0">
+            <b className="block truncate text-[14.5px] font-bold leading-tight">{name}</b>
+            <span className={cn("mt-1 block truncate text-[13px] leading-tight", news ? "font-semibold text-accent-ink" : "text-ink-3")}>{line}</span>
+          </span>
+          {news && <span aria-hidden className="absolute right-3 top-3 size-2 rounded-full bg-accent" />}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 export function LibraryPage() {
   const snapshot = useLibrary((s) => s.snapshot);
   const [tab, setTab] = useListPref<LibraryTab>("library.tab", "playlists", values(TABS));
@@ -146,14 +175,15 @@ export function LibraryPage() {
   const empty = (tab === "albums" && snapshot.albums.length === 0) || (tab === "artists" && snapshot.artists.length === 0);
 
   return (
-    <div className="px-6 pb-10 pt-[68px]">
+    <div className="px-9 pb-10 pt-[84px]">
       <div className="flex items-end justify-between">
-        <PageTitle title="Your Library" />
+        <PageTitle title="Your library" />
         <PillButton icon={<Plus className="size-4" />} onClick={() => openModal({ kind: "create-playlist" })}>
           New playlist
         </PillButton>
       </div>
-      <div className="mt-6 flex min-h-9 flex-wrap items-center gap-3">
+      <Yours />
+      <div className="mt-8 flex min-h-9 flex-wrap items-center gap-3">
         <Segmented label="Your Library sections" value={tab} options={TABS} onChange={setTab} />
         {!empty && (
           <div className="ml-auto flex items-center gap-2">
@@ -186,27 +216,8 @@ export function LibraryPage() {
           )}
         </motion.div>
       </AnimatePresence>
-      {tab === "playlists" && !query.trim() && snapshot.history.length > 0 && (
-        <section className="mt-12">
-          <SectionTitle
-            action={
-              <button onClick={() => navigate({ name: "history" })} className="pressable rounded-full px-2.5 py-1 text-[13px] font-semibold text-accent-ink hover:bg-accent/10">
-                See all
-              </button>
-            }
-          >
-            Recently played
-          </SectionTitle>
-          <TrackList tracks={uniqueTracks(snapshot.history).slice(0, 6)} context={{ kind: "history", label: "Recently played", id: "history" }} />
-        </section>
-      )}
     </div>
   );
-}
-
-function uniqueTracks(history: HistoryEntry[]): Track[] {
-  const seen = new Set<string>();
-  return history.map((h) => h.track).filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
 }
 
 export function LikedPage() {
@@ -219,7 +230,7 @@ export function LikedPage() {
 
   return (
     <div className="relative">
-      <div className="relative px-8 pb-16 pt-[72px]">
+      <div className="relative px-9 pb-16 pt-[88px]">
         <CollectionHeader
           art={
             <GlowCover tone="liked" icon={<Heart className="size-1/3" fill="currentColor" strokeWidth={0} />} className="size-full" />
@@ -281,7 +292,7 @@ export function PlaylistPage({ id }: { id: string }) {
   return (
     <div className="relative">
       <AmbientBackground src={tracks[0]?.artwork} />
-      <div className="relative px-8 pb-16 pt-[72px]">
+      <div className="relative px-9 pb-16 pt-[88px]">
         <CollectionHeader
           art={<Mosaic sources={art} className="size-full" fallback={<ListMusic className="size-16" strokeWidth={1.25} />} />}
           kind={synced ? `Playlist from ${from}` : "Playlist"}
@@ -408,7 +419,7 @@ export function HistoryPage() {
   }, [history, shown]);
 
   return (
-    <div className="px-6 pb-10 pt-[68px]">
+    <div className="px-9 pb-10 pt-[84px]">
       <div className="flex items-end justify-between">
         <PageTitle title="Recently played" />
         {history.length > 0 && (

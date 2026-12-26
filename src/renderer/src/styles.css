@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* a style for the light theme only (the name is from the look before Mercury): moss:bg-snow */
+/* a style for the light theme only (the name is from an earlier look): moss:bg-snow */
 @custom-variant moss (&:where(:root[data-theme="light"] *));
 
 @theme {
@@ -9,23 +9,25 @@
   --font-display: "Sora Variable", "Manrope Variable", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
 
   /* the window itself; everything else sits on the backdrop above it */
-  --color-bg: #000000;
-  /* fills, Apple style: grey with alpha, so they pick up the colour behind */
-  --color-surface: rgb(118 118 128 / 0.2);
-  --color-surface-2: rgb(30 30 34 / 0.96);
-  --color-surface-3: rgb(255 255 255 / 0.08);
-  --color-line: rgb(255 255 255 / 0.09);
-  /* white ink; the dimmer two still clear 4.5:1 on the black window */
-  --color-ink: #ffffff;
-  --color-ink-2: rgb(255 255 255 / 0.7);
-  --color-ink-3: rgb(255 255 255 / 0.52);
+  --color-bg: #0c0506;
+  /* fills with alpha, so they pick up the colour behind */
+  --color-surface: rgb(255 170 150 / 0.12);
+  --color-surface-2: rgb(40 20 20 / 0.96);
+  --color-surface-3: rgb(255 226 216 / 0.08);
+  --color-line: rgb(255 214 202 / 0.1);
+  /* warm white ink; the dimmer two still clear 4.5:1 on the dark window */
+  --color-ink: #fff8f4;
+  --color-ink-2: rgb(255 240 233 / 0.72);
+  --color-ink-3: rgb(255 236 228 / 0.55);
   /* the accent and its partners; ui/appearance.ts swaps them for the chosen colour */
-  --color-accent: #eef1f7;
+  --color-accent: #ff6a3d;
   /* the accent as text, readable on the window (ui/colors.ts) */
-  --color-accent-ink: #eef1f7;
-  --color-accent-2: #ffffff;
-  --color-accent-deep: #9aa3b5;
+  --color-accent-ink: #ff6a3d;
+  --color-accent-2: #ff9a7b;
+  --color-accent-deep: #a64528;
   --color-on-accent: #16161a;
+  /* words and icons on lava */
+  --color-on-lava: #1c0504;
   /* white that stays white in the light theme: over artwork, on switches */
   --color-snow: #ffffff;
   /* connected, found, on */
@@ -69,25 +71,23 @@
   --sidebar-blur: 22px;
   --player-alpha: 0.3;
   --player-blur: 22px;
-  --accent-rgb: 238 241 247;
+  --accent-rgb: 255 106 61;
   /* the signature gradient (meters, seek bar, gradient text) and the logo's colours; ui/appearance.ts sets them from the accent */
-  --ramp-1: #f5f7fb;
-  --ramp-2: #aab4c8;
-  --ramp-3: #66718a;
-  --glow-1: #59627a;
-  --glow-2: #454d61;
-  --glow-3: #2f3648;
-  /* polished metal, light to shade to light; silver, or tinted by another accent */
-  --chrome-1: #cfd5e0;
-  --chrome-2: #ffffff;
-  --chrome-3: #b4bccb;
-  --chrome-4: #98a2b5;
-  --chrome-5: #f4f6fa;
-  --chrome: linear-gradient(112deg, var(--chrome-1), var(--chrome-2) 32%, var(--chrome-3) 56%, var(--chrome-4) 66%, var(--chrome-5));
-  --steel: #76819b;
-  /* the player along the bottom, with its gap */
-  --player-h: 74px;
-  --dock: calc(var(--player-h) + 26px);
+  --ramp-1: #ff5a36;
+  --ramp-2: #ff9350;
+  --ramp-3: #ffd08a;
+  --glow-1: #ff5a36;
+  --glow-2: #ff9350;
+  --glow-3: #ffd08a;
+  /* lava by its heat: its skin, its body, where it glows, its core (ui/colors.ts) */
+  --lava-1: #42050d;
+  --lava-2: #c7121f;
+  --lava-3: #ff662b;
+  --lava-4: #ffd69e;
+  --steel: #ff6a3d;
+  /* the player along the bottom */
+  --player-h: 92px;
+  --dock: var(--player-h);
   /* fine film grain over the backdrop and the big tiles */
   --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
@@ -102,43 +102,56 @@
   --glass-blur: var(--player-blur);
 }
 
-/* ---- Mercury: black and silver, or silver and black ----
-   The window is black, the panes on it nearly so, and colour comes from the
-   covers. The light theme turns it round: a silver window, white panes and
-   near-black ink. It turns "white" into that ink too, so every white tint
-   (hover fills, tracks, hairlines) becomes a dark one without touching the
+/* ---- Lava, with a little water ----
+   Lava is what's live or the thing to press; clear water is everything you
+   can reach for next to it. The window is dark basalt lit from below. The
+   light theme is the same lake by day: a pale warm window, white panes and
+   dark ink. It turns "white" into that ink too, so every white tint (hover
+   fills, tracks, hairlines) becomes a dark one without touching the
    components. Anything that must stay white uses snow instead. */
 
 :root,
 .theme-dark {
   color-scheme: dark;
-  --glass-rgb: 14 14 16;
-  --glass-control-rgb: 28 28 32;
-  --glass-rim: rgb(255 255 255 / 0.1);
+  --glass-rgb: 24 10 11;
+  --glass-control-rgb: 48 23 22;
+  --glass-rim: rgb(255 208 192 / 0.11);
   /* tiles sit a step above the panes; over a picture they thin out with the glass */
-  --tile-rgb: 18 18 20;
-  --menu-rgb: 24 24 28;
+  --tile-rgb: 31 14 14;
+  --menu-rgb: 36 17 17;
   --menu-alpha: 0.98;
   --shadow-k: 1;
-  --well: rgb(255 255 255 / 0.06);
-  --backdrop-tint: 0 0 0;
-  --backdrop-edge: 0 0 0;
+  --well: rgb(255 206 190 / 0.07);
+  --backdrop-tint: 12 5 6;
+  --backdrop-edge: 12 5 6;
   --grain-opacity: 0.2;
   /* hairlines round covers and tiles */
-  --ring: rgb(255 255 255 / 0.12);
-  --row-on: rgb(255 255 255 / 0.1);
-  --row-hover: rgb(255 255 255 / 0.07);
+  --ring: rgb(255 226 216 / 0.13);
+  --row-on: rgb(255 150 120 / 0.15);
+  --row-hover: rgb(255 170 145 / 0.09);
+  /* clear water: the light along its top, through its body, and what the lava throws into its foot */
+  --water-top: rgb(255 255 255 / 0.5);
+  --water-1: rgb(255 246 242 / 0.17);
+  --water-2: rgb(255 246 242 / 0.04);
+  --water-foot: 24%;
+  --water-rim: rgb(255 240 234 / 0.1);
+  /* the light the lava throws on the page, and how much its glow spreads */
+  --spill: 30%;
+  --bloom: 62%;
+  /* big titles, lit from below */
+  --lit-1: #ffffff;
+  --lit-2: color-mix(in srgb, var(--lava-4) 72%, var(--lava-3));
 }
 
 .theme-dark {
-  --color-bg: #000000;
-  --color-surface: rgb(118 118 128 / 0.2);
-  --color-surface-2: rgb(24 24 28 / 0.96);
-  --color-surface-3: rgb(255 255 255 / 0.08);
-  --color-line: rgb(255 255 255 / 0.09);
-  --color-ink: #ffffff;
-  --color-ink-2: rgb(255 255 255 / 0.7);
-  --color-ink-3: rgb(255 255 255 / 0.52);
+  --color-bg: #0c0506;
+  --color-surface: rgb(255 170 150 / 0.12);
+  --color-surface-2: rgb(40 20 20 / 0.96);
+  --color-surface-3: rgb(255 226 216 / 0.08);
+  --color-line: rgb(255 214 202 / 0.1);
+  --color-ink: #fff8f4;
+  --color-ink-2: rgb(255 240 233 / 0.72);
+  --color-ink-3: rgb(255 236 228 / 0.55);
   --color-white: #ffffff;
   --color-good: #63e6a0;
   --color-warn: #ffc46b;
@@ -147,33 +160,42 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-bg: #e4e6eb;
-  --color-surface: rgb(118 118 128 / 0.12);
-  --color-surface-2: rgb(250 250 252 / 0.97);
-  --color-surface-3: rgb(12 13 17 / 0.06);
-  --color-line: rgb(12 13 17 / 0.1);
-  --color-ink: #0c0d11;
-  --color-ink-2: rgb(12 13 17 / 0.74);
-  --color-ink-3: rgb(12 13 17 / 0.62);
-  --color-white: #0c0d11;
+  --color-bg: #f3ebe8;
+  --color-surface: rgb(140 60 40 / 0.1);
+  --color-surface-2: rgb(255 251 249 / 0.97);
+  --color-surface-3: rgb(48 14 10 / 0.06);
+  --color-line: rgb(48 14 10 / 0.11);
+  --color-ink: #240c09;
+  --color-ink-2: rgb(36 12 9 / 0.76);
+  --color-ink-3: rgb(36 12 9 / 0.64);
+  --color-white: #240c09;
   --color-switch: #2f7d12;
-  --glass-rgb: 246 247 250;
+  --glass-rgb: 253 248 246;
   --glass-control-rgb: 255 255 255;
-  --glass-rim: rgb(12 13 17 / 0.08);
+  --glass-rim: rgb(60 18 12 / 0.09);
   --tile-rgb: 255 255 255;
-  --menu-rgb: 252 252 254;
+  --menu-rgb: 255 252 251;
   --menu-alpha: 0.98;
   --shadow-k: 0.3;
-  --well: rgb(12 13 17 / 0.06);
+  --well: rgb(60 18 12 / 0.07);
   --color-good: #2f7d12;
   --color-warn: #a35f00;
   --color-bad: #d1123a;
-  --backdrop-tint: 228 230 235;
+  --backdrop-tint: 243 235 232;
   --backdrop-edge: 255 255 255;
   --grain-opacity: 0.08;
-  --ring: rgb(12 13 17 / 0.1);
-  --row-on: rgb(255 255 255 / 0.85);
-  --row-hover: rgb(255 255 255 / 0.6);
+  --ring: rgb(60 18 12 / 0.11);
+  --row-on: rgb(255 255 255 / 0.9);
+  --row-hover: rgb(255 255 255 / 0.62);
+  --water-top: rgb(255 255 255 / 1);
+  --water-1: rgb(255 255 255 / 0.95);
+  --water-2: rgb(255 255 255 / 0.4);
+  --water-foot: 16%;
+  --water-rim: rgb(90 26 16 / 0.12);
+  --spill: 20%;
+  --bloom: 46%;
+  --lit-1: #240c09;
+  --lit-2: color-mix(in srgb, var(--lava-2) 78%, #240c09);
 }
 
 /* parts drawn for the light theme only */
@@ -262,13 +284,37 @@
   }
 }
 
-/* a chrome surface to put black things on: the main button, a chosen tab */
-@utility chrome {
-  background-image: var(--chrome);
-  color: #0a0b0e;
+/* hot lava to put dark things on: the main button, a chosen tab. Lit from below, with a window shining in its coat;
+   the pieces the GPU paints (visuals/liquid) are the same thing in earnest */
+@utility molten {
+  color: var(--color-on-lava);
+  background-color: var(--lava-3);
+  background-image:
+    radial-gradient(46% 34% at 24% 15%, rgb(255 255 255 / 0.62), transparent 74%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.24), transparent 40%),
+    linear-gradient(0deg, var(--lava-4), transparent 62%);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.7),
-    inset 0 -1px 1px rgb(0 0 0 / 0.18);
+    inset 0 1px 0.5px rgb(255 255 255 / 0.5),
+    inset 0 0 0 1px color-mix(in srgb, var(--lava-4) 34%, transparent),
+    0 5px 20px -7px color-mix(in srgb, var(--lava-3) var(--bloom), transparent);
+}
+
+/* clear water beside it, for the buttons that aren't the main one: bright along the top, the lava's light in its foot */
+@utility water {
+  background-image: linear-gradient(180deg, var(--water-1), var(--water-2) 46%, var(--water-2) 62%, color-mix(in srgb, var(--lava-3) var(--water-foot), transparent));
+  box-shadow:
+    inset 0 1px 0.5px var(--water-top),
+    inset 0 -1px 0.5px color-mix(in srgb, var(--lava-4) 48%, transparent),
+    inset 0 0 0 1px var(--water-rim);
+}
+
+/* a big title with the lava's light on its lower half. The padding leaves room for the marks over and under letters,
+   which cutting the colour to the letters would cut off too */
+@utility lit {
+  color: transparent;
+  background-image: linear-gradient(176deg, var(--lit-1) 38%, var(--lit-2) 96%);
+  -webkit-background-clip: text;
+  background-clip: text;
 }
 
 /* a film-grain layer: put it on an absolutely placed element over a picture or a glow */
@@ -280,7 +326,7 @@
 }
 
 /* ---- Panes ----
-   Glass over the sea or a picture, as see-through and as blurred as Settings →
+   Glass over the lake or a picture, as see-through and as blurred as Settings →
    Appearance says. With neither behind the app they're solid: one flat fill and
    a hairline. */
 
@@ -288,7 +334,7 @@
   --pane-filter: none;
 }
 :root[data-picture] {
-  --pane-filter: blur(var(--glass-blur)) saturate(170%);
+  --pane-filter: blur(var(--glass-blur)) saturate(135%);
 }
 
 @utility glass {
@@ -298,7 +344,37 @@
   box-shadow: inset 0 0 0 1px var(--glass-rim);
 }
 
-/* a tile on the wall */
+/* what a page lies on: plain but for the light of the lava under it, so its panes needn't be glass; over a picture of
+   your own it lets some of it through */
+@utility ground {
+  background-color: var(--color-bg);
+  background-image: radial-gradient(96% 62% at 50% 112%, color-mix(in srgb, var(--lava-2) var(--spill), transparent), transparent 74%);
+  --glass-alpha: 1;
+  --pane-filter: none;
+  :root[data-own-picture] & {
+    --glass-alpha: 0.5;
+    background-image: none;
+    background-color: color-mix(in srgb, var(--color-bg) 62%, transparent);
+    -webkit-backdrop-filter: blur(34px) saturate(150%);
+    backdrop-filter: blur(34px) saturate(150%);
+  }
+}
+
+/* the player's ground: a deep pool, warm along its floor */
+@utility player-ground {
+  background-image:
+    radial-gradient(70% 130% at 50% 172%, color-mix(in srgb, var(--lava-3) calc(var(--spill) * 1.5), transparent), transparent 72%),
+    linear-gradient(rgb(var(--glass-rgb)), color-mix(in srgb, rgb(var(--glass-rgb)) 60%, var(--color-bg)));
+  box-shadow: inset 0 1px 0 var(--glass-rim);
+  :root[data-own-picture] & {
+    background-image: none;
+    background-color: rgb(var(--glass-rgb) / 0.72);
+    -webkit-backdrop-filter: blur(34px) saturate(150%);
+    backdrop-filter: blur(34px) saturate(150%);
+  }
+}
+
+/* a tile */
 @utility tile {
   border-radius: 22px;
   background-color: rgb(var(--tile-rgb) / var(--glass-alpha));
@@ -307,12 +383,16 @@
   box-shadow: inset 0 0 0 1px var(--glass-rim);
 }
 
-/* for small controls */
+/* for small controls: glass with water's own light in it */
 @utility glass-control {
   background-color: rgb(var(--glass-control-rgb) / max(var(--glass-alpha), 0.5));
+  background-image: linear-gradient(180deg, var(--water-1), var(--water-2) 46%, var(--water-2) 62%, color-mix(in srgb, var(--lava-3) var(--water-foot), transparent));
   -webkit-backdrop-filter: var(--pane-filter);
   backdrop-filter: var(--pane-filter);
-  box-shadow: inset 0 0 0 1px var(--glass-rim);
+  box-shadow:
+    inset 0 1px 0.5px var(--water-top),
+    inset 0 -1px 0.5px color-mix(in srgb, var(--lava-4) 42%, transparent),
+    inset 0 0 0 1px var(--water-rim);
 }
 
 /* menus, popovers, dialogs and toasts: they float over busy content, so they
@@ -320,6 +400,7 @@
 @utility glass-menu {
   background-color: rgb(var(--menu-rgb) / var(--menu-alpha));
   box-shadow:
+    inset 0 1px 0.5px var(--water-rim),
     inset 0 0 0 1px var(--glass-rim),
     0 24px 60px -16px rgb(0 0 0 / calc(0.8 * var(--shadow-k))),
     0 4px 14px -4px rgb(0 0 0 / calc(0.5 * var(--shadow-k)));

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Copy, LoaderCircle, UserMinus } from "lucide-react";
 import { myJamId, useJam } from "@/jam/store";
 import { MAX_PEOPLE, type Person } from "@/jam/protocol";
+import { roomForTile } from "@/player/officialPlace";
 import { cn } from "@/lib/cn";
 import { toast } from "@/ui/toast";
 import { Toggle } from "./common";
@@ -34,7 +35,7 @@ export const useJamGuest = () => useJam((s) => s.role === "guest" && (s.status =
 const input =
   "h-10 w-full rounded-[12px] border border-transparent bg-white/[0.07] px-3 text-[13.5px] text-ink outline-none transition-colors placeholder:text-ink-3 focus:border-accent/60";
 const accentButton =
-  "pressable inline-flex h-10 items-center justify-center gap-2 rounded-full chrome px-5 text-[13.5px] font-semibold hover:brightness-105 disabled:opacity-50";
+  "pressable inline-flex h-10 items-center justify-center gap-2 rounded-full molten px-5 text-[13.5px] font-semibold hover:brightness-105 disabled:opacity-50";
 const plainButton = "glass-control pressable inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-[13.5px] font-medium hover:brightness-125 disabled:opacity-50";
 
 /** everyone in the Jam; the host can remove guests */
@@ -109,7 +110,7 @@ function Start() {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="font-display text-[17px] font-bold tracking-[-0.02em]">Jam</h2>
+        <h2 className="font-display text-[17px] font-bold tracking-[-0.02em]">Listen with friends</h2>
         <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">
           Listen together, each on your own computer. Everyone hears the same song at the same moment, and anyone can add songs.
         </p>
@@ -254,7 +255,7 @@ function Panel({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }
   useLayoutEffect(() => {
     const place = () => {
       const rect = anchor.getBoundingClientRect();
-      const left = Math.min(window.innerWidth - WIDTH - MARGIN, Math.max(MARGIN, rect.left + rect.width / 2 - WIDTH / 2));
+      const left = Math.min(window.innerWidth - WIDTH - MARGIN - roomForTile(), Math.max(MARGIN, rect.left + rect.width / 2 - WIDTH / 2));
       setPos(rect.top < window.innerHeight / 2 ? { left, top: rect.bottom + 12 } : { left, bottom: window.innerHeight - rect.top + 12 });
     };
     place();

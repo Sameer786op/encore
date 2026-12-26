@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { useDoor } from "@/accounts/door";
 import { currentItem } from "@/player/queue";
 import { usePlayer } from "@/player/store";
 import { artAt } from "@/lib/art";
-import { blend, FLIGHT, flightAt, openingAt, OPENING_END, POUR, runFrames, splash, Spring, stepAll, stepBead, type Bead, type Blob, type Point } from "./liquid";
-import { metalFailed, metalReady, onMetal, paintMetal, shrinkMetal, wakeMetal, type MetalScene } from "./painter";
+import { blend, FLIGHT, flightAt, floodAt, openingAt, OPENING_END, POUR, runFrames, SPLASH, splash, Spring, stepAll, stepBead, type Bead, type Point } from "./motion";
+import { liquidFailed, liquidReady, onLiquid, paintLiquid, shrinkLiquid, wakeLiquid, type LiquidScene } from "./painter";
 
-// The metal that moves over the whole window: the logo when Vyse Music opens, which pours itself into the player
-// and the sea, and a song's cover flying from where you clicked into the player. Nothing of it exists while
-// nothing moves, and it never catches the mouse.
+// The lava that moves over the whole window: the logo when Vyse Music opens, which floods the window and runs away into
+// the player while its play shape becomes the play button, and a song's cover flying from where you clicked into the
+// player. Nothing of it exists while nothing moves, and it never catches the mouse.
 
 interface Flight {
   id: number;
@@ -31,7 +30,7 @@ export const useLiquid = create<LiquidStore>(() => ({ flight: null, landings: 0,
 
 /** where the player shows its cover, for flights to land on */
 export const COVER_SPOT = "data-cover-spot";
-/** the panes the logo pours into */
+/** what the logo's play shape runs to: the play button, or the welcome screen's main button */
 export const PANE = "data-pane";
 
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,7 +53,7 @@ export function connectFlights(): () => void {
     if (!track || track.id === currentItem(before.queue)?.track.id) return;
     const click = press;
     press = null;
-    if (!click || performance.now() - click.when > CLICK_MS || !track.artwork || !metalReady() || document.hidden || calm()) return;
+    if (!click || performance.now() - click.when > CLICK_MS || !track.artwork || !liquidReady() || document.hidden || calm()) return;
     useLiquid.setState({ flight: { id: next++, from: click.at, art: artAt(track.artwork, 180) } });
   });
   return () => {
@@ -64,6 +63,9 @@ export function connectFlights(): () => void {
 }
 
 const rectOf = (selector: string) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
+
+/** a bead of a splash: every other one is clear water */
+const beadDrop = (b: Bead, i: number) => ({ x: b.x, y: b.y, w: b.radius, h: b.radius, r: b.radius, stretch: [b.vx / 900, b.vy / 900] as [number, number], water: i % 2 === 0 });
 
 function FlightLayer({ flight }: { flight: Flight }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -88,7 +90,7 @@ function FlightLayer({ flight }: { flight: Flight }) {
     const stop = runFrames((dt) => {
       t += dt;
       const at = flightAt(flight.from, area.to, end.width, t);
-      const drops: Blob[] = [];
+      const drops: LiquidScene["drops"] = [];
       if (t >= FLIGHT && !landed) {
         landed = true;
         beads = splash({ x: area.to.x, y: end.top + 6 }, 4, 300, area.to);
@@ -98,8 +100,8 @@ function FlightLayer({ flight }: { flight: Flight }) {
       const corner = blend(18, half, at.round);
       if (rim > 0) drops.push({ x: at.x, y: at.y, w: half, h: half, r: corner, stretch: at.stretch });
       beads = beads.filter((b) => stepBead(b, dt));
-      for (const b of beads) drops.push({ x: b.x, y: b.y, w: b.radius, h: b.radius, r: b.radius, stretch: [b.vx / 900, b.vy / 900] });
-      paintMetal(canvas.current, { ...area, drops, shadow: 0.35 });
+      drops.push(...beads.map(beadDrop));
+      paintLiquid(canvas.current, { ...area, drops, hot: 0.3, shadow: 0.35, glow: 0.3 });
       const img = cover.current;
       if (img) {
         const inner = Math.max(0, at.half - (landed ? 0 : 3 * at.round));
@@ -115,7 +117,7 @@ function FlightLayer({ flight }: { flight: Flight }) {
     });
     return () => {
       stop();
-      setTimeout(shrinkMetal, 400);
+      setTimeout(shrinkLiquid, 400);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -128,7 +130,7 @@ function FlightLayer({ flight }: { flight: Flight }) {
   );
 }
 
-/** waits this long for the metal before opening without it */
+/** waits this long for the lava before opening without it */
 const PATIENCE_MS = 1200;
 const SPEED = 1.25;
 
@@ -154,56 +156,52 @@ function OpeningLayer({ onDone }: { onDone: () => void }) {
       const width = window.innerWidth;
       const height = window.innerHeight;
       const middle = { x: width / 2, y: height * 0.44 };
-      const k = Math.max(width, height) / 844;
+      const reach = Math.hypot(width / 2, height * 0.56);
       let t = 0;
-      // one part of the logo runs down into the player, the other falls flat onto the sea
-      let panes: { box: Record<"x" | "y" | "w" | "h" | "r", Spring> }[] = [];
-      const pour = () => {
-        const pool = { x: width * 0.29, y: height * 0.7, width: width * 0.42, height: 5 };
-        // the welcome screen has words where the sea would be
-        const places = [rectOf(`[${PANE}="player"]`), useDoor.getState().door === "open" ? null : pool];
-        panes = places.flatMap((rect, i) => {
-          if (!rect) return [];
-          const stiff = [150, 118][i];
-          const spring = (from: number, to: number, c = 21) => {
-            const s = new Spring(from, stiff, c);
-            s.target = to;
-            return s;
-          };
-          return [{ box: { x: spring(middle.x, rect.x + rect.width / 2), y: spring(middle.y, rect.y + rect.height / 2), w: spring(26, rect.width / 2), h: spring(26, rect.height / 2), r: spring(110, rect.height / 2, 26) } }];
-        });
-      };
+      let beads: Bead[] = [];
+      // the logo's play shape, once it lets go
+      let play: Record<"x" | "y" | "w" | "h", Spring> | null = null;
       return runFrames((dt) => {
+        const step = dt * SPEED;
         const before = t;
-        t += dt * SPEED;
+        t += step;
+        if (before < SPLASH && t >= SPLASH) beads = splash(middle, 7, 520, middle);
         if (before < POUR && t >= POUR) {
-          pour();
           setNight(false);
           useLiquid.setState({ poured: true });
+          // only now is there a page to find the button on
+          const to = rectOf(`[${PANE}="play"]`) ?? rectOf(`[${PANE}="player"]`);
+          const spring = (from: number, target: number, stiffness: number, damping: number) => Object.assign(new Spring(from, stiffness, damping), { target });
+          const half = to ? { w: to.width / 2, h: to.height / 2 } : { w: 26, h: 26 };
+          play = {
+            x: spring(middle.x, to ? to.x + half.w : width / 2, 92, 15),
+            y: spring(middle.y, to ? to.y + half.h : height - 46, 74, 14),
+            w: spring(24, half.w, 190, 19),
+            h: spring(24, half.h, 190, 19),
+          };
         }
-        for (const p of panes) stepAll(Object.values(p.box), dt * SPEED);
-        const at = openingAt(t);
-        const scene: MetalScene = { width, height, metal: panes.length ? at.metal : 0, spin: at.spin, time: t };
-        if (!at.gone) {
-          scene.logo = { ...middle, size: 300, ringsOff: at.ringsOff, disc: at.disc, rings: at.rings, playOff: at.playOff };
-          scene.drops = at.beads.map((b) => ({ x: middle.x + b.x * k, y: middle.y + b.y * k, w: b.radius, h: b.radius, r: b.radius }));
+        if (play) stepAll(Object.values(play), step);
+        beads = beads.filter((b) => stepBead(b, step));
+        const at = openingAt(t, reach);
+        const scene: LiquidScene = { width, height, time: t, hot: 0.95, glow: 0.4, shadow: 0.3, drops: beads.map((b, i) => ({ ...beadDrop(b, i), water: true })) };
+        if (at.gone) scene.flood = floodAt(at.drained, height);
+        else scene.logo = { ...middle, size: 300, ringsOff: at.ringsOff, disc: at.disc, rings: at.rings, playOff: at.playOff };
+        if (play) {
+          const [w, h] = [Math.max(4, play.w.value), Math.max(4, play.h.value)];
+          const rush = [play.x.speed / 1500, play.y.speed / 1500] as [number, number];
+          // a drop that's rushing is round; it takes the button's shape as it gets there
+          const fast = Math.hypot(...rush) > 0.05;
+          scene.drops!.push({ x: play.x.value, y: play.y.value, w: fast ? Math.min(w, h) : w, h: fast ? Math.min(w, h) : h, r: Math.min(w, h), stretch: fast ? rush : undefined });
         }
-        scene.bars = panes.map(({ box }) => {
-          const w = Math.max(1, box.w.value);
-          const h = Math.max(1, box.h.value);
-          const rush = Math.min(1, (Math.abs(box.x.speed) + Math.abs(box.y.speed)) / 900);
-          return { x: box.x.value, y: box.y.value, w, h, r: Math.max(1, Math.min(box.r.value, w, h)), reach: 9 + rush * 60 };
-        });
-        paintMetal(canvas.current, scene, Math.min(1.25, window.devicePixelRatio));
+        paintLiquid(canvas.current, scene, Math.min(1.25, window.devicePixelRatio));
         if (t < OPENING_END) return true;
-        over = true;
-        onDone();
+        leave();
         return false;
       });
     };
-    const ready = () => (metalReady() ? start() : metalFailed() && leave());
-    const unwatch = onMetal(ready);
-    wakeMetal();
+    const ready = () => (liquidReady() ? start() : liquidFailed() && leave());
+    const unwatch = onLiquid(ready);
+    wakeLiquid();
     ready();
     const patience = setTimeout(() => !stop && leave(), PATIENCE_MS);
     // in a hurry: a click or a key goes straight in
@@ -216,26 +214,26 @@ function OpeningLayer({ onDone }: { onDone: () => void }) {
       clearTimeout(patience);
       window.removeEventListener("pointerdown", leave, { capture: true });
       window.removeEventListener("keydown", leave, { capture: true });
-      setTimeout(shrinkMetal, 400);
+      setTimeout(shrinkLiquid, 400);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="absolute inset-0 transition-opacity duration-[240ms]" style={{ opacity: leaving ? 0 : 1 }}>
-      <div className="absolute inset-0 bg-bg transition-opacity duration-500 ease-out" style={{ opacity: night ? 1 : 0 }} />
+      {night && <div className="absolute inset-0 bg-bg bg-[radial-gradient(70%_60%_at_50%_112%,color-mix(in_srgb,var(--lava-2)_46%,transparent),transparent_72%)]" />}
       <canvas ref={canvas} className="absolute inset-0 size-full" />
     </div>
   );
 }
 
-/** the window's own layer of liquid metal, above everything */
+/** the window's own layer of lava, above everything */
 export function LiquidLayer() {
   const flight = useLiquid((s) => s.flight);
   const opened = useLiquid((s) => s.opened);
   const still = calm();
   useEffect(() => {
     if (still) useLiquid.setState({ opened: true, poured: true });
-    wakeMetal();
+    wakeLiquid();
   }, [still]);
   const opening = !opened && !still;
   if (!flight && !opening) return null;

@@ -1,17 +1,32 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Clock3, Play, Search, X } from "lucide-react";
 import type { SearchSuggestions, SuggestedItem } from "@shared/types";
-import { navigate, useNav } from "@/nav/store";
+import { navigate } from "@/nav/store";
 import { usePlayer } from "@/player/store";
 import { useSearch } from "@/search/store";
 import { useSettings } from "@/settings/store";
 import { comboParts, keysFor } from "@/ui/shortcuts";
+import { useView } from "@/ui/view";
 import { cn } from "@/lib/cn";
 import { Artwork } from "./Artwork";
-import { LiquidGlass } from "./LiquidGlass";
+
+// The search box at the top of Search, with what you might mean under it as you type.
 
 export const SEARCH_INPUT_ID = "encore-search";
+
+/** to Search, with the box ready to type in; what was searched for last is picked, so typing starts a new search */
+export function goSearch(): void {
+  // at once, not with the next frame: the first letters typed right after would be taken for shortcuts
+  flushSync(() => {
+    useView.getState().closeFullscreen();
+    navigate({ name: "search" });
+  });
+  const input = document.getElementById(SEARCH_INPUT_ID) as HTMLInputElement | null;
+  input?.focus();
+  input?.select();
+}
 
 type Option = { type: "query"; value: string } | { type: "item"; item: SuggestedItem };
 
@@ -28,17 +43,14 @@ function itemArtwork(item: SuggestedItem): string | undefined {
 const optionKey = (o: Option) => (o.type === "query" ? `q:${o.value}` : `${o.item.kind}:${itemTitle(o.item)}:${itemArtwork(o.item) ?? ""}`);
 
 export function SearchBox() {
-  const route = useNav((s) => s.route);
-  // the box only shows the search while you're on Search; going back there brings it back
-  const stored = useSearch((s) => s.query);
-  const query = route.name === "search" ? stored : "";
+  const query = useSearch((s) => s.query);
   const recent = useSearch((s) => s.recent);
   const setQuery = useSearch((s) => s.setQuery);
   const submit = useSearch((s) => s.submit);
   const input = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
-  // focused for you (Start searching, the shortcut) over results already showing: the list waits
-  // until you type, click into the box or press ↓, so it doesn't cover what you came back to
+  // focused for you (the place's name, the shortcut): the list waits until you type, click into the box or
+  // press ↓, so it doesn't cover what's under it
   const [quiet, setQuiet] = useState(false);
   const pointerFocus = useRef(false);
   const [suggestions, setSuggestions] = useState<SearchSuggestions>(NO_SUGGESTIONS);
@@ -78,7 +90,6 @@ export function SearchBox() {
   const choose = (option: Option) => {
     if (option.type === "query") {
       submit(option.value);
-      navigate({ name: "search" });
       return close();
     }
     // the search stays behind, for going back to it
@@ -92,27 +103,22 @@ export function SearchBox() {
   };
 
   return (
-    <div className={cn("no-drag relative transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]", focused || query ? "w-[min(420px,34vw)]" : "w-[min(260px,24vw)]")}>
-      <LiquidGlass
-        radius={19}
-        bezel={10}
-        strength={10}
-        material="glass-control"
-        className={cn("flex h-[38px] items-center gap-2 px-3.5 transition-[box-shadow,filter] duration-300", focused ? "brightness-125" : "hover:brightness-110")}
-      >
-        <Search className="size-[15px] shrink-0 text-ink-2" strokeWidth={2.4} />
+    <div className="relative">
+      <div className={cn("flex h-[54px] items-center gap-3 rounded-full bg-ink/10 px-5 transition-shadow duration-200", focused && "shadow-[0_0_0_2px_var(--color-ink)]")}>
+        <Search className="size-5 shrink-0 text-ink-2" strokeWidth={2.3} />
         <input
           id={SEARCH_INPUT_ID}
           ref={input}
           value={query}
-          placeholder="Search"
+          aria-label="Search"
+          placeholder="Songs, artists or a line from the lyrics"
           spellCheck={false}
           onMouseDown={() => {
             pointerFocus.current = true;
             setQuiet(false);
           }}
           onFocus={(e) => {
-            const forYou = !pointerFocus.current && query.trim() !== "";
+            const forYou = !pointerFocus.current;
             setQuiet(forYou);
             // typing then starts a new search, as after Ctrl+K, rather than adding to the start of the old one
             if (forYou) e.currentTarget.select();
@@ -126,7 +132,6 @@ export function SearchBox() {
           onChange={(e) => {
             setQuiet(false);
             setQuery(e.target.value);
-            if (route.name !== "search") navigate({ name: "search" });
           }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" && quiet) {
@@ -144,7 +149,7 @@ export function SearchBox() {
               input.current?.blur();
             }
           }}
-          className="h-full min-w-0 flex-1 truncate bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3"
+          className="h-full min-w-0 flex-1 truncate bg-transparent text-[17px] font-semibold text-ink outline-none placeholder:text-ink-3"
         />
         {query && (
           <button
@@ -155,11 +160,11 @@ export function SearchBox() {
             aria-label="Clear search"
             className="rounded-full p-0.5 text-ink-3 hover:text-ink"
           >
-            <X className="size-4" />
+            <X className="size-5" />
           </button>
         )}
-        {searchKeys && <kbd className={cn("hidden rounded-md bg-white/[0.07] px-1.5 py-px font-sans text-[10.5px] text-ink-3 lg:block", (focused || query) && "lg:hidden")}>{comboParts(searchKeys).join(" ")}</kbd>}
-      </LiquidGlass>
+        {searchKeys && <kbd className={cn("rounded-md bg-white/[0.08] px-2 py-0.5 font-sans text-[12px] text-ink-3", (focused || query) && "hidden")}>{comboParts(searchKeys).join(" ")}</kbd>}
+      </div>
       <AnimatePresence>
         {open && (
           <motion.ul
@@ -169,7 +174,7 @@ export function SearchBox() {
             exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.12 } }}
             transition={{ type: "spring", stiffness: 520, damping: 36 }}
             style={{ transformOrigin: "top center" }}
-            className="glass-menu absolute right-0 top-[46px] z-30 w-[min(420px,40vw)] overflow-hidden rounded-[18px] p-1.5"
+            className="glass-menu absolute inset-x-0 top-[62px] z-30 max-w-[640px] overflow-hidden rounded-[22px] p-2"
           >
             {!query.trim() && <li className="px-3 pb-1 pt-1.5 text-[11.5px] font-semibold text-ink-3">Recent searches</li>}
             {options.map((option, i) => (

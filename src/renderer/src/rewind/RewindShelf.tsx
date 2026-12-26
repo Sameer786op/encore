@@ -92,7 +92,7 @@ function Plate({ highlight, index }: { highlight: HighlightSummary; index: numbe
           <div className="mt-2 font-display text-[27px] font-bold leading-[0.95] tracking-[-0.045em]">{monthName(highlight.year, highlight.month)}</div>
         </>
       )}
-      {!highlight.seen && <span aria-label="New" className="absolute right-4 top-4 size-2.5 rounded-full chrome" />}
+      {!highlight.seen && <span aria-label="New" className="absolute right-4 top-4 size-2.5 rounded-full molten" />}
       <Minutes ms={highlight.ms} />
       <PlayChip />
     </motion.button>

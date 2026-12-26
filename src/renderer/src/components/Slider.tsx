@@ -115,7 +115,7 @@ export function Slider({ value, max, label, onChange, onCommit, step = 1, format
   const { percent, engaged, tip, tipPercent, props } = useScrub({ value, max, label, onChange, onCommit, step, formatValue });
 
   // No knob: the bar swells while you hover or drag it, and the part you've
-  // passed is metal.
+  // passed is lava.
   return (
     <div
       {...props}

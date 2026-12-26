@@ -8,26 +8,26 @@ import { useWaveform } from "@/player/waveform";
 import { barHeights } from "@/player/waveShape";
 import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/format";
-import { MetalCanvas } from "@/visuals/metal/Metal";
-import { metalLook, onMetal } from "@/visuals/metal/painter";
+import { LiquidCanvas } from "@/visuals/liquid/Liquid";
+import { onLiquid } from "@/visuals/liquid/painter";
 import { useScrub } from "./Slider";
 
-// The seek bar: a line the liquid metal runs along as the song plays, waving while there's music and lying flat when
+// The seek bar: a line of water that lava runs along as the song plays, waving while there's music and lying flat when
 // there isn't, with a drop at its head. Point at it and the song's loudness (player/waveform.ts measures it as it
 // plays) rises out of the line, so you can see where the drop is before you go there. The song's marked moment glows
 // round it, and grows with the song while it's being marked.
 //
 // Nothing here repaints while a song plays: the wave is painted once, and the GPU slides it along.
 
-const LINE = 3;
+const LINE = 5;
 const DROP = 20;
-/** the wave: how far it swings, how long one is, and how thick the metal is */
+/** the wave: how far it swings, how long one is, and how thick the lava is; `TALL` has room for the light round it */
 const SWING = 5;
 const WAVE = 40;
 const THICK = 5;
-const TALL = 28;
-/** room round the drop for its edge */
-const ROOM = 14;
+const TALL = 36;
+/** room round the drop for its edge and its glow */
+const ROOM = 18;
 const BAR = 3;
 const GAP = 2;
 
@@ -60,7 +60,7 @@ export function SeekTube({ className }: { className?: string }) {
     <div {...props} className={cn("group relative flex h-7 cursor-pointer touch-none items-center rounded-full outline-offset-2", className)}>
       <div ref={box} className="absolute inset-0">
         {/* what's still to come, which gives way to the loudness while you point at it */}
-        <div className={cn("absolute inset-x-0 top-1/2 -translate-y-1/2 rounded-full bg-white/[0.2] transition-opacity duration-200", open && "opacity-0")} style={{ height: LINE, clipPath: `inset(0 0 0 ${played}px)` }} />
+        <div className={cn("absolute inset-x-0 top-1/2 -translate-y-1/2 rounded-full bg-white/[0.13] shadow-[inset_0_1px_0.5px_var(--water-top),inset_0_0_0_0.5px_var(--water-rim)] transition-opacity duration-200", open && "opacity-0")} style={{ height: LINE, clipPath: `inset(0 0 0 ${played}px)` }} />
         {place && band && (
           <motion.div
             key={band.live ? "marking" : `${band.start}-${band.end}`}
@@ -82,7 +82,7 @@ export function SeekTube({ className }: { className?: string }) {
             <div className={cn("pointer-events-none absolute inset-0 transition-opacity duration-200 [mask-image:linear-gradient(90deg,transparent,black_12px)]", open && "opacity-0")}>
               <div className={cn("absolute inset-0 overflow-hidden will-change-transform", glide)} style={{ transform: `translateX(${played - width}px)` }}>
                 <div className={cn("absolute inset-0 will-change-transform", glide)} style={{ transform: `translateX(${width - played}px)` }}>
-                  <span className={cn("absolute inset-x-0 top-1/2 -translate-y-1/2 rounded-full bg-[linear-gradient(180deg,var(--chrome-2),var(--chrome-4))] transition-opacity duration-300", playing && "opacity-0")} style={{ height: THICK - 1 }} />
+                  <span className={cn("absolute inset-x-0 top-1/2 -translate-y-1/2 rounded-full bg-[linear-gradient(180deg,var(--lava-3),var(--lava-4))] transition-opacity duration-300", playing && "opacity-0")} style={{ height: THICK - 1 }} />
                   <motion.div className="absolute inset-0" initial={false} animate={{ scaleY: playing ? 1 : 0.05, opacity: playing ? 1 : 0 }} transition={{ type: "spring", stiffness: 260, damping: 20, opacity: { duration: 0.25 } }}>
                     <Wave width={width} running={playing} />
                   </motion.div>
@@ -121,39 +121,41 @@ function Wave({ width, running }: { width: number; running: boolean }) {
       el.height = Math.round(TALL * scale);
       ctx.scale(scale, scale);
       const css = getComputedStyle(document.documentElement);
-      const colour = (n: number) => css.getPropertyValue(`--chrome-${n}`).trim() || "#cfd5e0";
+      const heat = (n: number) => css.getPropertyValue(`--lava-${n}`).trim() || "#ff662b";
       const path = new Path2D();
       for (let x = -WAVE; x <= width + WAVE * 2; x += 2) path.lineTo(x, TALL / 2 + Math.sin((x / WAVE) * Math.PI * 2) * SWING);
       ctx.lineCap = ctx.lineJoin = "round";
-      const metal = ctx.createLinearGradient(0, TALL / 2 - SWING - THICK / 2, 0, TALL / 2 + SWING + THICK / 2);
-      for (const [at, c] of [[0, 2], [0.4, 3], [0.6, 4], [1, 5]]) metal.addColorStop(at, colour(c));
-      const { light } = metalLook();
-      for (const [style, thick, up] of [[light ? "rgb(40 46 62 / 0.55)" : "rgb(0 0 0 / 0.45)", THICK + 1.4, 0], [metal, THICK, 0], ["rgb(255 255 255 / 0.85)", 1.2, -1.1]] as const) {
+      // hotter towards its foot, like every piece of it
+      const lava = ctx.createLinearGradient(0, TALL / 2 - SWING - THICK / 2, 0, TALL / 2 + SWING + THICK / 2);
+      for (const [at, n] of [[0, 2], [0.42, 3], [1, 4]]) lava.addColorStop(at, heat(n));
+      for (const [style, thick, up, glow] of [[lava, THICK, 0, 8], [lava, THICK, 0, 0], ["rgb(255 255 255 / 0.7)", 1.1, -1.2, 0]] as const) {
         ctx.strokeStyle = style;
         ctx.lineWidth = thick;
+        ctx.shadowColor = heat(3);
+        ctx.shadowBlur = glow * scale;
         ctx.setTransform(scale, 0, 0, scale, 0, up * scale);
         ctx.stroke(path);
       }
     };
     paint();
-    return onMetal(paint);
+    return onLiquid(paint);
   }, [width]);
-  return <canvas ref={canvas} aria-hidden className="absolute left-0 top-0 max-w-none animate-wave" style={{ width: width + WAVE, height: TALL, animationPlayState: running ? "running" : "paused" }} />;
+  return <canvas ref={canvas} aria-hidden className="absolute left-0 top-1/2 max-w-none animate-wave" style={{ width: width + WAVE, height: TALL, marginTop: -TALL / 2, animationPlayState: running ? "running" : "paused" }} />;
 }
 
-/** the drop at the head of the metal */
+/** the drop at the head of the lava */
 function Head() {
   const side = DROP + ROOM * 2;
   const mid = side / 2;
   return (
     <>
-      <span className="chrome absolute rounded-full" style={{ left: -DROP / 2, top: -DROP / 2, width: DROP, height: DROP }} />
-      <MetalCanvas scene={{ width: side, height: side, shadow: 0, lift: 0.35, drops: [{ x: mid, y: mid, w: DROP / 2, h: DROP / 2, r: DROP / 2 }] }} left={-mid} top={-mid} />
+      <span className="molten absolute rounded-full" style={{ left: -DROP / 2, top: -DROP / 2, width: DROP, height: DROP }} />
+      <LiquidCanvas scene={{ width: side, height: side, shadow: 0, hot: 1, glow: 0.45, drops: [{ x: mid, y: mid, w: DROP / 2, h: DROP / 2, r: DROP / 2 }] }} left={-mid} top={-mid} />
     </>
   );
 }
 
-/** the song's loudness as a barcode: silver where you've been, dim where you haven't, a little brighter up to the pointer */
+/** the song's loudness as a barcode: hot where you've been, dim where you haven't, a little brighter up to the pointer */
 function Loudness({ width, played, tip, glide }: { width: number; played: number; tip: number; glide: boolean }) {
   const shape = useWaveform((s) => s.shape);
   const height = 34;
@@ -192,7 +194,7 @@ function Loudness({ width, played, tip, glide }: { width: number; played: number
     >
       {bars("fill-white/[0.2]")}
       {lit(Math.max(tip, played), "fill-white/[0.28]", false)}
-      {lit(played, "fill-[var(--ramp-1)]", glide)}
+      {lit(played, "fill-[var(--lava-3)]", glide)}
     </motion.div>
   );
 }

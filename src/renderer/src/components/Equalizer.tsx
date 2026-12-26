@@ -84,10 +84,10 @@ export function Equalizer() {
             onClick={() => choosePreset(name)}
             className={cn(
               "relative rounded-full px-3 py-1 text-[12.5px] font-medium transition-colors",
-              eq.enabled && eq.preset === name ? "text-[#0a0b0e]" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink",
+              eq.enabled && eq.preset === name ? "text-on-lava" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink",
             )}
           >
-            {eq.enabled && eq.preset === name && <motion.span layoutId="eq-preset" className="absolute inset-0 rounded-full chrome" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+            {eq.enabled && eq.preset === name && <motion.span layoutId="eq-preset" className="absolute inset-0 rounded-full molten" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
             <span className="relative">{name}</span>
           </button>
         ))}

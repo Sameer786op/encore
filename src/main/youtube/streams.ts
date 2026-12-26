@@ -110,7 +110,8 @@ export function pickAudioFormat<T extends Pick<LooseFormat, "has_audio" | "has_v
   return audio.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0) || (b.audio_sample_rate ?? 0) - (a.audio_sample_rate ?? 0))[0];
 }
 
-/** the file's length, once a range from its middle was answered too: a URL that only serves the start is useless */
+/** the file's length, once its last bytes were answered too: a URL that only serves the start is useless, and the start
+ *  (about a megabyte) can be more than half of a short song */
 async function servesWholeFile(url: string, knownLength?: number): Promise<number | null> {
   let total = knownLength ?? 0;
   if (!total) {
@@ -120,8 +121,7 @@ async function servesWholeFile(url: string, knownLength?: number): Promise<numbe
     total = Number(head.headers.get("content-range")?.split("/")[1] ?? 0);
     if (!total) return null;
   }
-  const middle = Math.floor(total / 2);
-  const probe = await fetch(url, { headers: { range: `bytes=${middle}-${middle + 1}` }, signal: AbortSignal.timeout(PROBE_MS) });
+  const probe = await fetch(url, { headers: { range: `bytes=${Math.max(0, total - 2)}-${total - 1}` }, signal: AbortSignal.timeout(PROBE_MS) });
   await probe.body?.cancel();
   if (probe.status === 403) throw new RefusedError(`YouTube sends ${REFUSED}`);
   return probe.status === 206 ? total : null;
@@ -187,6 +187,7 @@ async function resolveFresh(videoId: string): Promise<AudioStream> {
   }
   const failures: string[] = [];
   let refusal: string | null = null;
+  let heldBack = false;
   for (const client of CLIENTS) {
     try {
       const stream = await resolveWithClient(videoId, client);
@@ -202,6 +203,8 @@ async function resolveFresh(videoId: string): Promise<AudioStream> {
         accountFirstUntil = Date.now() + ACCOUNT_FIRST_MS;
         const stream = await throughAccount();
         if (stream) return stream;
+        heldBack = true;
+        break;
       }
     }
   }
@@ -211,7 +214,9 @@ async function resolveFresh(videoId: string): Promise<AudioStream> {
   if (viaAccount) return viaAccount;
   // when YouTube didn't even say the video is gone, the session itself may be stale
   const videoIsUnplayable = failures.some((f) => /UNPLAYABLE|LOGIN_REQUIRED|unavailable|not available/i.test(f) && !/took more than/.test(f));
-  if (!videoIsUnplayable) resetYouTube();
+  // (a refusal is YouTube's answer, not a broken session, and coming back as somebody else to get another one would be
+  // dodging it: the song goes on in YouTube's own player instead)
+  if (!videoIsUnplayable && !heldBack) resetYouTube();
   rememberProblem(videoId, refusal ?? failures.join("; "));
   throw new StreamUnavailableError(`No playable audio for ${videoId} (${failures.join("; ")})`);
 }

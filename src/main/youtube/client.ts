@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import vm from "node:vm";
 import { Innertube, Log, Platform, UniversalCache } from "youtubei.js";
 import { withDeadline } from "../deadline";
@@ -18,12 +20,20 @@ let current: { client: Promise<Innertube>; createdAt: number } | null = null;
 
 export function configureYouTube(options: { cacheDir: string }): void {
   cacheDir = options.cacheDir;
+  // the visitor older versions saved here and came back as every time (see createYouTube)
+  void rm(join(cacheDir, "innertube_session_data"), { force: true }).catch(() => undefined);
 }
 
-/** a new session with YouTube's player script, which deciphers stream URLs; the script is cached on disk */
+/**
+ * A new session with YouTube's player script, which deciphers stream URLs. The script is cached on disk; the session
+ * isn't. The library would save that too, and then every start, and every "new" session after a broken one, was the
+ * same visitor for months: whatever YouTube had decided about it stuck (until December 2026 a listener whose first
+ * visit was refused whole songs was refused them for good), and everything they played hung together.
+ */
 export function createYouTube(): Promise<Innertube> {
   return Innertube.create({
     retrieve_player: true,
+    enable_session_cache: false,
     cache: cacheDir ? new UniversalCache(true, cacheDir) : undefined,
   });
 }

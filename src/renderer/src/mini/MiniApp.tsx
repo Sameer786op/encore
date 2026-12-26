@@ -60,8 +60,8 @@ export function MiniApp() {
   const track = state.track;
   return (
     <div className="theme-dark h-screen w-screen p-2">
-      {/* Mercury in miniature: a black tile with a faint wash of the song's cover */}
-      <div className="drag group relative isolate flex h-full items-center gap-3 overflow-hidden rounded-[22px] bg-[#000] pr-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14),0_8px_30px_rgb(0_0_0/0.6)]">
+      {/* the look in miniature: a dark tile with a faint wash of the song's cover */}
+      <div className="drag group relative isolate flex h-full items-center gap-3 overflow-hidden rounded-[22px] bg-[#0c0506] pr-3 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.14),0_8px_30px_rgb(0_0_0/0.6)]">
         <AnimatePresence initial={false}>
           {track?.artwork && (
             <motion.img
@@ -90,11 +90,11 @@ export function MiniApp() {
             <button onClick={() => send({ kind: "previous" })} aria-label="Previous" className="pressable rounded-full p-1.5 text-white/85 hover:bg-white/10 hover:text-white">
               <SkipBack className="size-4" fill="currentColor" />
             </button>
-            {/* chrome, as in the player bar */}
+            {/* lava, as in the player bar */}
             <button
               onClick={() => send({ kind: "toggle" })}
               aria-label={state.playing ? "Pause" : "Play"}
-              className="pressable mx-0.5 grid size-8 place-items-center rounded-full chrome"
+              className="pressable mx-0.5 grid size-8 place-items-center rounded-full molten"
             >
               {state.playing ? <Pause className="size-[15px]" fill="currentColor" strokeWidth={0} /> : <Play className="ml-0.5 size-[15px]" fill="currentColor" strokeWidth={0} />}
             </button>

@@ -1,4 +1,4 @@
-// Getting about in the app, for the smoke tests: the strip along the top, the menu behind its dots, and Home's shelves.
+// Getting about in the app, for the smoke tests: the places along the top, the names in the Library, and Home's rows.
 
 /** past the welcome screen of a copy that opens for the first time; true if there was one */
 export async function skipWelcome(win) {
@@ -18,29 +18,26 @@ export async function stopIfRefused(win) {
   if (refused) throw new Error("YouTube refused this session's songs: run it again");
 }
 
-/** the page called `label`, from the strip or from the menu behind the dots */
+/** the page called `label`: a place along the top, or one of the names in the Library */
 export async function goTo(win, label) {
-  const place = win.locator(`nav button[aria-label="${label}"]`);
-  if (await place.count()) return place.click();
-  await win.locator('nav button[aria-label="More"]').click();
-  // some carry a count after the name
-  await win.getByRole("menuitem", { name: new RegExp(`^${label}( \\(|$)`) }).click();
+  const place = (name) => win.locator(`nav[aria-label="Places"] button[aria-label="${name}"]`);
+  if (await place(label).count()) return place(label).click();
+  await place("Library").click();
+  if (label === "Liked Songs") return win.locator("main").getByRole("button").filter({ hasText: "Liked Songs" }).first().click();
+  await win.locator(`nav[aria-label="Yours"] button[aria-label="${label === "Import" ? "Bring in your music" : label}"]`).click();
 }
 
 export async function goToPlaylist(win, name) {
-  await win.locator('nav button[aria-label="More"]').click();
-  await win.getByRole("menuitem", { name: "Playlists" }).click();
-  await win.getByRole("menuitem", { name, exact: true }).click();
+  await goTo(win, "Library");
+  await win.locator("main").getByRole("button").filter({ hasText: name }).first().click();
 }
 
-/** one of Home's shelves; its name may have run off the side by now, which a real click can't reach */
-export const toShelf = (win, shelf) => win.getByRole("tab", { name: shelf, exact: true }).evaluate((tab) => tab.click());
+/** one of Home's rows */
+export const row = (win, name) => win.locator(`main section[aria-label="${name}"]`);
 
-/** the page behind a cover on one of Home's shelves: goes to the shelf, brings the cover to the front, and opens it */
-export async function openCover(win, shelf, title) {
-  await toShelf(win, shelf);
-  const open = win.getByRole("button", { name: `Open ${title}`, exact: true });
-  await win.waitForTimeout(400);
-  if (!(await open.count())) await win.getByRole("list", { name: shelf }).getByRole("button").filter({ hasText: title }).first().evaluate((b) => b.click());
-  await open.click();
+/** the page behind a card in one of Home's rows, which may have run off the side */
+export async function openCard(win, name, title) {
+  const card = row(win, name).getByRole("button").filter({ hasText: title }).first();
+  await card.waitFor({ state: "attached" });
+  await card.evaluate((el) => el.click());
 }

@@ -84,7 +84,7 @@ function UpdateRow() {
   return (
     <Row title={status.current ? `Version ${status.current}` : "Version"} body={updateBody(status)}>
       {status.state === "ready" ? (
-        <button onClick={() => void window.encore.updates.install()} className="pressable rounded-full chrome px-4 py-1.5 text-[13px] font-semibold hover:brightness-105">
+        <button onClick={() => void window.encore.updates.install()} className="pressable rounded-full molten px-4 py-1.5 text-[13px] font-semibold hover:brightness-105">
           Restart to update
         </button>
       ) : status.state !== "off" ? (
@@ -268,7 +268,7 @@ function ScrobbleSettings() {
             <button
               disabled={!token || busy === "listenbrainz"}
               onClick={() => void run("listenbrainz", () => window.encore.scrobble.connectListenBrainz(token))}
-              className="inline-flex h-9 items-center gap-2 pressable rounded-full chrome px-4 text-[13px] font-semibold hover:brightness-105 disabled:opacity-40"
+              className="inline-flex h-9 items-center gap-2 pressable rounded-full molten px-4 text-[13px] font-semibold hover:brightness-105 disabled:opacity-40"
             >
               {busy === "listenbrainz" && <LoaderCircle className="size-3.5 animate-spin" />} Connect
             </button>
@@ -311,7 +311,7 @@ function ScrobbleSettings() {
               <button
                 disabled={!apiKey || !secret || busy === "lastfm"}
                 onClick={() => void run("lastfm", () => window.encore.scrobble.connectLastfm(apiKey, secret))}
-                className="inline-flex h-9 items-center gap-2 pressable rounded-full chrome px-4 text-[13px] font-semibold hover:brightness-105 disabled:opacity-40"
+                className="inline-flex h-9 items-center gap-2 pressable rounded-full molten px-4 text-[13px] font-semibold hover:brightness-105 disabled:opacity-40"
               >
                 {busy === "lastfm" && <LoaderCircle className="size-3.5 animate-spin" />} Connect
               </button>
@@ -340,7 +340,7 @@ export function SettingsPage() {
   const stepIndex = Math.max(0, CROSSFADE_STEPS.indexOf(settings.crossfadeSeconds));
 
   return (
-    <div className="max-w-3xl px-6 pb-10 pt-[68px]">
+    <div className="max-w-3xl px-9 pb-10 pt-[84px]">
       <PageTitle title="Settings" />
 
       <Group id="accounts" title="Connected accounts">

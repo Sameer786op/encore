@@ -165,6 +165,8 @@ try {
   const target = process.env.SMOKE_EXE ? { executablePath: process.env.SMOKE_EXE, args: [] } : { args: [process.env.SMOKE_APP ?? "."], cwd: process.cwd() };
   app = await electron.launch({ ...target, env: { ...process.env, ENCORE_USER_DATA: profile } });
   win = await app.firstWindow();
+  // the window opens over whatever is on screen: let real clicks pass through it
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.setIgnoreMouseEvents(true)));
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));
   await skipWelcome(win);

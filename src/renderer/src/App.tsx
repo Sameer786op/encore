@@ -9,13 +9,11 @@ import { Modals } from "@/components/Modals";
 import { OfficialTile } from "@/components/OfficialTile";
 import { PlayerBar } from "@/components/PlayerBar";
 import { QueuePanel } from "@/components/QueuePanel";
-import { Sheet } from "@/components/Sheet";
+import { Page as PageFrame } from "@/components/Page";
 import { Toasts } from "@/components/Toasts";
 import { TopNav } from "@/components/TopNav";
-import { SeaHome } from "@/sea/SeaHome";
 import { SeaStage } from "@/sea/SeaStage";
-import { useShelves } from "@/sea/shelves";
-import { useAtSea, useSea } from "@/sea/store";
+import { useAtSea } from "@/sea/store";
 import { useSettings } from "@/settings/store";
 import { cn } from "@/lib/cn";
 import { useLibrary } from "@/library/store";
@@ -29,8 +27,8 @@ import { useView } from "@/ui/view";
 import { connectAppearance, hasPicture } from "@/ui/appearance";
 import { connectUpdates } from "@/ui/updates";
 import { connectGlobalKeys, connectShortcuts } from "@/ui/shortcuts";
-import { connectFlights, LiquidLayer } from "@/visuals/metal/LiquidLayer";
-import { restMetal, wakeMetal } from "@/visuals/metal/painter";
+import { connectFlights, LiquidLayer } from "@/visuals/liquid/LiquidLayer";
+import { restLiquid, wakeLiquid } from "@/visuals/liquid/painter";
 import { AlbumPage } from "@/pages/AlbumPage";
 import { ArtistPage } from "@/pages/ArtistPage";
 import { HomePage } from "@/pages/HomePage";
@@ -122,24 +120,6 @@ function useAwake(): boolean {
 /** how long a hidden window keeps its page, so a quick close and reopen doesn't rebuild it */
 const HIDDEN_AFTER_MS = 4000;
 
-/** the sea behind everything, and Home, which is what's written over it */
-function Sea({ home, inside }: { home: boolean; inside: boolean }) {
-  const { shelves, isNew, refreshing, refresh } = useShelves();
-  const id = useSea((s) => s.shelf);
-  const shelf = shelves.find((s) => s.id === id) ?? shelves[0];
-  const away = useAway();
-  return (
-    <>
-      <SeaStage shelf={shelf} home={home && inside} />
-      {home && inside && (
-        <div className={away}>
-          <SeaHome shelves={shelves} shelf={shelf} isNew={isNew} refreshing={refreshing} onRefresh={() => void refresh()} />
-        </div>
-      )}
-    </>
-  );
-}
-
 /** how the app makes way for the full-screen player: it fades, and once that's over it isn't drawn at all */
 function useAway(): string {
   const fullscreen = useView((s) => s.fullscreen);
@@ -154,7 +134,6 @@ export default function App() {
   const away = useAway();
   const picture = useSettings(hasPicture);
   const atSea = useAtSea();
-  const home = atSea && route.name === "home";
   const inside = useDoor((s) => s.door === "shut");
   const welcome = useDoor((s) => s.door === "open");
   const arriving = useDoor((s) => s.arriving);
@@ -202,8 +181,8 @@ export default function App() {
     };
   }, []);
 
-  // the liquid metal's share of the GPU goes with the page
-  useEffect(() => (awake ? wakeMetal() : restMetal()), [awake]);
+  // the lava's share of the GPU goes with the page
+  useEffect(() => (awake ? wakeLiquid() : restLiquid()), [awake]);
 
   // closed to the tray: nothing on screen to keep; the music plays on without it
   if (!awake) return <div className="h-full" />;
@@ -212,16 +191,14 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div data-arriving={arriving || undefined} className="relative h-full overflow-hidden text-ink">
         {(!atSea || picture) && <Backdrop />}
-        {atSea && <Sea home={home} inside={inside} />}
+        {atSea && <SeaStage />}
         {/* Menus, dialogs and messages stay outside what makes way for the full-screen player, as they show over it. */}
         {inside && (
           <>
             <div className={away}>
-              {!home && (
-                <Sheet page={`${index}:${JSON.stringify(route)}`}>
-                  <Page route={route} />
-                </Sheet>
-              )}
+              <PageFrame page={`${index}:${JSON.stringify(route)}`}>
+                <Page route={route} />
+              </PageFrame>
               <TopNav />
               <QueuePanel />
             </div>

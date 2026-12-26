@@ -160,6 +160,7 @@ try {
   await seekToRemaining(9);
   await sleep(7500);
   s = await state();
+  await stopIfRefused(win);
   check(
     "songs crossfade into the next one",
     crossfade === 4 && advanced(before, s) && s.playing && s.position < 6,
@@ -176,6 +177,7 @@ try {
   await seekToRemaining(4);
   await sleep(6500);
   s = await state();
+  await stopIfRefused(win);
   check(
     "with crossfade off the next song follows straight on",
     advanced(beforeGapless, s) && s.playing && s.position < 5,
@@ -194,7 +196,8 @@ try {
 
   // mini player
   const windowsBefore = app.windows().length;
-  await win.locator("footer").getByRole("button", { name: "Mini player" }).click();
+  await win.locator('footer button[aria-label^="More"]').click();
+  await win.getByRole("menuitem", { name: "Mini player" }).click();
   let mini = null;
   for (let i = 0; i < 20 && !mini; i++) {
     await sleep(500);

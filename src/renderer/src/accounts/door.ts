@@ -15,7 +15,7 @@ const ARRIVING_MS = 1500;
 
 interface DoorStore {
   door: "asking" | "open" | "shut";
-  /** what the giant letters on the sea say */
+  /** what the giant letters on the lake say */
   says: string;
   /** Google's page is open and we're waiting for them there */
   waiting: boolean;

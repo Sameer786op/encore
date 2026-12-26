@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { describeQuality, useStreamQuality } from "@/player/quality";
 import { useCurrentTrack } from "@/player/store";
 import { useSettings, type Settings } from "@/settings/store";
+import { roomForTile } from "@/player/officialPlace";
 import { cn } from "@/lib/cn";
 import { PausedForPureSound } from "./PureSound";
 import { SpaceControl } from "./SpaceSound";
@@ -78,7 +79,7 @@ function Panel({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }
   useLayoutEffect(() => {
     const place = () => {
       const rect = anchor.getBoundingClientRect();
-      const left = Math.min(window.innerWidth - WIDTH - MARGIN, Math.max(MARGIN, rect.left + rect.width / 2 - WIDTH / 2));
+      const left = Math.min(window.innerWidth - WIDTH - MARGIN - roomForTile(), Math.max(MARGIN, rect.left + rect.width / 2 - WIDTH / 2));
       setPos(rect.top < window.innerHeight / 2 ? { left, top: rect.bottom + 12 } : { left, bottom: window.innerHeight - rect.top + 12 });
     };
     place();
@@ -143,7 +144,7 @@ function Panel({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }
                 onClick={() => set(p.id === "normal" ? { speed: 1, reverb: 0 } : { speed: p.speed, reverb: p.reverb, keepPitch: false })}
                 className={cn(
                   "flex flex-col items-start rounded-[12px] px-3 py-2 text-left transition-colors duration-200",
-                  on ? "chrome" : "bg-white/[0.06] text-ink hover:bg-white/[0.1]",
+                  on ? "molten" : "bg-white/[0.06] text-ink hover:bg-white/[0.1]",
                 )}
               >
                 <span className="text-[12.5px] font-semibold leading-tight">{p.name}</span>

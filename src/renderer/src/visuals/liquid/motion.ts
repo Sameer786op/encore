@@ -1,5 +1,5 @@
-// The motion of the Mercury look in plain numbers, so it can be tested: the springs the liquid metal moves on,
-// the opening where beads roll in and become the logo, and a song's cover flying into the player inside a drop.
+// The motion of the liquid in plain numbers, so it can be tested: the springs it moves on, the opening where a blob of
+// lava becomes the logo, floods the window and runs away, and a song's cover flying into the player inside a drop.
 
 export const clamp = (v: number, min = 0, max = 1) => Math.max(min, Math.min(max, v));
 export const blend = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -52,56 +52,42 @@ export interface Blob {
 // ---- the opening ----
 
 export interface Opening {
-  /** from the logo's centre, on a window 844 pixels across its longer side */
-  beads: { x: number; y: number; radius: number }[];
-  /** the pooled disc's radius */
+  /** the blob's radius, before it's the logo */
   disc: number;
-  /** 0 the disc, 1 the logo's rings */
+  /** 0 the blob, 1 the logo's rings */
   rings: number;
-  /** how much is missing from the edges of the rings and of the play shape; big numbers hide them */
+  /** how much is missing from the edges of the rings and of the play shape; big numbers hide them, and below 0 they swell */
   ringsOff: number;
   playOff: number;
-  /** turns the light round the metal */
-  spin: number;
-  /** the logo has melted away */
+  /** the logo has filled the window: from here on it's a flood */
   gone: boolean;
-  /** the panes are still metal (1) or have turned to glass (0) */
-  metal: number;
+  /** how far the flood has run away, 0 to 1 */
+  drained: number;
 }
 
-const BEADS = 8;
-/** when the logo lets go and pours into the panes, and Home comes in */
-export const POUR = 2.5;
-export const OPENING_END = 3.6;
+/** when the logo's play shape throws off a few beads of water as it snaps into place */
+export const SPLASH = 0.86;
+/** when the window is full of lava, and what's behind it can change */
+export const POUR = 2.3;
+export const OPENING_END = 3.5;
 
-/** what the logo looks like `t` seconds in: beads roll in from every side, pool into a disc, the disc snaps
- *  into the logo, light runs over it, and it melts */
-export function openingAt(t: number): Opening {
-  const beads: Opening["beads"] = [];
-  let arrived = 0;
-  for (let i = 0; i < BEADS; i++) {
-    const start = i * 0.06;
-    const q = along(t, start, 0.7 + start);
-    if (q >= 1) {
-      arrived++;
-      continue;
-    }
-    const angle = (i / BEADS) * 2 * Math.PI + 0.4 + q * 1.5;
-    const far = 470 * (1 - q) ** 1.5;
-    beads.push({ x: Math.cos(angle) * far, y: Math.sin(angle) * far, radius: 10 + (i % 4) * 3 });
-  }
-  const calm = along(t, 0.7, 1.2);
-  const melting = t > 2.4;
+/** what the logo looks like `t` seconds in: a blob pops up and snaps into the logo, a glowing play shape swells out of
+ *  its middle, then it floods the window and runs away downwards. `reach` is how far the window's farthest corner is */
+export function openingAt(t: number, reach: number): Opening {
+  const swelling = along(t, 1.85, POUR);
   return {
-    beads,
-    disc: arrived > 0 ? 34 + (arrived / BEADS) * 74 + Math.sin(t * 22) * 5 * (1 - calm) : 0,
-    rings: Math.min(1.07, elastic(along(t, 1.2, 2))),
-    ringsOff: melting ? 17 * eased(along(t, 2.4, 2.72)) : arrived > 0 ? 0 : 200,
-    playOff: melting ? 36 * eased(along(t, 2.4, 2.66)) : t < 1.3 ? 99 : 36 * (1 - elastic(along(t, 1.3, 2))),
-    spin: t < 2.6 ? Math.sin(along(t, 1.3, 2.4) * Math.PI) * 1.15 : 0,
-    gone: t > 2.72,
-    metal: 1 - eased(along(t, 2.95, 3.5)),
+    disc: 112 * elastic(along(t, 0.05, 0.95)),
+    rings: t > 1.85 ? 1 - eased(along(t, 1.85, 2.02)) : eased(along(t, 0.45, 1)),
+    ringsOff: t < 0.05 ? 200 : -(reach + 60) * swelling ** 2.2,
+    playOff: t < 0.66 ? 99 : t > POUR ? 40 * eased(along(t, POUR, POUR + 0.12)) : 40 * (1 - elastic(along(t, 0.66, 1.44))),
+    gone: t >= POUR,
+    drained: along(t, POUR, OPENING_END - 0.1),
   };
+}
+
+/** the flood on a window this tall: where its top edge is, and how long the strands are that it leaves hanging */
+export function floodAt(drained: number, height: number): { edge: number; strands: number } {
+  return { edge: blend(-190, height + 300, drained * drained * (1.6 - 0.6 * drained)), strands: Math.min(520, height * 0.62) * (1 - 0.6 * drained) };
 }
 
 // ---- drops ----

@@ -129,7 +129,7 @@ export function MomentsPage() {
   };
 
   return (
-    <div className="relative px-8 pb-16 pt-[72px]">
+    <div className="relative px-9 pb-16 pt-[88px]">
       <CollectionHeader
         art={<GlowCover tone="moments" icon={<Sparkles className="size-1/3" fill="currentColor" strokeWidth={1.2} />} className="size-full" />}
         kind="Mix"

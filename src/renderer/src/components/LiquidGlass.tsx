@@ -5,7 +5,7 @@ import { hasPicture, hasSea } from "@/ui/appearance";
 import { refractionMap } from "@/visuals/refraction";
 
 // The big panes, such as the queue. Over
-// Mercury's black they're solid, with a sheen that follows the pointer. With
+// the plain page they're solid, with a sheen that follows the pointer. With
 // a picture behind the app they turn to Liquid Glass: the `glass` material
 // plus real refraction along its rim (an SVG displacement filter applied to
 // what's behind it).
@@ -33,7 +33,7 @@ export function LiquidGlass({ radius, bezel = 16, strength = 18, sheen = false, 
   const ref = useRef<HTMLDivElement>(null);
   const id = `lg${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  // only a picture that stands still is worth bending: over the sea it would be worked out again every frame
+  // only a picture that stands still is worth bending: over the lake it would be worked out again every frame
   const see = useSettings((s) => hasPicture(s) && !hasSea(s));
 
   useLayoutEffect(() => {

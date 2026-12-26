@@ -1,10 +1,13 @@
 import type { MouseEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import { create } from "zustand";
+import { roomForTile } from "@/player/officialPlace";
 
 export interface MenuItem {
   label: string;
   icon?: LucideIcon;
+  /** how it stands now, at the end of the line: "On" */
+  state?: string;
   onSelect?: () => void;
   submenu?: MenuEntry[];
   danger?: boolean;
@@ -14,7 +17,8 @@ export interface MenuItem {
 export type MenuEntry = MenuItem | "divider";
 
 interface MenuStore {
-  menu: { x: number; y: number; entries: MenuEntry[] } | null;
+  /** `up`: its bottom is at y, for buttons at the foot of the window */
+  menu: { x: number; y: number; up?: boolean; entries: MenuEntry[] } | null;
   close(): void;
 }
 
@@ -28,12 +32,15 @@ export function openMenu(event: MouseEvent, entries: MenuEntry[]): void {
   event.preventDefault();
   event.stopPropagation();
   let { clientX: x, clientY: y } = event;
+  let up = false;
   if (event.type === "click" && event.currentTarget instanceof HTMLElement) {
     const rect = event.currentTarget.getBoundingClientRect();
     x = rect.right;
-    y = rect.bottom + 4;
+    up = rect.bottom > window.innerHeight - 100;
+    y = up ? rect.top - 12 : rect.bottom + 4;
+    if (up) x = Math.min(x, window.innerWidth - roomForTile());
   }
-  useMenu.setState({ menu: { x, y, entries: tidy(entries) } });
+  useMenu.setState({ menu: { x, y, up, entries: tidy(entries) } });
 }
 
 /** no leading, trailing or doubled dividers */

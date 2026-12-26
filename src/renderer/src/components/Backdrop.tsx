@@ -7,8 +7,8 @@ import { forGlow } from "@/visuals/palette";
 import { usePalette } from "@/visuals/usePalette";
 import { artAt } from "@/lib/art";
 
-// The only background in the app. By default it's Mercury's own: black (or
-// silver), with a breath of colour from the cover of what's playing, or of
+// The only background in the app. By default it's the look's own: dark (or
+// light), with a breath of colour from the cover of what's playing, or of
 // the album, artist or playlist page that's open. Settings → Appearance can swap it for the cover itself, blown
 // up and blurred, a picture of your own or a plain colour.
 

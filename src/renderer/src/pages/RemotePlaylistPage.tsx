@@ -44,7 +44,7 @@ export function RemotePlaylistPage({ id }: { id: string }) {
   return (
     <div className="relative">
       <AmbientBackground src={playlist?.artwork} />
-      <div className="relative px-8 pb-16 pt-[72px]">
+      <div className="relative px-9 pb-16 pt-[88px]">
         {error ? (
           <EmptyState
             icon={<ListMusic className="size-7" />}

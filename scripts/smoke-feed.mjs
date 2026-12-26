@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { crc32 } from "node:zlib";
-import { goTo as go, openCover, skipWelcome, toShelf } from "./nav.mjs";
+import { goTo as go, openCard, row, skipWelcome } from "./nav.mjs";
 
 const shots = process.env.SMOKE_SHOTS;
 const work = mkdtempSync(join(tmpdir(), "encore-smoke-feed-"));
@@ -190,6 +190,9 @@ try {
     },
   });
   win = await app.firstWindow();
+  // the window opens over whatever is on screen: let real clicks pass through it, or one of them takes the test to another page
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.setIgnoreMouseEvents(true)));
+  if (!process.env.SMOKE_SOUND) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.setAudioMuted(true)));
   const errors = [];
   win.on("pageerror", (e) => errors.push(e.message));
   await skipWelcome(win);
@@ -240,14 +243,14 @@ try {
 
   // 3. the home page shows it
   await goTo("Home");
-  await win.getByRole("tab", { name: "Made for you" }).waitFor({ timeout: 20000 });
+  await row(win, "Made for you").waitFor({ timeout: 20000 });
   await win.waitForTimeout(2500);
   await shot("p4-01-home");
-  const home = await win.locator("main").getByRole("tablist").innerText();
+  const home = (await win.locator("main section h2").allInnerTexts()).join(", ");
   check("the home page shows mixes, on repeat and top artists", /Made for you/.test(home) && /On repeat/.test(home) && /Your top artists/.test(home), "");
 
   // 4. a mix page plays, opened from its cover
-  await openCover(win, "Made for you", "Daily Mix 1");
+  await openCard(win, "Made for you", "Daily Mix 1");
   await win.waitForSelector('[role="row"]', { timeout: 15000 });
   await win.waitForTimeout(1800);
   await shot("p4-02-mix");
@@ -263,7 +266,7 @@ try {
   // 5. follow an artist; a release that appears later sends a notification
   const artist = feed.topArtists[0];
   await goTo("Home");
-  await openCover(win, "Your top artists", artist.name);
+  await openCard(win, "Your top artists", artist.name);
   await win.getByRole("button", { name: "Follow", exact: true }).waitFor({ timeout: 20000 });
   await win.waitForTimeout(1200);
   await shot("p4-03-artist");
@@ -292,7 +295,7 @@ try {
   const afterAlert = await win.evaluate(() => window.encore.feed.get());
   check("the new release is on the home page marked new", afterAlert.newReleases[0]?.isNew === true, afterAlert.newReleases[0]?.album.title ?? "none");
   await goTo("Home");
-  await toShelf(win, "New releases for you");
+  await row(win, "New releases for you").scrollIntoViewIfNeeded();
   await win.waitForTimeout(1500);
   await shot("p4-05-home-releases");
 

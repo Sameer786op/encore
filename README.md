@@ -17,10 +17,10 @@ Vyse Music keeps itself up to date: it checks every time you open it and every h
 ## What works today
 
 - **Search** songs, albums, artists, videos and playlists, with tabs for each. As you type, suggestions show searches and songs, artists, albums and playlists you can open right away. A misspelling gets **Did you mean…** (or is corrected for you), and when nothing holds the words you typed, **related searches** come first; when there are no results at all, they're offered instead. A song that's only an upload is found among the videos and moved up with the songs. **Show more** keeps going past the first page. A search is asked again after 10 minutes so new uploads turn up, and **Refresh** asks right away. Remember only a line? Type it, and **From the lyrics** finds the song: the line shows big with the words you typed lit up, and playing it starts just before that line.
-- **Playback** that starts in about a second, with seeking anywhere in the song. Songs stream in the best format YouTube Music offers: Opus at about 130–160 kbps and 48 kHz, or about 256 kbps when the YouTube Music account you connect has Premium. The sound panel shows the format of the song that's playing. Volume, shuffle, repeat (all / one), and a song that won't load is skipped with a message.
+- **Playback** that starts in about a second, with seeking anywhere in the song. Songs stream in the best format YouTube Music offers: Opus at about 130–160 kbps and 48 kHz, or about 256 kbps when the YouTube Music account you connect has Premium. The sound panel shows the format of the song that's playing. Volume, shuffle, repeat (all / one), and a song that won't load is skipped with a message. YouTube doesn't always let other apps play whole songs to someone without Premium; when it says no, the song plays in **YouTube's own player** instead, a screen standing where the song's cover does. It's still free, but it can show ads, plays only while it's on screen, and the equalizer and Spatial Audio can't reach it.
 - **Queue**: play now, play next, add to queue, drag to reorder, remove, clear. When the queue runs out, **Autoplay** keeps going with similar songs. **Start radio** works from any song.
 - **Library**: liked songs, playlists (create, rename, delete, add, remove, drag to reorder), and recently played (a song counts after 30 seconds).
-- **Album and artist pages**, plus a home page built from your own listening (see Phase 4) followed by what's new on YouTube Music: new releases, trending songs, new music videos, and charts and playlists you can open, play or save. It refreshes every 10 minutes while it's on screen, and **Check for new songs** at the top asks YouTube Music right away and looks for new releases from your artists. Artist pages are fetched again after 10 minutes, so a new single shows up without a restart. Songs never have to be added by hand: everything comes straight from YouTube Music when you look.
+- **Album and artist pages**, plus a home page built from your own listening (see Phase 4) followed by what's new on YouTube Music: new releases, trending songs, new music videos, and charts and playlists you can open, play or save. It refreshes every 10 minutes while it's on screen, and **Check for new songs** at the bottom asks YouTube Music right away and looks for new releases from your artists. Artist pages are fetched again after 10 minutes, so a new single shows up without a restart. Songs never have to be added by hand: everything comes straight from YouTube Music when you look.
 - **Windows integration**: media keys and the Windows media overlay, native window buttons with snap layouts, and a taskbar icon. **Start with Windows** (Settings → Playback) opens Vyse Music in the system tray when you sign in, with your last song waiting; nothing plays until you press play. Waiting there, it doesn't build its window until you open it or press play, and a window closed to the tray while music plays puts its page away and gives the memory back, so Vyse Music stays light in the background.
 - **It remembers**: the queue, the current song and its position, and the volume all survive a restart. If music was playing when you closed it, it carries on from the same spot when you open it again (Settings → Playback → Continue where you left off).
 
@@ -51,7 +51,7 @@ Every story ends on a **picture to share**, sized for an Instagram story (1080×
 
 ### Look and sound (Phase 3)
 
-- **Full-screen player** (click the cover, or press F): the other covers sink into the sea (see Design below) and the song that's playing stands there alone, with its lyrics beside it and the artist and what's up next on the right. The player stays where it is. **Song details** adds how often you play the song to the end, the live bass, its loudness and the stream's quality.
+- **Full-screen player** (click the cover, or press F): the song that's playing stands over the lava lake (see Design below) with its lyrics beside it. The player stays where it is, and **Queue** brings the artist and what's up next in on the right. The dots at the top have **Karaoke**, **Edge light** and **Song details**, which adds how often you play the song to the end, the live bass, its loudness and the stream's quality.
 - **Synced lyrics** (press L): lines light up word by word as they're sung, the view follows the song, long instrumental breaks show animated dots, and clicking a line jumps there. Per-song timing can be nudged if lyrics run early or late. Lyrics come timed from YouTube Music itself first (LyricFind or Musixmatch, timed for that very recording), then from LRCLIB, a free and open lyrics library. A **slowed or sped-up edit** gets the original song's timed lyrics, every line stretched to the edit's length. Instrumentals say so. Words that come without times scroll along with the song, and **Fix timing** lets you tap Space as each line starts: those times are kept for the song and win over everything found (**Undo mine** goes back). Local files use a matching `.lrc` file or lyrics inside their tags. Songs whose lyrics were looked up by an older version are looked up again once.
 - **Karaoke** (press K, or the Karaoke pill next to Edge light in the full-screen player): the voice is taken out of the song, or left in quietly as a **Guide**, and the words fill the middle of the screen, each line lighting up as it's sung, with dots counting you in before the first line and through long breaks. The bass stays at full strength. A mono recording has no voice to separate, and Vyse Music says so.
 - **Edge light**: while the full-screen player shows lyrics, a neon line of light runs round the window. Its colours travel round the edge, it swells with the bass and flashes on the beat, and it dims while paused. Settings → Lyrics has the colours (six presets, rainbow, the cover's colours, or two of your own), speed, glow and the pulse, with a live preview.
@@ -84,25 +84,28 @@ Every story ends on a **picture to share**, sized for an Instagram story (1080×
 - **No sound is sent.** Everyone plays the songs from YouTube Music themselves; only the queue and the timing go between computers. A song file on the host's computer plays for guests when the same song is on YouTube Music.
 - **No account and no server of ours.** You connect straight to each other where your networks allow it, so people in a Jam can see each other's IP address. Many home and mobile connections (and some office or school Wi-Fi) don't allow direct connections. Then the Jam's messages go through public Nostr relays instead, encrypted with the code, and it still works.
 
-### Design: Mercury Sea
+### Design: the shore of a lava lake
 
 <p>
-  <img src="docs/screenshots/home.jpg" alt="Home: covers standing on a sea of liquid metal, with the playing song in front" width="49%">
+  <img src="docs/screenshots/home.jpg" alt="Home: the playing song standing in clear water over a lake of lava, with rows of covers under it" width="49%">
   <img src="docs/screenshots/home-light.jpg" alt="Home in the light theme" width="49%">
   <img src="docs/screenshots/now-playing.jpg" alt="The full-screen player" width="49%">
-  <img src="docs/screenshots/artists.jpg" alt="Your top artists, on their own shelf of the sea" width="49%">
-  <img src="docs/screenshots/library.jpg" alt="Your library, a sheet of glass over the sea" width="49%">
+  <img src="docs/screenshots/artists.jpg" alt="Further down Home: mixes, artists and new releases" width="49%">
+  <img src="docs/screenshots/library.jpg" alt="Your library, with your listening and your files in it" width="49%">
   <img src="docs/screenshots/listening-light.jpg" alt="Your listening in the light theme" width="49%">
 </p>
 
-- **Home is a sea of liquid metal.** Your covers stand on it and are mirrored in it, the song in front is held in chrome, and its name floats behind in giant letters. The music you're playing moves it: the bass lifts the surface, and a kick sends out rings and throws up drops.
-- **Shelves.** What's playing, recently played, your mixes and moods, new releases, your playlists, your top artists and more run along the top. Scroll, drag, click or use the arrow keys to walk along a shelf, ↑ and ↓ to change shelf, and Enter to play or open the cover in front. Home again takes you back to what's playing.
-- **Everything else floats over it.** Pages are sheets of glass with the playing cover standing beside them, and the player is one pill at the bottom. What you've heard of a song is a wave of metal that runs while it plays and lies flat when it's paused; point at it and the song's loudness rises out of it.
-- **The colours come from the covers.** The metal is silver, black in the dark theme and pale in the light one. **Settings → Appearance** tints it with any accent, puts the artwork or your own wallpaper behind the sea, and sets how see-through the glass is.
-- **For slower computers**, **Settings → Appearance → Mercury Sea** has a **Lighter** sea and **Off**, which shows Home as a wall of covers. Without a graphics card that can draw it, Vyse Music does that by itself. The sea stands still when nothing plays and lets go of its memory in the tray.
+- **Five places by name**: Home, Search, Library, Recently played and Settings, with a drop of lava that runs to the one you pick and throws up a little water as it lands. The rest of what's yours is in the **Library**: playlists, albums and artists, and also **Your listening**, **Moments**, **Local files** and **Bring in your music**.
+- **What's playing stands over a lake of lava** at the top of Home, held in clear water that bends the edge of its cover, and mirrored in the lava's skin, with its name, **Play** and **Lyrics** beside it. The lake runs hot round the cover's foot and cracks open where it glows. The music moves it: the bass lifts the surface, and a kick sends out rings and throws up drops of lava and water.
+- **Lava and water mean something.** Lava is what's live or the main thing to press; everything you can reach for beside it is clear water. When Vyse Music opens, the logo is a blob of lava that floods the window and runs away into the player, and its play shape becomes the play button.
+- **Under it, plain rows** slide up over the lake: what you played last, your mixes and moods, your playlists, new releases, your top artists, and what's new and popular. Every cover has its name under it.
+- **The player** along the bottom has the song, previous, play and next, the line it runs along, **Lyrics**, **Queue** and the volume. The dots at its end have the rest by name, with how each one stands: shuffle, repeat, sound, listening with friends, the mini player and marking a song's best part.
+- **The seek bar is liquid too.** What you've heard of a song is a wave of lava that runs while it plays and lies flat when it's paused; point at it and the song's loudness rises out of it.
+- **Lava in any colour.** It's red-hot on dark stone, and bright coral by day in the light theme. **Settings → Appearance** turns it blue, green, silver or any colour you pick, and the stone round it follows; it also puts the artwork or your own wallpaper behind the lake, and sets how see-through the glass is.
+- **For slower computers**, **Settings → Appearance → Lava lake** has a **Lighter** lake and **Off**, which stands what's playing on plain ground. Without a graphics card that can draw it, Vyse Music does that by itself. The lake stands still when nothing plays and lets go of its memory in the tray.
 - **Type.** Titles and big numbers are set in Sora and everything else in Manrope; both come with the app.
 
-Every number on screen is real: it comes from your history, the music as it plays or the stream itself. Vyse Music also follows your Windows settings. With transparency effects off, the glass turns nearly solid. With animations off, the sea stays still. Text keeps at least 4.5:1 contrast in both themes, accent-coloured text included, and the large titles at least 3:1.
+Every number on screen is real: it comes from your history, the music as it plays or the stream itself. Vyse Music also follows your Windows settings. With transparency effects off, the glass turns nearly solid. With animations off, the lake stays still. Text keeps at least 4.5:1 contrast in both themes, accent-coloured text included, and the large titles at least 3:1.
 
 ### Keyboard
 
@@ -208,8 +211,8 @@ src/
   renderer/    the React UI
     player/    two-deck audio engine, transitions, queue rules, player state, Windows media controls
     audio/     equalizer bands, presets and the response curve
-    sea/       Home: the sea of metal (WebGL2), its shelves, and how it follows the music
-    visuals/   cover colour extraction, the liquid metal of the buttons, and the edge light
+    sea/       the lava lake (WebGL2) at the top of Home and in the full-screen player, and how it follows the music
+    visuals/   cover colour extraction, the lava and water of the buttons, and the edge light
     lyrics/    the synced lyrics view
     mini/      the mini player's page
     feed/      the home feed, kept in sync with the main process

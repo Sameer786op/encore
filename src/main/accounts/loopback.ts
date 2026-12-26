@@ -15,8 +15,8 @@ export function pkcePair(): { verifier: string; challenge: string } {
   return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
 }
 
-/** a page's title, and the line under it */
-type Words = [title: string, body: string];
+/** a page's title, the line under it, and small print for whoever is asked to help */
+export type Words = [title: string, body: string, note?: string];
 
 export interface BrowserSignIn<T> {
   /** the service's page to open, once it's known where on this computer the browser is to come back to */
@@ -25,7 +25,7 @@ export interface BrowserSignIn<T> {
   /** swaps the one-time code for the sign-in */
   finish(code: string, redirect: string): Promise<T>;
   /** what the browser says at the end */
-  words: { done: Words; refused: Words; failed: Words; stale: Words };
+  words: { done: Words; refused: Words; failed: Words | ((failure: Error) => Words); stale: Words };
 }
 
 export interface Waiting<T> {
@@ -77,9 +77,11 @@ export function signInThroughBrowser<T>(service: BrowserSignIn<T>): Waiting<T> {
         if (settled) return;
         page(res, 200, service.words.done, true);
         finish(signedIn);
-      } catch (failure) {
-        page(res, 502, service.words.failed);
-        finish(failure instanceof Error ? failure : new Error(String(failure)));
+      } catch (thrown) {
+        const failure = thrown instanceof Error ? thrown : new Error(String(thrown));
+        const { failed } = service.words;
+        page(res, 502, typeof failed === "function" ? failed(failure) : failed);
+        finish(failure);
       }
     };
 
@@ -95,7 +97,7 @@ export function signInThroughBrowser<T>(service: BrowserSignIn<T>): Waiting<T> {
 }
 
 /** the page the browser lands on at the end; it never loads anything else */
-function page(res: ServerResponse, status: number, [title, body]: Words, ok = false): void {
+function page(res: ServerResponse, status: number, [title, body, note]: Words, ok = false): void {
   const mark = ok ? `<path d="M5 12.5l4.5 4.5L19 7.5"/>` : `<path d="M12 7v6M12 17h.01"/>`;
   res.writeHead(status, {
     "content-type": "text/html; charset=utf-8",
@@ -111,7 +113,8 @@ main{width:min(460px,calc(100vw - 48px));text-align:center;animation:rise .7s cu
 .mark{width:84px;height:84px;margin:0 auto 26px;border-radius:50%;display:grid;place-items:center;background:${ok ? "linear-gradient(112deg,#cfd5e0,#fff 32%,#b4bccb 56%,#98a2b5 66%,#f4f6fa)" : "#1c1c20"};color:${ok ? "#0a0b0e" : "#b9b9c0"}}
 h1{margin:0 0 10px;font-size:30px;font-weight:700;line-height:1.15;letter-spacing:-.03em}
 p{margin:0;color:#b3b3b8}
+small{display:block;margin-top:22px;font-size:12.5px;color:#7d7d85}
 @keyframes rise{from{opacity:0;transform:translateY(18px)}}
 @media (prefers-reduced-motion:reduce){main{animation:none}}
-</style></head><body><main><div class="mark"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${mark}</svg></div><h1>${title}</h1><p>${body}</p></main></body></html>`);
+</style></head><body><main><div class="mark"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${mark}</svg></div><h1>${title}</h1><p>${body}</p>${note ? `<small>${note}</small>` : ""}</main></body></html>`);
 }

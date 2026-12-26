@@ -5,21 +5,26 @@ import { openMenu } from "@/ui/menu";
 import { useView } from "@/ui/view";
 import { keepSpot } from "./store";
 
-// A place a page keeps free for the playing song's cover, which stands there on the sea behind it.
+// A place a page keeps free for the playing song's cover, which stands there on the lake behind it, or for the screen
+// it becomes while YouTube's own player has the song (components/OfficialTile.tsx stands in it).
 
-export function SeaSpot({ track, size, className }: { track: Track; size: number; className?: string }) {
+/** `at` is where it stands on the window, for a page that knows; without it the spot is found from the layout */
+export function SeaSpot({ track, size, width = size, at, pane, className, onPlay }: { track: Track; size: number; width?: number; at?: { x: number; y: number }; pane?: string; className?: string; onPlay?: () => void }) {
   const box = useRef<HTMLButtonElement>(null);
   const spot = useRef<ReturnType<typeof keepSpot> | null>(null);
+  const known = useRef(at);
+  known.current = at;
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     const where = () => {
+      if (known.current) return { ...known.current, width: el.offsetWidth, height: el.offsetHeight };
       // where it's laid out, not where an animation has it right now
       let x = 0;
       let y = 0;
-      for (let at: HTMLElement | null = el; at; at = at.offsetParent as HTMLElement | null) {
-        x += at.offsetLeft;
-        y += at.offsetTop;
+      for (let over: HTMLElement | null = el; over; over = over.offsetParent as HTMLElement | null) {
+        x += over.offsetLeft;
+        y += over.offsetTop;
       }
       return { x, y, width: el.offsetWidth, height: el.offsetHeight };
     };
@@ -34,7 +39,7 @@ export function SeaSpot({ track, size, className }: { track: Track; size: number
     };
     const observer = new ResizeObserver(move);
     // its place changes with what's beside it as well as with its own size
-    for (let at: HTMLElement | null = el; at && at !== document.body; at = at.parentElement) observer.observe(at);
+    for (let over: HTMLElement | null = el; over && over !== document.body; over = over.parentElement) observer.observe(over);
     window.addEventListener("resize", move);
     return () => {
       observer.disconnect();
@@ -47,11 +52,12 @@ export function SeaSpot({ track, size, className }: { track: Track; size: number
   return (
     <button
       ref={box}
-      onClick={() => (fullscreen ? useView.getState().closeFullscreen() : useView.getState().openFullscreen(true))}
+      data-pane={pane}
+      onClick={() => (onPlay ? onPlay() : fullscreen ? useView.getState().closeFullscreen() : useView.getState().openFullscreen(true))}
       onContextMenu={(e) => openMenu(e, trackMenu(track))}
-      aria-label={fullscreen ? "Back to the app" : "Open the full-screen player"}
+      aria-label={onPlay ? `Play ${track.title}` : fullscreen ? "Back to the app" : "Open the full-screen player"}
       className={`pointer-events-auto block shrink-0 rounded-[20px] ${className ?? ""}`}
-      style={{ width: size, height: size }}
+      style={{ width, height: size }}
     />
   );
 }

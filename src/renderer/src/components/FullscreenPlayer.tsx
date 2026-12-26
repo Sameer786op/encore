@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ChevronDown, Expand, Info, MicVocal, SunMedium } from "lucide-react";
+import { ChevronDown, Ellipsis, Expand, Info, MicVocal, SunMedium } from "lucide-react";
 import type { Track } from "@shared/types";
+import { SCREEN, useOfficial } from "@/player/official";
 import { useCurrentTrack, usePlayer } from "@/player/store";
 import { KaraokeStage } from "@/lyrics/Karaoke";
 import { LyricsView } from "@/lyrics/LyricsView";
@@ -12,7 +13,8 @@ import { EdgeLight } from "@/visuals/EdgeLight";
 import { FlowBackground } from "@/visuals/FlowBackground";
 import { forGlow, type RGB } from "@/visuals/palette";
 import { usePalette } from "@/visuals/usePalette";
-import { useHints } from "@/ui/shortcuts";
+import { openMenu } from "@/ui/menu";
+import { useWindowSize } from "@/ui/windowSize";
 import { useView } from "@/ui/view";
 import { artAt } from "@/lib/art";
 import { cn } from "@/lib/cn";
@@ -22,34 +24,22 @@ import { EnergyProbe, Readings, READINGS_H, SongName, StageCover, SONG_H } from 
 import { SeaSpot } from "@/sea/SeaSpot";
 import { useAtSea } from "@/sea/store";
 
-// The full-screen player: the shelf sinks into the sea and the song that's playing stands there alone, with its name
-// under it, the lyrics beside it, and the artist and what's next at the side. The player stays where it is. Where
-// there's no sea, the cover grows out of the player's own over a plain ground.
+// The full-screen player: the song that's playing stands over the lava lake with its name under it and the lyrics beside it.
+// The queue brings the artist and what's next in at the side. The player stays where it is. Where there's no lake, the
+// cover grows out of the player's own over a plain ground.
 
-const GAP = 8;
+const GAP = 12;
 /** the strip along the top, which moves the window */
-const TOP = 56;
-/** narrower than this, the artist and Up next only show when the queue is opened */
-const WIDE = 1180;
+const TOP = 64;
 const SPRING = { type: "spring", stiffness: 260, damping: 27, mass: 0.9 } as const;
 
 const clamp = (min: number, value: number, max: number) => Math.round(Math.min(max, Math.max(min, value)));
 const rgb = ([r, g, b]: RGB, alpha: number) => `rgb(${r} ${g} ${b} / ${alpha})`;
 
-function useWindowSize(): { width: number; height: number } {
-  const [size, setSize] = useState({ width: window.innerWidth, height: window.innerHeight });
-  useEffect(() => {
-    const onResize = () => setSize({ width: window.innerWidth, height: window.innerHeight });
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-  return size;
-}
-
 /** the player bar's height with its gaps, as the stylesheet has it */
 const dock = () => {
   const bar = document.querySelector('[data-pane="player"]')?.getBoundingClientRect();
-  return bar ? Math.round(window.innerHeight - bar.top + GAP) : 108;
+  return bar ? Math.round(window.innerHeight - bar.top + GAP) : 104;
 };
 
 /** Windows 11 rounds a window's corners, except when it fills the screen */
@@ -91,41 +81,32 @@ function edgeColours(edge: Settings["edgeLight"]): string {
   return `in ${(EDGE_PRESETS.find((p) => p.id === edge.colors)?.name ?? "Neon").toLowerCase()}`;
 }
 
-/** a switch in the strip along the top */
-function TopSwitch({ name, icon, on, title, onToggle }: { name: string; icon: ReactNode; on: boolean; title: string; onToggle: () => void }) {
-  return (
-    <button onClick={onToggle} aria-pressed={on} title={title} className={cn("pressable inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] font-semibold", on ? "chrome" : "glass-control text-ink-2 hover:text-ink")}>
-      {icon}
-      <span className="max-[1100px]:hidden">{name}</span>
-    </button>
-  );
-}
-
-function Switches() {
+/** karaoke and the extras of this screen, by name and with how they stand */
+function Options() {
   const edge = useSettings((s) => s.edgeLight);
   const details = useSettings((s) => s.songDetails);
   const update = useSettings((s) => s.update);
+  const hasTrack = usePlayer((s) => s.queue.index >= 0);
   const karaoke = usePlayer((s) => s.karaoke !== null);
   const setKaraoke = usePlayer((s) => s.setKaraoke);
-  const hint = useHints();
   return (
-    <>
-      <TopSwitch name="Karaoke" icon={<MicVocal className="size-4" />} on={karaoke} title={hint("karaoke", karaoke ? "Leave karaoke" : "Karaoke: takes the voice out and shows the words big")} onToggle={() => setKaraoke(karaoke ? null : "none")} />
-      <TopSwitch
-        name="Song details"
-        icon={<Info className="size-4" />}
-        on={details}
-        title={details ? "Hide the finish rate, bass, loudness and stream quality" : "Show the finish rate, bass, loudness and stream quality"}
-        onToggle={() => update({ songDetails: !details })}
-      />
-      <TopSwitch
-        name="Edge light"
-        icon={<SunMedium className="size-4" />}
-        on={edge.enabled}
-        title={edge.enabled ? `Edge light is on, ${edgeColours(edge)}. Turn it off` : "Light the window's edge while the lyrics show"}
-        onToggle={() => update({ edgeLight: { ...edge, enabled: !edge.enabled } })}
-      />
-    </>
+    <button
+      onClick={(e) =>
+        openMenu(e, [
+          { label: "Karaoke", icon: MicVocal, state: karaoke ? "On" : "Off", disabled: !hasTrack, onSelect: () => setKaraoke(karaoke ? null : "none") },
+          { label: "Song details", icon: Info, state: details ? "On" : "Off", onSelect: () => update({ songDetails: !details }) },
+          { label: `Edge light ${edgeColours(edge)}`, icon: SunMedium, state: edge.enabled ? "On" : "Off", onSelect: () => update({ edgeLight: { ...edge, enabled: !edge.enabled } }) },
+          "divider",
+          { label: "Fill the screen", icon: Expand, onSelect: () => void window.encore.app.toggleFullScreen() },
+        ])
+      }
+      aria-label="Options"
+      aria-haspopup="menu"
+      title="Karaoke, song details, edge light"
+      className="glass-control pressable grid size-[42px] place-items-center rounded-full text-ink"
+    >
+      <Ellipsis className="size-[22px]" strokeWidth={2.2} />
+    </button>
   );
 }
 
@@ -174,7 +155,6 @@ function Fullscreen() {
   // the same small copy the player bar reads its colours from, so they're known already
   const palette = usePalette(track?.artwork ? artAt(track.artwork, 180) : undefined);
   const { width, height } = useWindowSize();
-  const hint = useHints();
   const still = useReducedMotion();
   const atSea = useAtSea();
   // the app behind is gone by the time it has faded
@@ -189,11 +169,14 @@ function Fullscreen() {
   // the cover is as big as the height allows, and leaves the lyrics enough room to be read
   const inner = width - GAP * 2;
   const side = clamp(280, width * 0.21, 340);
-  const showSide = width >= WIDE || queueOpen;
+  const showSide = queueOpen;
   const room = inner - (showSide ? side + GAP : 0);
   const tall = height - TOP - bottom - SONG_H - GAP - (details ? READINGS_H + GAP : 0);
   const size = clamp(200, Math.min(tall, showLyrics ? Math.min(room * 0.56, room - 340 - GAP) : room), 900);
-  const lyricsWidth = Math.max(300, room - size - GAP);
+  // while YouTube's own player has the song, the cover is a screen: as wide as there's room for
+  const screen = useOfficial((s) => s.opened !== null);
+  const across = screen ? clamp(372, Math.min(tall * SCREEN, showLyrics ? Math.min(room * 0.56, room - 340 - GAP) : room * 0.86), 1200) : size;
+  const lyricsWidth = Math.max(300, room - across - GAP);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -220,22 +203,19 @@ function Fullscreen() {
         <Scenery track={track} palette={palette} />
       </motion.div>}
 
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.12 } }} transition={{ duration: 0.2, delay: 0.1 }} className="drag absolute inset-x-0 top-0 z-10 flex items-center gap-3 pl-3 pr-[150px]" style={{ height: TOP }}>
-        <button onClick={closeFullscreen} aria-label="Close full-screen player" title="Close (Esc)" className="glass-control pressable no-drag grid size-9 shrink-0 place-items-center rounded-full text-ink">
-          <ChevronDown className="size-5" strokeWidth={2.2} />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.12 } }} transition={{ duration: 0.2, delay: 0.1 }} className="drag absolute inset-x-0 top-0 z-10 flex items-center gap-3 pl-[26px] pr-[152px]" style={{ height: TOP }}>
+        <button onClick={closeFullscreen} aria-label="Close full-screen player" title="Close (Esc)" className="glass-control pressable no-drag inline-flex h-[42px] min-w-0 items-center gap-2 rounded-full pl-3 pr-5 text-[14px] font-semibold text-ink">
+          <ChevronDown className="size-5 shrink-0" strokeWidth={2.2} />
+          <span className="truncate">{context?.label ?? "Your queue"}</span>
         </button>
-        <p className="min-w-0 truncate text-[13.5px] font-medium text-ink-2">
-          Playing from <b className="font-semibold text-ink">{context?.label ?? "your queue"}</b>
-        </p>
-        <div className="no-drag ml-auto flex shrink-0 items-center gap-1.5">
-          {track && <Switches />}
-          <button onClick={() => void window.encore.app.toggleFullScreen()} aria-label="Full screen" title={hint("fullScreen", "Full screen")} className="glass-control pressable grid size-9 place-items-center rounded-full text-ink-2 hover:text-ink">
-            <Expand className="size-4" />
-          </button>
+        <div className="no-drag ml-auto shrink-0">
+          <Options />
         </div>
       </motion.div>
 
       <EnergyProbe />
+      {/* the lake burns lower while you sing, so the words stand out from it */}
+      <div aria-hidden className={cn("pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,transparent,rgb(var(--backdrop-tint)/0.62)_70%)] transition-opacity duration-500", track && karaoke ? "opacity-100" : "opacity-0")} />
       {track && karaoke ? (
         <div className="absolute z-[1] flex" style={{ inset: `${TOP}px ${GAP}px ${bottom}px` }}>
           <KaraokeStage key="karaoke" track={track} />
@@ -243,24 +223,24 @@ function Fullscreen() {
       ) : track ? (
         <div className="absolute z-[1] flex" style={{ inset: `${TOP}px ${GAP}px ${bottom}px` }}>
           <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-center" style={{ gap: GAP }}>
-            {atSea ? (
-              // the metal round the cover is wider than the cover, and needs its room
-              <div className="grid shrink-0 place-items-center" style={{ width: size, height: size }}>
-                <SeaSpot track={track} size={Math.round(size * 0.91)} />
+            {atSea || screen ? (
+              // the water round the cover is wider than the cover, and needs its room
+              <div className="grid shrink-0 place-items-center" style={{ width: across, height: screen ? Math.round(across / SCREEN) : size }}>
+                <SeaSpot track={track} size={Math.round((screen ? across / SCREEN : size) * (screen ? 0.96 : 0.91))} width={Math.round(across * (screen ? 0.96 : 0.91))} />
               </div>
             ) : (
               <StageCover track={track} size={size} />
             )}
-            <motion.div {...rise} transition={{ ...SPRING, delay: 0.03 }} style={{ width: size }}>
+            <motion.div {...rise} transition={{ ...SPRING, delay: 0.03 }} style={{ width: across }}>
               <SongName track={track} />
             </motion.div>
             {details && (
-              <motion.div {...rise} transition={{ ...SPRING, delay: 0.06 }} style={{ width: size }}>
+              <motion.div {...rise} transition={{ ...SPRING, delay: 0.06 }} style={{ width: across }}>
                 <Readings track={track} />
               </motion.div>
             )}
           </div>
-          {/* on the sea the cover crosses this place on its way over: the words come once it has gone by */}
+          {/* on the lake the cover crosses this place on its way over: the words come once it has gone by */}
           <motion.div {...rise} transition={{ ...SPRING, delay: atSea ? 0.2 : 0.06 }} className="h-full">
             <Column shown={showLyrics} width={lyricsWidth}>
               <Tile label="Lyrics" className="h-full px-8 pb-5 pt-5">

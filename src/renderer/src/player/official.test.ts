@@ -30,7 +30,7 @@ describe("OfficialPlayer", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
-    useOfficial.setState({ opened: null, track: null });
+    useOfficial.setState({ opened: null, track: null, loaded: false });
   });
 
   it("asks the frame to talk, then plays the song from where it stopped", () => {
@@ -70,7 +70,7 @@ describe("OfficialPlayer", () => {
     t.says("onStateChange", 0);
     expect(t.seen.at(-1)).toBe("ended");
     t.player.stop();
-    expect(useOfficial.getState()).toEqual({ opened: "one", track: null });
+    expect(useOfficial.getState()).toEqual({ opened: "one", track: null, loaded: true });
     t.player.play(song("two"), 0);
     expect(t.commands().at(-1)).toEqual(["loadVideoById", { videoId: "two", startSeconds: 0 }]);
     t.player.stop();

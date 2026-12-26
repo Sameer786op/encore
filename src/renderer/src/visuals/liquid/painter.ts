@@ -1,58 +1,67 @@
 import { BARS, DROPS, FRAGMENT, VERTEX } from "./shader";
-import type { Blob } from "./liquid";
+import type { Blob } from "./motion";
 import shape from "./logo-shape.bin?url&inline";
 
-// Paints the liquid metal. One WebGL drawing surface, out of sight, does all of it and copies each picture into
-// the small canvas that asked for it, so there's one GPU context however much metal is on screen. What stands
-// still is painted once. Where WebGL isn't there, the canvases stay empty and the plain chrome under them shows.
+// Paints the liquid. One WebGL drawing surface, out of sight, does all of it and copies each picture into the small
+// canvas that asked for it, so there's one GPU context however much lava is on screen. What stands still is painted
+// once. Where WebGL isn't there, the canvases stay empty and the plain lava of styles.css under them shows.
 
 /** red, green and blue, 0 to 1 */
 export type Colour = [number, number, number];
 
-export interface MetalScene {
+export interface LiquidScene {
   /** the drawing's size, and its top left corner in the coordinates of its shapes; CSS pixels */
   width: number;
   height: number;
   left?: number;
   top?: number;
-  drops?: Blob[];
+  /** lava, or beads of clear water */
+  drops?: (Blob & { water?: boolean })[];
   bars?: (Blob & { reach?: number })[];
-  /** how much of the bars is metal, 0 to 1 */
-  metal?: number;
+  /** how much of the bars is lava, 0 to 1 */
+  solid?: number;
+  /** a window full of lava running away: how far down its top edge is, and how long the strands it leaves hanging are */
+  flood?: { edge: number; strands: number };
   logo?: { x: number; y: number; size: number; ringsOff: number; disc: number; rings: number; playOff: number };
-  /** turns the light round the metal */
+  /** turns it under the light */
   spin?: number;
   /** how far apart drops start pulling together */
   reach?: number;
-  /** how far its own shadows are lifted, 0 to 1, for metal with a dark icon on it */
-  lift?: number;
+  /** how hot the drops are, 0 a deep ruby to 1 glowing, bright enough for a dark icon */
+  hot?: number;
   /** how dark the shadow under it is, 0 to 1 */
   shadow?: number;
+  /** how much light it throws round itself, 0 to 1 */
+  glow?: number;
   time?: number;
 }
 
+/** lava by its heat: its skin, its body, where it glows, its core */
+export type Heat = [Colour, Colour, Colour, Colour];
+
 interface Look {
-  /** white is silver */
-  tint: Colour;
+  lava: Heat;
+  /** what the page is made of, for the lake to lie in */
+  page: Colour;
   light: boolean;
-  /** the playing cover's colours, which the metal reflects */
+  /** the playing cover's colours, which its clear coat reflects */
   room: [Colour, Colour];
 }
 
-const look: Look = { tint: [1, 1, 1], light: false, room: [[0.16, 0.18, 0.24], [0.16, 0.18, 0.24]] };
+const look: Look = { lava: [[0.26, 0.02, 0.05], [0.78, 0.07, 0.12], [1, 0.4, 0.17], [1, 0.84, 0.62]], page: [0.047, 0.02, 0.024], light: false, room: [[0.16, 0.14, 0.2], [0.16, 0.14, 0.2]] };
 const watchers = new Set<() => void>();
 const say = () => watchers.forEach((fn) => fn());
 
-/** calls back whenever painted metal should be painted again: it can be, the look changed, or the surface was lost */
-export function onMetal(fn: () => void): () => void {
+/** calls back whenever what's painted should be painted again: it can be, the look changed, or the surface was lost */
+export function onLiquid(fn: () => void): () => void {
   watchers.add(fn);
   return () => void watchers.delete(fn);
 }
 
-/** the look every piece of metal shares, for the sea */
-export const metalLook = (): Readonly<Look> => look;
+/** the look every piece of it shares, for the lake (sea/world.ts) */
+export const liquidLook = (): Readonly<Look> => look;
 
-export function setMetalLook(change: Partial<Look>): void {
+export function setLiquidLook(change: Partial<Look>): void {
   const before = JSON.stringify(look);
   Object.assign(look, change);
   if (JSON.stringify(look) === before) return;
@@ -65,7 +74,7 @@ interface Surface {
   gl: WebGL2RenderingContext;
   u: WebGLUniformLocation | null;
   N: WebGLUniformLocation | null;
-  T: WebGLUniformLocation | null;
+  L: WebGLUniformLocation | null;
   H: WebGLUniformLocation | null;
 }
 
@@ -73,11 +82,11 @@ let surface: Surface | null = null;
 let state: "resting" | "building" | "ready" | "failed" = "resting";
 const SMALL = 256;
 
-export const metalReady = () => state === "ready";
-export const metalFailed = () => state === "failed";
+export const liquidReady = () => state === "ready";
+export const liquidFailed = () => state === "failed";
 
-/** gets the metal ready to paint, off to one side: compiling the shader takes a moment */
-export function wakeMetal(): void {
+/** gets it ready to paint, off to one side: compiling the shader takes a moment */
+export function wakeLiquid(): void {
   if (state !== "resting") return;
   state = "building";
   try {
@@ -89,7 +98,7 @@ export function wakeMetal(): void {
 }
 
 /** lets the GPU's memory go while nothing is on screen; what's already painted stays */
-export function restMetal(): void {
+export function restLiquid(): void {
   if (state !== "ready") return;
   surface?.gl.getExtension("WEBGL_lose_context")?.loseContext();
   surface = null;
@@ -107,7 +116,7 @@ function build(): void {
     surface = null;
     state = "resting";
     // the GPU process restarted, say: start over a little later
-    setTimeout(wakeMetal, 1000);
+    setTimeout(wakeLiquid, 1000);
   });
   const program = gl.createProgram();
   for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
@@ -122,7 +131,7 @@ function build(): void {
   const finish = () => {
     if (parallel && !gl.isContextLost() && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) return void setTimeout(finish, 16);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      console.warn("no liquid metal:", gl.getProgramInfoLog(program));
+      console.warn("no liquid:", gl.getProgramInfoLog(program));
       state = "failed";
       return say();
     }
@@ -133,7 +142,7 @@ function build(): void {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     logoTexture(gl);
     const at = (name: string) => gl.getUniformLocation(program, name);
-    surface = { canvas, gl, u: at("u"), N: at("N"), T: at("T"), H: at("H") };
+    surface = { canvas, gl, u: at("u"), N: at("N"), L: at("L"), H: at("H") };
     state = "ready";
     say();
   };
@@ -155,20 +164,23 @@ function logoTexture(gl: WebGL2RenderingContext): void {
 const uniforms = new Float32Array(46 * 4);
 
 /** the numbers the shader reads, from the shapes to draw; exported for its test */
-export function fillUniforms(u: Float32Array, scene: MetalScene, scale: number, now: Look = look): { drops: number; bars: number } {
+export function fillUniforms(u: Float32Array, scene: LiquidScene, scale: number, now: Look = look): { drops: number; bars: number } {
   u.fill(0);
   const put = (i: number, ...v: number[]) => u.set(v, i * 4);
   put(0, scene.width, scene.height, scale, scene.time ?? 0);
-  put(1, scene.left ?? 0, scene.top ?? 0, scene.reach ?? 17, (scene.spin ?? 0) - 0.37);
-  put(3, 0, 0, 0, scene.lift ?? 0);
+  put(1, scene.left ?? 0, scene.top ?? 0, scene.reach ?? 17, scene.spin ?? 0);
+  put(3, 0, 0, 0, scene.hot ?? 0);
   const logo = scene.logo;
   if (logo) {
     put(2, logo.x, logo.y, logo.size, logo.ringsOff);
-    put(3, logo.disc, logo.rings, logo.playOff, scene.lift ?? 0);
+    put(3, logo.disc, logo.rings, logo.playOff, scene.hot ?? 0);
   }
-  put(4, scene.metal ?? 0, scene.shadow ?? 0.42, now.light ? 1 : 0, 0);
+  put(4, scene.solid ?? 0, scene.shadow ?? 0.42, now.light ? 1 : 0, scene.glow ?? 0);
   put(5, ...now.room[0]);
   put(6, ...now.room[1]);
+  // an edge as deep as the smallest drop allows: any deeper and its middle would pinch to a point
+  const depth = Math.min(21, ...(scene.drops ?? []).filter((d) => !d.water).map((d) => Math.max(3, Math.min(d.w, d.h) * 0.94)));
+  put(7, scene.flood?.edge ?? 0, scene.flood?.strands ?? 0, depth);
   const bars = (scene.bars ?? []).slice(0, BARS);
   bars.forEach((b, i) => {
     put(8 + i, b.x, b.y, b.w, b.h);
@@ -177,13 +189,13 @@ export function fillUniforms(u: Float32Array, scene: MetalScene, scale: number, 
   const drops = (scene.drops ?? []).slice(0, DROPS);
   drops.forEach((d, i) => {
     put(18 + i, d.x, d.y, d.w, d.h);
-    put(32 + i, d.r, 0, d.stretch?.[0] ?? 0, d.stretch?.[1] ?? 0);
+    put(32 + i, d.r, d.water ? 1 : 0, d.stretch?.[0] ?? 0, d.stretch?.[1] ?? 0);
   });
   return { drops: drops.length, bars: bars.length };
 }
 
 /** paints `scene` into a canvas, as sharp as the screen (or `scale` pixels per CSS pixel); false when it can't be */
-export function paintMetal(target: HTMLCanvasElement | null, scene: MetalScene, scale = window.devicePixelRatio): boolean {
+export function paintLiquid(target: HTMLCanvasElement | null, scene: LiquidScene, scale = window.devicePixelRatio): boolean {
   if (!target) return false;
   const w = Math.max(1, Math.round(scene.width * scale));
   const h = Math.max(1, Math.round(scene.height * scale));
@@ -204,7 +216,7 @@ export function paintMetal(target: HTMLCanvasElement | null, scene: MetalScene, 
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.uniform4fv(surface.u, uniforms);
   gl.uniform2i(surface.N, count.drops, count.bars);
-  gl.uniform3f(surface.T, ...look.tint);
+  gl.uniform3fv(surface.L, look.lava.flat());
   gl.uniform1f(surface.H, canvas.height);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (target.width !== w || target.height !== h) {
@@ -219,12 +231,12 @@ export function paintMetal(target: HTMLCanvasElement | null, scene: MetalScene, 
 const stills = new Map<string, HTMLCanvasElement>();
 
 /** paints a piece that stands still, from its last picture when it looked the same */
-export function paintStill(target: HTMLCanvasElement | null, scene: MetalScene): boolean {
+export function paintStill(target: HTMLCanvasElement | null, scene: LiquidScene): boolean {
   if (!target) return false;
   const key = `${window.devicePixelRatio}${JSON.stringify(scene)}`;
   const kept = stills.get(key);
   if (!kept) {
-    if (!paintMetal(target, scene)) return false;
+    if (!paintLiquid(target, scene)) return false;
     // only the small ones, which come and go
     if (target.width * target.height > 200 * 200) return true;
     const copy = document.createElement("canvas");
@@ -242,6 +254,6 @@ export function paintStill(target: HTMLCanvasElement | null, scene: MetalScene):
 }
 
 /** gives back the memory of a window-sized picture */
-export function shrinkMetal(): void {
+export function shrinkLiquid(): void {
   if (surface && surface.canvas.width * surface.canvas.height > SMALL * SMALL * 4) surface.canvas.width = surface.canvas.height = SMALL;
 }

@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { BellOff, BellRing, Check, ChevronLeft, ChevronRight, Heart, ListMusic, Play, Plus, Shuffle } from "lucide-react";
-import type { AlbumSummary, ArtistSummary, DailyMix, Playlist, RemotePlaylist, Track } from "@shared/types";
+import { BellOff, BellRing, Check, ChevronLeft, ChevronRight, Heart, ListMusic, LoaderCircle, Play, Plus, Shuffle } from "lucide-react";
+import type { Mood } from "@shared/moods";
+import type { AlbumSummary, ArtistSummary, DailyMix, HomeSection, Playlist, RemotePlaylist, Track } from "@shared/types";
 import { ACCOUNT_NAMES } from "@shared/types";
 import { useLibrary } from "@/library/store";
 import { navigate } from "@/nav/store";
@@ -13,7 +14,9 @@ import { openMenu, type MenuEntry } from "@/ui/menu";
 import { toast } from "@/ui/toast";
 import { Artwork, Mosaic } from "./Artwork";
 import { GlowCover } from "./GlowCover";
-import { MixCover } from "./MixCover";
+import { MixCover, MoodCover } from "./MixCover";
+import { useMoodMix } from "./MoodPicker";
+import { SectionTitle } from "./common";
 import { ServiceIcon } from "./ServiceIcon";
 import { trackMenu } from "./trackMenu";
 import { playlistMenu } from "./playlistMenu";
@@ -31,7 +34,7 @@ function HoverPlay({ onClick, label }: { onClick: () => void; label: string }) {
       whileTap={{ scale: 0.88 }}
       transition={{ type: "spring", stiffness: 520, damping: 30 }}
       // invisible, not just transparent, until the card is hovered: a page of cards has a hundred and more of these
-      className="chrome invisible absolute bottom-2.5 right-2.5 grid size-10 scale-75 place-items-center rounded-full opacity-0 transition-[opacity,scale,filter,visibility] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:brightness-105 group-hover:visible group-hover:scale-100 group-hover:opacity-100 group-focus-visible:visible group-focus-visible:scale-100 group-focus-visible:opacity-100"
+      className="molten invisible absolute bottom-2.5 right-2.5 grid size-10 scale-75 place-items-center rounded-full opacity-0 transition-[opacity,scale,filter,visibility] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:brightness-105 group-hover:visible group-hover:scale-100 group-hover:opacity-100 group-focus-visible:visible group-focus-visible:scale-100 group-focus-visible:opacity-100"
     >
       <Play className="ml-px size-4" fill="currentColor" strokeWidth={0} />
     </motion.button>
@@ -44,8 +47,9 @@ const COVER =
 const ART = cn(COVER, "rounded-[18px]");
 /** the cover and its play button rise together on hover */
 const LIFT = "relative transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] motion-safe:group-hover:-translate-y-1 motion-safe:group-focus-visible:-translate-y-1";
-const TITLE = "mt-2.5 truncate font-display text-[14px] font-semibold leading-tight tracking-[-0.02em]";
-const LINE = "mt-1 truncate text-[13px] leading-tight text-ink-2";
+// lines tall enough for the marks over Hindi letters, which cutting a line short would cut off too
+const TITLE = "mt-2 truncate font-display text-[14px] font-semibold leading-[1.45] tracking-[-0.02em]";
+const LINE = "truncate text-[13px] leading-[1.45] text-ink-2";
 
 function CardShell({ children, onClick, onContextMenu, className }: { children: ReactNode; onClick: () => void; onContextMenu?: (e: React.MouseEvent) => void; className?: string }) {
   return (
@@ -57,7 +61,7 @@ function CardShell({ children, onClick, onContextMenu, className }: { children: 
       onContextMenu={onContextMenu}
       whileTap={{ scale: 0.97 }}
       transition={{ type: "spring", stiffness: 500, damping: 34 }}
-      className={cn("group w-full rounded-[22px] p-1 pb-3 outline-none focus-visible:bg-[var(--row-hover)]", className)}
+      className={cn("group w-full rounded-[22px] p-2 pb-1.5 outline-none focus-visible:bg-[var(--row-hover)]", className)}
     >
       {children}
     </motion.div>
@@ -117,7 +121,7 @@ export function AlbumCard({ album, subtitle, badge }: { album: AlbumSummary; sub
     <CardShell onClick={() => navigate({ name: "album", id: album.id })} onContextMenu={(e) => openMenu(e, albumMenu(album))}>
       <div className={LIFT}>
         <Artwork src={album.artwork} className={ART} />
-        {badge && <span className="chrome absolute left-2.5 top-2.5 rounded-full px-2.5 py-1 text-[11.5px] font-bold leading-none">{badge}</span>}
+        {badge && <span className="molten absolute left-2.5 top-2.5 rounded-full px-2.5 py-1 text-[11.5px] font-bold leading-none">{badge}</span>}
         <HoverPlay onClick={() => void playAlbum(album)} label={`Play ${album.title}`} />
       </div>
       <div className={TITLE}>{album.title}</div>
@@ -159,6 +163,26 @@ export function MixCard({ mix }: { mix: DailyMix }) {
       </div>
       <div className={TITLE}>{mix.title}</div>
       <div className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-ink-2">{mix.description}</div>
+    </CardShell>
+  );
+}
+
+/** a mood that isn't a mix yet: making one plays it */
+export function MoodCard({ mood, line = "A mix from your songs" }: { mood: Mood; line?: string }) {
+  const { start, building } = useMoodMix();
+  const making = building?.id === mood.id;
+  return (
+    <CardShell onClick={() => void start(mood)}>
+      <div className={LIFT}>
+        <MoodCover mood={mood} className={ART} />
+        {making && (
+          <span className="absolute inset-0 grid place-items-center rounded-[18px] bg-black/55 text-snow">
+            <LoaderCircle className="size-7 animate-spin" />
+          </span>
+        )}
+      </div>
+      <div className={TITLE}>{mood.name}</div>
+      <div className={LINE}>{making ? "Making your mix…" : line}</div>
     </CardShell>
   );
 }
@@ -221,10 +245,11 @@ export function CardRow({ children }: { children: ReactNode[] }) {
   };
   const scroll = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: "smooth" });
   return (
-    <div className="group/row relative -mx-1">
-      <div ref={ref} onScroll={update} onMouseEnter={update} className="scrollbar-none flex snap-x snap-mandatory overflow-x-auto">
+    // whole cards, as many as the page has room for
+    <div className="group/row @container relative -mx-2">
+      <div ref={ref} onScroll={update} onMouseEnter={update} className="scrollbar-none flex snap-x snap-mandatory overflow-x-auto [--cards:4] @min-[860px]:[--cards:5] @min-[1040px]:[--cards:6] @min-[1220px]:[--cards:7] @min-[1480px]:[--cards:8] @min-[1720px]:[--cards:9] @min-[2000px]:[--cards:11]">
         {children.map((child, i) => (
-          <div key={i} className="w-[180px] shrink-0 snap-start">
+          <div key={i} className="w-[calc(100%/var(--cards))] shrink-0 snap-start">
             {child}
           </div>
         ))}
@@ -251,8 +276,24 @@ export function CardRow({ children }: { children: ReactNode[] }) {
   );
 }
 
+/** a row from YouTube Music's own home page: its songs, albums and playlists together */
+export function WorldRow({ section }: { section: HomeSection }) {
+  return (
+    <section aria-label={section.title} className="mt-8 first:mt-0">
+      <SectionTitle>{section.title}</SectionTitle>
+      <CardRow>
+        {[
+          ...section.tracks.map((track, i) => <TrackCard key={track.id} track={track} list={section.tracks} index={i} context={{ kind: "home", label: section.title, id: `home:${section.title}` }} />),
+          ...section.albums.map((album) => <AlbumCard key={album.id} album={album} />),
+          ...section.playlists.map((playlist) => <RemotePlaylistCard key={playlist.id} playlist={playlist} />),
+        ]}
+      </CardRow>
+    </section>
+  );
+}
+
 export function CardGrid({ children }: { children: ReactNode }) {
-  return <div className="-mx-1 grid grid-cols-[repeat(auto-fill,minmax(172px,1fr))]">{children}</div>;
+  return <div className="-mx-2 grid grid-cols-[repeat(auto-fill,minmax(184px,1fr))]">{children}</div>;
 }
 
 export function CardSkeletonRow() {

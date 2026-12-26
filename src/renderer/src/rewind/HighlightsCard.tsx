@@ -71,7 +71,7 @@ function Card({ highlight }: { highlight: HighlightSummary }) {
               e.stopPropagation();
               open();
             }}
-            className="pressable inline-flex h-10 items-center gap-2 rounded-full chrome px-5 text-[14px] font-bold"
+            className="pressable inline-flex h-10 items-center gap-2 rounded-full molten px-5 text-[14px] font-bold"
           >
             <Play className="size-4" fill="currentColor" strokeWidth={0} /> Watch
           </button>

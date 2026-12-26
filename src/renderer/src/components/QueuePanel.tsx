@@ -91,7 +91,7 @@ export function QueuePanel() {
           animate={{ opacity: 1, x: 0, scale: 1 }}
           exit={{ opacity: 0, x: 48, scale: 0.98, transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] } }}
           transition={{ type: "spring", stiffness: 340, damping: 34, mass: 0.9 }}
-          className="pointer-events-auto absolute bottom-[calc(var(--dock)+4px)] right-3 top-[60px] z-30 w-[352px]"
+          className="pointer-events-auto absolute bottom-[calc(var(--dock)+12px)] right-3 top-[64px] z-30 w-[352px]"
         >
           <LiquidGlass as="aside" area="player" radius={28} sheen className="flex h-full flex-col">
             <div className="flex items-center justify-between pb-2 pl-5 pr-3 pt-3.5">

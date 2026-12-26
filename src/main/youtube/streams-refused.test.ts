@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // YouTube answers with the start of every song and refuses the rest, as it does to many listeners without an account
 const account = { connected: false, asked: [] as string[] };
 const asked: string[] = [];
+let resets = 0;
 
 vi.mock("./premium", () => ({
   hasSignedInAccount: () => account.connected,
@@ -22,16 +23,22 @@ vi.mock("./client", () => ({
         playability_status: { status: "OK" },
         streaming_data: {
           adaptive_formats: [
-            { itag: 251, mime_type: 'audio/webm; codecs="opus"', bitrate: 133_000, audio_sample_rate: 48_000, content_length: 50, has_audio: true, has_video: false, decipher: async () => "https://example.test/251" },
+            { itag: 251, mime_type: 'audio/webm; codecs="opus"', bitrate: 133_000, audio_sample_rate: 48_000, content_length: 1_600_000, has_audio: true, has_video: false, decipher: async () => "https://example.test/251" },
           ],
         },
       };
     },
   }),
-  resetYouTube: () => undefined,
+  resetYouTube: () => void resets++,
 }));
 
-vi.stubGlobal("fetch", async () => new Response(null, { status: 403 }));
+/** the first megabyte is answered, nothing after it */
+const ranges: number[] = [];
+vi.stubGlobal("fetch", async (_url: string, init: { headers: { range: string } }) => {
+  const from = Number(/bytes=(\d+)/.exec(init.headers.range)![1]);
+  ranges.push(from);
+  return new Response(null, { status: from < 1_000_000 ? 206 : 403 });
+});
 
 const { problemWith, resolveAudio } = await import("./streams");
 const { NEEDS_ACCOUNT } = await import("@shared/types");
@@ -46,6 +53,11 @@ describe("resolveAudio when YouTube refuses the rest of a song", () => {
     await expect(resolveAudio("refused0001")).rejects.toThrow(/only the start of the song/);
     expect(problemWith("refused0001")).toBe(NEEDS_ACCOUNT);
     expect(account.asked).toEqual([]);
+    // one no is enough: the other clients aren't asked, and it isn't taken for a broken session
+    expect(asked).toEqual(["VISIONOS"]);
+    // a short song's middle is in the part that's answered, so its end is what's asked for
+    expect(ranges).toEqual([1_599_998]);
+    expect(resets).toBe(0);
   });
 
   it("plays through a connected account, and goes straight to it for the next song", async () => {

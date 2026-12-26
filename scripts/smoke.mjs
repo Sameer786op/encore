@@ -25,6 +25,8 @@ async function launch() {
   app.on("close", () => running.delete(app));
   const win = await app.firstWindow();
   lastWindow = win;
+  // the window opens over whatever is on screen: let real clicks pass through it
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.setIgnoreMouseEvents(true)));
   // songs play through the whole graph but not out of the speakers; SMOKE_SOUND=1 plays them out loud
   if (!process.env.SMOKE_SOUND) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.setAudioMuted(true)));
   const errors = [];
@@ -103,11 +105,9 @@ try {
   await win.keyboard.press("Control+s");
   await win.keyboard.press("Control+r");
   await win.keyboard.press("Control+r");
-  const modes = await win.evaluate(() => ({
-    shuffle: document.querySelector('footer button[title^="Shuffle"]')?.getAttribute("aria-pressed"),
-    repeat: document.querySelector('footer button[title^="Repeat"]')?.getAttribute("aria-label"),
-  }));
-  check("shuffle and repeat toggle from the keyboard", modes.shuffle === "true" && modes.repeat === "Repeat: one", JSON.stringify(modes));
+  // what's on is said by the button that has them
+  const modes = (await win.locator('footer button[aria-label^="More"]').getAttribute("aria-label")) ?? "";
+  check("shuffle and repeat toggle from the keyboard", /Shuffle/.test(modes) && /Repeat: this song/.test(modes), modes);
   await win.keyboard.press("Control+r");
   await win.keyboard.press("Control+s");
 

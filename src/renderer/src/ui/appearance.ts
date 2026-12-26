@@ -1,6 +1,6 @@
 import { useSettings, type GlassArea, type Settings } from "@/settings/store";
-import { setMetalLook, type Colour } from "@/visuals/metal/painter";
-import { accentShades, DEFAULT_ACCENT, presetFor, type AccentShades } from "./colors";
+import { setLiquidLook, type Colour, type Heat } from "@/visuals/liquid/painter";
+import { accentShades, DEFAULT_ACCENT, parseHex, presetFor, type AccentPreset, type AccentShades } from "./colors";
 
 // Settings that change how the app looks live in CSS variables and one
 // attribute on <html>, so every pane picks them up at once without
@@ -8,7 +8,7 @@ import { accentShades, DEFAULT_ACCENT, presetFor, type AccentShades } from "./co
 
 type Theme = "dark" | "light";
 
-const GLASS_OPACITY: Record<Exclude<Settings["glass"], "custom">, number> = { clear: 38, tinted: 70 };
+const GLASS_OPACITY: Record<Exclude<Settings["glass"], "custom">, number> = { clear: 52, tinted: 76 };
 const DEFAULT_BLUR = 22;
 
 // with transparency effects turned off in Windows, the glass is nearly solid
@@ -20,30 +20,20 @@ export function effectiveTheme(theme: Settings["theme"]): Theme {
   return theme;
 }
 
-export function accentOf(settings: Pick<Settings, "accent" | "customAccent">): { color: string; ramp?: [string, string, string] } {
+export function accentOf(settings: Pick<Settings, "accent" | "customAccent">): Pick<AccentPreset, "color" | "ramp" | "lava"> {
   if (settings.accent === "custom") return { color: settings.customAccent };
   return presetFor(settings.accent) ?? DEFAULT_ACCENT;
 }
 
 export function currentShades(theme: Theme = effectiveTheme(useSettings.getState().theme)): AccentShades {
-  const { color, ramp } = accentOf(useSettings.getState());
-  return accentShades(color, theme, ramp);
+  const { color, ramp, lava } = accentOf(useSettings.getState());
+  return accentShades(color, theme, ramp, lava);
 }
 
 function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   if (theme === "light") root.dataset.theme = "light";
   else delete root.dataset.theme;
-}
-
-/** the metal's own colour: silver, or tinted by another accent */
-function metalTint(settings: Settings, theme: Theme): Colour {
-  const { color } = accentOf(settings);
-  // on silver the metal is a shade darker, so it stands out from the window
-  if (color.toLowerCase() === DEFAULT_ACCENT.color) return theme === "light" ? [0.76, 0.8, 0.88] : [1, 1, 1];
-  const parts = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
-  const top = Math.max(0.01, ...parts);
-  return parts.map((c) => 0.3 + 0.7 * (c / top)) as Colour;
 }
 
 function applyAccent(shades: AccentShades): void {
@@ -56,17 +46,27 @@ function applyAccent(shades: AccentShades): void {
   style.setProperty("--accent-rgb", shades.rgb);
   shades.ramp.forEach((c, i) => style.setProperty(`--ramp-${i + 1}`, c));
   shades.glow.forEach((c, i) => style.setProperty(`--glow-${i + 1}`, c));
-  shades.chrome.forEach((c, i) => style.setProperty(`--chrome-${i + 1}`, c));
+  shades.lava.forEach((c, i) => style.setProperty(`--lava-${i + 1}`, c));
   style.setProperty("--steel", shades.steel);
+  const { page, glass, control, tile, menu } = shades.stone;
+  style.setProperty("--color-bg", `rgb(${page})`);
+  style.setProperty("--backdrop-tint", page);
+  style.setProperty("--glass-rgb", glass);
+  style.setProperty("--glass-control-rgb", control);
+  style.setProperty("--tile-rgb", tile);
+  style.setProperty("--menu-rgb", menu);
 }
+
+/** the lava's colours as the GPU takes them */
+const heatOf = (shades: AccentShades): Heat => shades.lava.map((c) => (parseHex(c) ?? [255, 102, 43]).map((v) => v / 255)) as Heat;
 
 /** a picture behind the app: only then is there anything for the panes to be see-through to */
 export const hasPicture = (settings: Pick<Settings, "background" | "wallpaper">) => settings.background === "artwork" || (settings.background === "wallpaper" && !!settings.wallpaper.url);
 
 let noSea = false;
-/** the sea is behind the app: the panes are glass over it */
+/** the lake is behind the app: the panes are glass over it */
 export const hasSea = (settings: Pick<Settings, "sea">) => !noSea && settings.sea !== "off";
-/** this computer can't draw the sea: the panes go back to solid */
+/** this computer can't draw the lake: the panes go back to solid */
 export function seaFailed(): void {
   noSea = true;
   applyGlass(useSettings.getState());
@@ -74,8 +74,9 @@ export function seaFailed(): void {
 
 function applyGlass(settings: Settings): void {
   const style = document.documentElement.style;
-  // over plain black (or silver) the panes are solid, and nothing pays for blurring what isn't there
+  // over the plain page the panes are solid, and nothing pays for blurring what isn't there
   document.documentElement.toggleAttribute("data-picture", hasPicture(settings) || hasSea(settings));
+  document.documentElement.toggleAttribute("data-own-picture", hasPicture(settings));
   const area = (name: GlassArea) => {
     if (!hasPicture(settings) && !hasSea(settings)) return { alpha: 1, blur: 0 };
     // blurring something that moves is dear: on a slower computer the panes are nearly solid instead
@@ -129,8 +130,9 @@ export function connectAppearance({ mini = false }: { mini?: boolean } = {}): ()
     const settings = useSettings.getState();
     const theme = mini ? "dark" : effectiveTheme(settings.theme);
     applyTheme(theme);
-    applyAccent(currentShades(theme));
-    setMetalLook({ tint: metalTint(settings, theme), light: theme === "light" });
+    const shades = currentShades(theme);
+    applyAccent(shades);
+    setLiquidLook({ lava: heatOf(shades), page: shades.stone.page.split(" ").map((c) => Number(c) / 255) as Colour, light: theme === "light" });
     applyGlass(settings);
   };
   applyAll();

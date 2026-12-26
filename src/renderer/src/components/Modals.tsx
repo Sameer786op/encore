@@ -56,7 +56,7 @@ function Buttons({ onCancel, confirmLabel, danger, disabled }: { onCancel: () =>
         disabled={disabled}
         className={cn(
           "pressable h-10 rounded-full text-[14px] font-semibold shadow-[inset_0_1px_0.5px_rgb(255_255_255/0.4)] hover:brightness-110 disabled:opacity-40",
-          danger ? "bg-[#e5243b] text-snow" : "chrome",
+          danger ? "bg-[#e5243b] text-snow" : "molten",
         )}
       >
         {confirmLabel}

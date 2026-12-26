@@ -414,6 +414,11 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       onPaused: () => set({ status: get().queue.index >= 0 ? "paused" : "idle" }),
       onWaiting: () => set({ status: "loading" }),
       onEnded: () => !following && void advance(true),
+      async worthAnotherTry(track) {
+        if (track.source !== "youtube") return true;
+        const why = await window.encore.catalog.problem(track.id).catch(() => null);
+        return why !== NEEDS_ACCOUNT && why !== HELD_BACK;
+      },
       onFailed(track) {
         // the main process knows why, when YouTube gave a reason
         const reason = track.source === "youtube" ? window.encore.catalog.problem(track.id).catch(() => null) : Promise.resolve(null);

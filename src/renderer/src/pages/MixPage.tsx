@@ -83,7 +83,7 @@ export function MixPage({ id }: { id: string }) {
   return (
     <div className="relative">
       <AmbientBackground src={mix.artists.find((a) => a.artwork)?.artwork ?? (mood ? tracks.find((t) => t.artwork)?.artwork : undefined)} />
-      <div className="relative px-8 pb-16 pt-[72px]">
+      <div className="relative px-9 pb-16 pt-[88px]">
         <CollectionHeader
           art={<MixCover mix={mix} className="size-full" live />}
           kind={mood ? "Mood mix" : "Made for you"}

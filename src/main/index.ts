@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Notification, powerMonitor, session, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, Notification, powerMonitor, session, shell, type IpcMainInvokeEvent } from "electron";
 import type {
   AlbumSummary,
   ArtistSummary,
@@ -535,6 +535,8 @@ function createLogin(onChange: (status: ProfileStatus) => void): GoogleLogin {
       if (!process.env.ENCORE_NO_BROWSER) void shell.openExternal(url);
     },
     onChange,
+    // the way the window's own pages go, which is how the browser goes too, then Node's
+    ways: [(url, init) => net.fetch(String(url), { ...init, credentials: "omit" }), fetch],
     pageUrl: process.env.ENCORE_GOOGLE_PAGE_URL,
     tokenUrl: process.env.ENCORE_GOOGLE_TOKEN_URL,
   });
@@ -774,11 +776,6 @@ function registerIpc(): void {
   });
 
   handle(IPC.historyInsights, () => history.insights());
-  handle(IPC.historyRecent, (since: unknown) => {
-    const at = new Date(stringArg(since, "time"));
-    if (Number.isNaN(at.getTime())) throw new Error("Expected a time");
-    return library.recentPlays(at.toISOString());
-  });
   handle(IPC.historyPlaysOf, (trackId: unknown) => library.playsOf(stringArg(trackId, "track id")));
   handle(IPC.historyTopPlaylist, (limit: unknown) => {
     const count = Math.min(200, Math.max(5, Number(limit) || 50));

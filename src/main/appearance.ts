@@ -85,12 +85,12 @@ export class Appearance {
 
   /** what shows while the page is still loading or the window is resized */
   get backgroundColor(): string {
-    return this.dark ? "#000000" : "#e4e6eb";
+    return this.dark ? "#0c0506" : "#f3ebe8";
   }
 
   /** the minimise, maximise and close buttons Windows draws over the page */
   get titleBarOverlay(): { color: string; symbolColor: string; height: number } {
-    return { color: "#00000000", symbolColor: this.dark ? "#d4d4d8" : "#3c3c43", height: 48 };
+    return { color: "#00000000", symbolColor: this.dark ? "#e2d3cd" : "#4a2a24", height: 48 };
   }
 
   setTheme(theme: unknown): void {

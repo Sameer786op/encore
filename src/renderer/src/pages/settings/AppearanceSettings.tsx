@@ -9,11 +9,10 @@ import { useSettings, type GlassArea, type Settings } from "@/settings/store";
 import { effectiveTheme, hasPicture, hasSea, revealChange } from "@/ui/appearance";
 import { useSea } from "@/sea/store";
 import { ACCENTS } from "@/ui/colors";
-import { MetalShape } from "@/visuals/metal/Metal";
+import { LiquidShape } from "@/visuals/liquid/Liquid";
 import { toast } from "@/ui/toast";
 
-// Settings → Appearance: dark or light, the colour of the metal (silver, or
-// tinted by an accent), the app icon (white or
+// Settings → Appearance: dark or light, the colour of the lava, the app icon (white or
 // black), what fills the background, and how the glass looks.
 
 /** a setting whose control needs the full width, below its title */
@@ -69,24 +68,24 @@ function ThemePreview({ theme }: { theme: Settings["theme"] }) {
         className={cn(
           "absolute inset-0 flex gap-1.5 p-1.5",
           light
-            ? "bg-[#dfe2e8]"
-            : "bg-[#000]",
+            ? "bg-[#f3ebe8]"
+            : "bg-[#0c0506]",
         )}
       >
-        <div className={cn("flex w-[30%] flex-col gap-1 rounded-[5px] p-1.5", light ? "bg-[#f6f7fa]" : "bg-[#18181b]")}>
-          <div className="chrome size-2.5 rounded-full" />
+        <div className={cn("flex w-[30%] flex-col gap-1 rounded-[5px] p-1.5", light ? "bg-[#fff]" : "bg-[#24100f]")}>
+          <div className="molten size-2.5 rounded-full" />
           <div className={cn("mt-0.5 h-1 w-4/5 rounded-full", line)} />
           <div className={cn("h-1 w-3/5 rounded-full", faint)} />
           <div className={cn("h-1 w-2/3 rounded-full", faint)} />
         </div>
         <div className="flex flex-1 flex-col gap-1 pt-1">
-          <div className={cn("h-1.5 w-1/2 rounded-full", light ? "bg-[#0c0d11]/70" : "bg-[rgb(255_255_255/0.5)]")} />
+          <div className={cn("h-1.5 w-1/2 rounded-full", light ? "bg-[#240c09]/70" : "bg-[rgb(255_255_255/0.5)]")} />
           <div className="mt-0.5 flex gap-1">
-            <div className="aspect-square flex-1 rounded-[4px] bg-gradient-to-br from-[#6d8bd6] to-[#b25a86]" />
+            <div className="aspect-square flex-1 rounded-[4px] bg-gradient-to-br from-[#ffb066] to-[#c5162a]" />
             <div className={cn("aspect-square flex-1 rounded-[4px]", faint)} />
             <div className={cn("aspect-square flex-1 rounded-[4px]", faint)} />
           </div>
-          <div className={cn("mt-auto h-2.5 rounded-full", light ? "bg-[#fff]" : "bg-[#18181b]")} />
+          <div className={cn("mt-auto h-2.5 rounded-full", light ? "bg-[#fff]" : "bg-[#24100f]")} />
         </div>
       </div>
     );
@@ -156,12 +155,12 @@ function AccentPicker() {
   const accent = useSettings((s) => s.accent);
   const custom = useSettings((s) => s.customAccent);
   const update = useSettings((s) => s.update);
-  const name = accent === "custom" ? "Custom" : (ACCENTS.find((a) => a.id === accent)?.name ?? "Silver");
+  const name = accent === "custom" ? "Custom" : (ACCENTS.find((a) => a.id === accent)?.name ?? "Lava");
 
   return (
     <div className="flex items-center gap-5">
-      {/* the metal in this accent */}
-      <MetalShape w={60} h={60} r={30} />
+      {/* a drop of it */}
+      <LiquidShape w={60} h={60} r={30} />
       <div className="min-w-0 flex-1">
         <div role="radiogroup" aria-label="Accent color" className="flex flex-wrap items-center gap-2.5">
           {ACCENTS.map((a) => (
@@ -227,27 +226,27 @@ function AppIconPicker() {
   );
 }
 
-/** the sea of metal: moving, a lighter one, or none */
+/** the lake of lava: moving, a lighter one, or none */
 function SeaSettings() {
   const wanted = useSettings((s) => s.sea);
   const update = useSettings((s) => s.update);
   const works = useSea((s) => s.on);
   return (
     <Block
-      title="Mercury Sea"
+      title="Lava lake"
       body={
         !works
-          ? "This computer's graphics can't draw the sea, so Home shows your music as a wall of covers."
+          ? "This computer's graphics can't draw the lake, so what's playing stands on plain ground."
           : wanted === "full"
-            ? "Your covers stand on liquid metal that moves with the music."
+            ? "What's playing stands over a lake of lava that moves with the music."
             : wanted === "light"
-              ? "The same sea with fewer frames and less detail, for a slower computer or a longer battery."
-              : "Off: Home shows your music as a wall of covers."
+              ? "The same lake with fewer frames and less detail, for a slower computer or a longer battery."
+              : "Off: what's playing stands on plain ground."
       }
       action={
         works && (
           <Segmented
-            label="Mercury Sea"
+            label="Lava lake"
             value={wanted}
             onChange={(sea) => update({ sea })}
             options={[
@@ -289,15 +288,15 @@ function BackgroundSettings() {
 
   return (
     <Block
-      title="Behind the sea"
+      title="Behind the lake"
       body={
         background === "signature"
-          ? "Black, or silver in the light theme, lit by the colours of the cover in front."
+          ? "Dark or light like the theme, lit by the colours of what's playing."
           : background === "artwork"
             ? "A soft glow from the cover of what's playing, or of the album you're looking at."
             : background === "wallpaper"
               ? "A picture or animated GIF of your own fills the window."
-              : "Black or silver, and nothing else."
+              : "Dark or light like the theme, and nothing else."
       }
       action={
         <Segmented
@@ -365,7 +364,7 @@ function GlassSettings() {
       title="Glass"
       body={
         !behind
-          ? "How see-through the panes are over the sea or a picture. With neither behind them they're solid."
+          ? "How see-through the panes are over the lake or a picture. With neither behind them they're solid."
           : glass === "custom"
           ? "Set how see-through and how blurred each part of the window is."
           : glass === "clear"
@@ -398,9 +397,9 @@ function GlassSettings() {
               <button
                 key={a.value}
                 onClick={() => setArea(a.value)}
-                className={cn("relative rounded-full px-3 py-1 text-[12.5px] font-medium transition-colors", area === a.value ? "text-[#0a0b0e]" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink")}
+                className={cn("relative rounded-full px-3 py-1 text-[12.5px] font-medium transition-colors", area === a.value ? "text-on-lava" : "bg-white/[0.07] text-ink-2 hover:bg-white/[0.11] hover:text-ink")}
               >
-                {area === a.value && <motion.span layoutId="glass-area" className="absolute inset-0 rounded-full chrome" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
+                {area === a.value && <motion.span layoutId="glass-area" className="absolute inset-0 rounded-full molten" transition={{ type: "spring", stiffness: 500, damping: 38 }} />}
                 <span className="relative">{a.label}</span>
               </button>
             ))}
@@ -424,10 +423,10 @@ function GlassSettings() {
 export function AppearanceSettings() {
   return (
     <div className="fill-group rounded-[22px] px-5">
-      <Block title="Theme" body="Black, silver, or whichever Windows is using.">
+      <Block title="Theme" body="Dark, light, or whichever Windows is using.">
         <ThemePicker />
       </Block>
-      <Block title="Metal" body="The colour of the liquid metal: buttons, highlights and what you've heard of a song.">
+      <Block title="Lava" body="Its colour: the lake, the buttons, highlights and what you've heard of a song.">
         <AccentPicker />
       </Block>
       <Block title="App icon" body="The logo in the app, and the icon on the taskbar, in the tray and on the Start menu and desktop shortcuts.">

@@ -26,7 +26,7 @@ export function Toasts() {
                   t.action!.run();
                   dismiss(t.id);
                 }}
-                className="chrome pressable shrink-0 rounded-full px-4 py-1.5 text-[13.5px] font-bold"
+                className="molten pressable shrink-0 rounded-full px-4 py-1.5 text-[13.5px] font-bold"
               >
                 {t.action.label}
               </button>

@@ -5,10 +5,11 @@ import type { Track } from "@shared/types";
 // Premium after the start of a song (since December 2026), while its own player plays whole songs for anyone, free.
 //
 // It's YouTube's page in a frame (components/OfficialTile.tsx), steered by messages the way YouTube's IFrame API
-// does it, so none of YouTube's code runs in this page. YouTube asks a few things of apps that use it, and they're
-// kept: it says which app it is (main/index.ts), it's at least 200 pixels each way with nothing on top, its ads and
-// buttons are its own, and it plays only while it's on screen. What it plays can't be changed: no equalizer,
-// Spatial Audio, speed or crossfade.
+// does it, so none of YouTube's code runs in this page. It stands where the song's cover does and leaves the controls
+// to the player along the bottom (YouTube's own setting for that), so it looks like a part of the app. YouTube asks a
+// few things of apps that use it, and they're kept: it says which app it is (main/index.ts), it's at least 200 pixels
+// each way with nothing on top, its ads and their buttons are its own, and it plays only while it's on screen. What it
+// plays can't be changed: no equalizer, Spatial Audio, speed or crossfade.
 
 /** the privacy-enhanced address: no cookies until something plays */
 export const OFFICIAL_HOST = "https://www.youtube-nocookie.com";
@@ -38,13 +39,17 @@ interface OfficialStore {
   /** the song it opened with; the tile is there while this is set. Later songs load into the same frame */
   opened: string | null;
   track: Track | null;
+  /** YouTube's page has loaded: until then the cover shows in its place */
+  loaded: boolean;
 }
 
-export const useOfficial = create<OfficialStore>(() => ({ opened: null, track: null }));
+export const useOfficial = create<OfficialStore>(() => ({ opened: null, track: null, loaded: false }));
+/** its shape, width to height: every place kept for it is a screen of this shape */
+export const SCREEN = 16 / 9;
 
 /** the address the frame opens */
 export function officialUrl(videoId: string): string {
-  const query = new URLSearchParams({ enablejsapi: "1", playsinline: "1", rel: "0", widget_referrer: "https://app.encore.player" });
+  const query = new URLSearchParams({ enablejsapi: "1", playsinline: "1", controls: "0", disablekb: "1", fs: "0", iv_load_policy: "3", rel: "0", widget_referrer: "https://app.encore.player" });
   return `${OFFICIAL_HOST}/embed/${encodeURIComponent(videoId)}?${query}`;
 }
 
@@ -89,6 +94,7 @@ export class OfficialPlayer {
   attach(frame: HTMLIFrameElement | null): void {
     clearInterval(this.knock);
     this.ready = false;
+    useOfficial.setState({ loaded: false });
     this.frame = frame?.contentWindow ?? null;
     if (!this.frame) return;
     this.loading = true;
@@ -195,6 +201,7 @@ export class OfficialPlayer {
     clearInterval(this.knock);
     if (message.event === "onReady") {
       this.ready = true;
+      useOfficial.setState({ loaded: true });
       clearTimeout(this.patience);
       this.command("addEventListener", "onStateChange");
       this.command("addEventListener", "onError");

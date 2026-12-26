@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flightAt, FLIGHT, openingAt, OPENING_END, splash, Spring, stepAll, stepBead } from "./liquid";
+import { flightAt, FLIGHT, floodAt, openingAt, OPENING_END, POUR, splash, Spring, stepAll, stepBead } from "./motion";
 import { fillUniforms } from "./painter";
 
 describe("Spring", () => {
@@ -15,13 +15,23 @@ describe("Spring", () => {
 });
 
 describe("openingAt", () => {
-  it("rolls beads in, becomes the logo, then melts", () => {
-    expect(openingAt(0.05).beads).toHaveLength(8);
-    const logo = openingAt(2.2);
-    expect(logo.beads).toHaveLength(0);
-    expect(logo.rings).toBeCloseTo(1, 1);
-    expect(logo.gone).toBe(false);
-    expect(openingAt(OPENING_END)).toMatchObject({ gone: true, metal: 0 });
+  it("pops up a blob, becomes the logo, then fills the window to its corners and runs away", () => {
+    expect(openingAt(0.4, 900)).toMatchObject({ rings: 0, gone: false });
+    const logo = openingAt(1.6, 900);
+    expect(logo.disc).toBeGreaterThan(100);
+    expect(logo).toMatchObject({ rings: 1, gone: false });
+    expect(logo.ringsOff).toBeCloseTo(0);
+    const full = openingAt(POUR - 0.001, 900);
+    expect(full.disc - full.ringsOff).toBeGreaterThan(900);
+    expect(openingAt(POUR, 900)).toMatchObject({ gone: true, drained: 0 });
+    expect(openingAt(OPENING_END, 900).drained).toBe(1);
+  });
+  it("starts the flood above the window and ends it below, strands and all", () => {
+    for (const height of [620, 1080, 2160]) {
+      expect(floodAt(0, height).edge).toBeLessThan(-100);
+      const end = floodAt(1, height);
+      expect(end.edge - end.strands).toBeGreaterThan(height);
+    }
   });
 });
 

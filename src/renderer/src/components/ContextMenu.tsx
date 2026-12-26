@@ -12,10 +12,12 @@ interface PanelProps {
   y: number;
   /** place the panel's right edge at x (submenus that would overflow) */
   alignRight?: boolean;
+  /** place its bottom at y */
+  up?: boolean;
   onDone: () => void;
 }
 
-function MenuPanel({ entries, x, y, alignRight, onDone }: PanelProps) {
+function MenuPanel({ entries, x, y, alignRight, up, onDone }: PanelProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   const [sub, setSub] = useState<{ index: number; x: number; y: number; alignRight: boolean } | null>(null);
@@ -30,9 +32,9 @@ function MenuPanel({ entries, x, y, alignRight, onDone }: PanelProps) {
     let left = alignRight ? x - width : x;
     if (left + width + MARGIN > window.innerWidth) left = x - width;
     left = Math.max(MARGIN, left);
-    const top = y + height + MARGIN > window.innerHeight ? Math.max(MARGIN, window.innerHeight - height - MARGIN) : y;
+    const top = up ? Math.max(MARGIN, y - height) : y + height + MARGIN > window.innerHeight ? Math.max(MARGIN, window.innerHeight - height - MARGIN) : y;
     setPos({ left, top });
-  }, [x, y, alignRight]);
+  }, [x, y, alignRight, up]);
 
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
@@ -69,7 +71,7 @@ function MenuPanel({ entries, x, y, alignRight, onDone }: PanelProps) {
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
         style={{ left: pos.left, top: pos.top }}
-        className="glass-menu fixed z-50 max-h-[70vh] min-w-56 max-w-72 origin-top-left overflow-y-auto rounded-[20px] p-1.5 scrollbar-none"
+        className={cn("glass-menu fixed z-50 max-h-[70vh] min-w-56 max-w-80", up ? "origin-bottom-right" : "origin-top-left", "overflow-y-auto rounded-[20px] p-1.5 scrollbar-none")}
       >
         {entries.map((entry, index) => {
           if (entry === "divider") return <div key={`divider-${index}`} className="mx-3 my-1 h-px bg-line" />;
@@ -100,6 +102,7 @@ function MenuPanel({ entries, x, y, alignRight, onDone }: PanelProps) {
             >
               {Icon ? <Icon className={cn("size-4 shrink-0", entry.danger ? "text-bad" : "text-ink-2")} strokeWidth={1.9} /> : <span className="size-4 shrink-0" />}
               <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+              {entry.state && <span className="shrink-0 pl-3 font-medium text-ink-3">{entry.state}</span>}
               {entry.submenu && <ChevronRight className="size-4 text-ink-3" />}
             </button>
           );
@@ -126,5 +129,5 @@ export function ContextMenu() {
     };
   }, [menu, close]);
 
-  return <AnimatePresence>{menu && <MenuPanel key={`${menu.x},${menu.y}`} entries={menu.entries} x={menu.x} y={menu.y} onDone={close} />}</AnimatePresence>;
+  return <AnimatePresence>{menu && <MenuPanel key={`${menu.x},${menu.y}`} entries={menu.entries} x={menu.x} y={menu.y} up={menu.up} alignRight={menu.up} onDone={close} />}</AnimatePresence>;
 }

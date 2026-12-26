@@ -13,7 +13,7 @@ import { openMenu } from "@/ui/menu";
 import { useView } from "@/ui/view";
 import { artAt } from "@/lib/art";
 import { cn } from "@/lib/cn";
-import { COVER_SPOT } from "@/visuals/metal/LiquidLayer";
+import { COVER_SPOT } from "@/visuals/liquid/LiquidLayer";
 
 // The left of the full-screen player: the cover, which grows out of the player bar's and shrinks back into it,
 // the song's name, and (with Song details on) four readings about how it sounds and how you listen to it.
@@ -82,7 +82,7 @@ export function SongName({ track }: { track: Track }) {
   const long = track.title.length > 26;
   return (
     <div className="tile flex flex-col justify-center overflow-hidden px-6" style={{ height: SONG_H }}>
-      <h2 key={track.id} title={track.title} className={cn("truncate pb-[0.08em] font-display font-bold leading-[1.1] tracking-[-0.04em]", long ? "text-[25px]" : "text-[32px]")}>
+      <h2 key={track.id} title={track.title} className={cn("lit -mt-[0.16em] truncate pb-[0.1em] pt-[0.16em] font-display font-bold leading-[1.12] tracking-[-0.04em]", long ? "text-[25px]" : "text-[32px]")}>
         {track.title}
       </h2>
       <div className="mt-1 truncate text-[15px] font-medium text-ink-2">
@@ -107,14 +107,18 @@ export function SongName({ track }: { track: Track }) {
 /** "+2.1" or "−4.0" */
 export const signed = (db: number) => `${db > 0 ? "+" : db < 0 ? "−" : ""}${Math.abs(db).toFixed(1)}`;
 
-function Reading({ value, unit, name, title }: { value: string; unit?: string; name: string; title?: string }) {
+/** `more` is said after the name where there's room for it */
+function Reading({ value, unit, name, more, title }: { value: string; unit?: string; name: string; more?: string; title?: string }) {
   return (
-    <Tile label={name} className="flex flex-1 flex-col justify-center px-4">
-      <span title={title} className="truncate font-display text-[20px] font-semibold leading-tight tracking-[-0.03em] tabular-nums">
+    <Tile label={more ? `${name}, ${more}` : name} className="flex flex-1 flex-col justify-center px-3 @min-[520px]:px-4">
+      <span title={title} className="truncate font-display text-[17px] font-semibold leading-tight tracking-[-0.03em] tabular-nums @min-[520px]:text-[20px]">
         {value}
-        {unit && <small className="ml-1 text-[12.5px] font-medium tracking-normal text-ink-2">{unit}</small>}
+        {unit && <small className="ml-1 text-[11.5px] font-medium tracking-normal text-ink-2 @min-[520px]:text-[12.5px]">{unit}</small>}
       </span>
-      <span className="mt-0.5 truncate text-[12px] font-medium text-ink-2">{name}</span>
+      <span className="mt-0.5 truncate text-[12px] font-medium text-ink-2">
+        {name}
+        {more && <span className="hidden @min-[520px]:inline">, {more}</span>}
+      </span>
     </Tile>
   );
 }
@@ -132,16 +136,18 @@ export function Readings({ track }: { track: Track }) {
   const levelled = useSettings((s) => !s.pureSound && s.levelling);
   const kHz = quality && quality !== "local" && quality.sampleRate > 0 ? Number((quality.sampleRate / 1000).toFixed(1)) : null;
   return (
-    <div className="flex gap-2" style={{ height: READINGS_H }}>
-      <Reading
-        value={rate ? `${Math.round(rate.rate * 100)}` : rate === null ? "New" : "…"}
-        unit={rate ? "%" : undefined}
-        name="Finished"
-        title={rate ? `${rate.finished} of the ${rate.plays} times you played it` : undefined}
-      />
-      <LiveBass />
-      {loudness !== null && <Reading value={signed(loudness)} unit="dB" name={levelled ? "Loudness, levelled" : "Loudness"} title="How loud the song is mastered, against YouTube's reference level" />}
-      <Reading value={quality === "local" ? "Your file" : quality ? String(quality.kbps) : "…"} unit={quality && quality !== "local" ? "kbps" : undefined} name={quality && quality !== "local" ? `${codecName(quality)}${kHz ? `, ${kHz} kHz` : ""}` : "Stream"} />
+    <div className="@container">
+      <div className="flex gap-2" style={{ height: READINGS_H }}>
+        <Reading
+          value={rate ? `${Math.round(rate.rate * 100)}` : rate === null ? "New" : "…"}
+          unit={rate ? "%" : undefined}
+          name="Finished"
+          title={rate ? `${rate.finished} of the ${rate.plays} times you played it` : undefined}
+        />
+        <LiveBass />
+        {loudness !== null && <Reading value={signed(loudness)} unit="dB" name="Loudness" more={levelled ? "levelled" : undefined} title="How loud the song is mastered, against YouTube's reference level" />}
+        <Reading value={quality === "local" ? "Your file" : quality ? String(quality.kbps) : "…"} unit={quality && quality !== "local" ? "kbps" : undefined} name={quality && quality !== "local" ? codecName(quality) : "Stream"} more={kHz ? `${kHz} kHz` : undefined} />
+      </div>
     </div>
   );
 }

@@ -38,7 +38,7 @@ function playlistLine(p: SyncedPlaylistInfo): string {
 }
 
 const pill = "glass-control pressable inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium hover:brightness-125 disabled:opacity-60";
-const accentPill = "pressable inline-flex items-center gap-1.5 rounded-full chrome px-4 py-1.5 text-[13px] font-semibold hover:brightness-105 disabled:opacity-70";
+const accentPill = "pressable inline-flex items-center gap-1.5 rounded-full molten px-4 py-1.5 text-[13px] font-semibold hover:brightness-105 disabled:opacity-70";
 
 function Way({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
@@ -57,6 +57,15 @@ function Way({ icon, title, children }: { icon: ReactNode; title: string; childr
  * (none built in, none of the person's own) its playlists come over by import instead
  */
 function SpotifyByImport({ connected }: { connected: boolean }) {
+  // a connection that stopped working says why at once; otherwise the button beside it is enough to go on
+  const [open, setOpen] = useState(connected);
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="ml-14 mt-2 text-[13px] font-semibold text-ink-2 hover:text-ink hover:underline hover:underline-offset-2">
+        How does that work?
+      </button>
+    );
+  }
   return (
     <div className="ml-14 mt-3 rounded-[14px] bg-white/[0.06] px-4 py-3.5 text-[12.5px] leading-relaxed text-ink-2">
       <p>

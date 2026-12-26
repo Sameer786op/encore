@@ -1,8 +1,8 @@
 import { MEDIA_SCHEME } from "@shared/types";
 import { artAt } from "@/lib/art";
 
-// The covers as the GPU sees them: one stack of square pictures, a layer each. There are more covers than layers, so
-// the ones not looked at for longest make way.
+// The covers as the GPU sees them: one stack of square pictures, a layer each, for the cover that stands there and the
+// ones still sinking behind it. The one not looked at for longest makes way.
 
 /** what a cover shows: a picture from the web or a file, or something drawn here (a mix, a playlist's four covers) */
 export interface Art {
@@ -13,10 +13,10 @@ export interface Art {
 
 export const artKey = (art: Art) => art.draw?.key ?? art.src ?? "";
 
-const LAYERS = 40;
+const LAYERS = 8;
 const SIDE = 512;
 const BIG = 1024;
-/** pictures handed to the GPU in one frame, so a new shelf doesn't hold a frame up */
+/** pictures handed to the GPU in one frame, so they don't hold it up */
 const A_FRAME = 2;
 
 /** a picture a canvas may read: local ones as they are, web ones through our own address */

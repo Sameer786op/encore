@@ -3,10 +3,12 @@ import { motion } from "motion/react";
 import { Clock3, LoaderCircle, Play, RefreshCw, Search, SearchX, X } from "lucide-react";
 import type { LyricMatch, LyricWord, SearchResults, SearchTab } from "@shared/types";
 import { Artwork } from "@/components/Artwork";
-import { AlbumCard, ArtistCard, CardGrid, CardRow, RemotePlaylistCard, TrackCard } from "@/components/Cards";
-import { EmptyState, SectionTitle, SPRING } from "@/components/common";
+import { AlbumCard, ArtistCard, CardGrid, CardRow, CardSkeletonRow, RemotePlaylistCard, TrackCard, WorldRow } from "@/components/Cards";
+import { EmptyState, PageTitle, SectionTitle, SPRING } from "@/components/common";
 import { Label } from "@/components/home/Tile";
+import { SearchBox } from "@/components/TopBar";
 import { TrackList } from "@/components/TrackList";
+import { useHomeFeed } from "@/feed/homeSections";
 import { navigate } from "@/nav/store";
 import { usePlayer } from "@/player/store";
 import { useSearch } from "@/search/store";
@@ -49,7 +51,7 @@ function TopResult({ results }: { results: SearchResults }) {
         <div className="mt-1.5 line-clamp-2 pb-[0.06em] font-display text-[26px] font-bold leading-[1.04] tracking-[-0.04em] @3xl:text-[34px]">{title}</div>
         {byline && <div className="mt-1 truncate text-[13.5px] text-ink-2">{byline}</div>}
       </div>
-      <div className="absolute bottom-1/2 right-5 grid size-11 translate-y-1/2 scale-90 place-items-center rounded-full chrome opacity-0 transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-100 group-hover:opacity-100 @3xl:bottom-5 @3xl:translate-y-0">
+      <div className="absolute bottom-1/2 right-5 grid size-11 translate-y-1/2 scale-90 place-items-center rounded-full molten opacity-0 transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-100 group-hover:opacity-100 @3xl:bottom-5 @3xl:translate-y-0">
         <Play className="ml-0.5 size-5" fill="currentColor" strokeWidth={0} />
       </div>
     </motion.div>
@@ -115,7 +117,7 @@ function LyricCard({ match, query }: { match: LyricMatch; query: string }) {
           </span>
         </div>
       </div>
-      <span className="pressable inline-flex h-10 shrink-0 items-center gap-2 self-end rounded-full chrome px-4 text-[13px] font-semibold transition-[scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-105">
+      <span className="pressable inline-flex h-10 shrink-0 items-center gap-2 self-end rounded-full molten px-4 text-[13px] font-semibold transition-[scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-105">
         <Play className="size-4" fill="currentColor" strokeWidth={0} />
         {from}
       </span>
@@ -201,16 +203,20 @@ function SearchSkeleton() {
   );
 }
 
+/** what others are playing, while you make up your mind */
+function Popular() {
+  const { sections } = useHomeFeed();
+  return <>{sections ? sections.slice(0, 3).map((section) => <WorldRow key={section.title} section={section} />) : <CardSkeletonRow />}</>;
+}
+
 function RecentSearches() {
   const recent = useSearch((s) => s.recent);
   const submit = useSearch((s) => s.submit);
   const forget = useSearch((s) => s.forgetRecent);
   const clear = useSearch((s) => s.clearRecent);
-  if (recent.length === 0) {
-    return <EmptyState icon={<SearchX className="size-7" />} title="Find something to play" body="Search YouTube Music's whole catalog: songs, albums, artists and live versions. No ads, no account." />;
-  }
+  if (recent.length === 0) return null;
   return (
-    <section className="max-w-2xl">
+    <section className="mb-9 max-w-2xl">
       <SectionTitle
         action={
           <button onClick={clear} className="pressable rounded-full px-2.5 py-1 text-[13px] font-semibold text-accent-ink hover:bg-accent/10">
@@ -221,7 +227,7 @@ function RecentSearches() {
         Recent searches
       </SectionTitle>
       <div className="flex flex-col">
-        {recent.map((q) => (
+        {recent.slice(0, 5).map((q) => (
           <div key={q} className="group flex items-center gap-3 rounded-[14px] px-3 py-2 transition-colors duration-200 hover:bg-[var(--row-hover)]">
             <Clock3 className="size-4 text-ink-3" />
             <button onClick={() => submit(q)} className="min-w-0 flex-1 truncate text-left text-[14px]">
@@ -246,7 +252,7 @@ const TABS: { value: SearchTab; label: string }[] = [
   { value: "playlists", label: "Playlists" },
 ];
 
-/** All, Songs, Videos… the chrome pill slides to the one picked */
+/** All, Songs, Videos… the molten pill slides to the one picked */
 function SearchTabs() {
   const tab = useSearch((s) => s.tab);
   const setTab = useSearch((s) => s.setTab);
@@ -260,14 +266,14 @@ function SearchTabs() {
           onClick={() => setTab(t.value)}
           className={cn(
             "pressable relative h-8 rounded-full px-4 text-[13px] font-semibold transition-[color,filter] duration-200",
-            tab === t.value ? "text-[#0a0b0e]" : "glass-control text-ink hover:brightness-125",
+            tab === t.value ? "text-on-lava" : "glass-control text-ink hover:brightness-125",
           )}
         >
           {tab === t.value && (
             <motion.span
               layoutId="search-tab"
               transition={{ type: "spring", stiffness: 520, damping: 40 }}
-              className="absolute inset-0 rounded-full chrome"
+              className="absolute inset-0 rounded-full molten"
             />
           )}
           <span className="relative">{t.label}</span>
@@ -522,8 +528,17 @@ export function SearchPage() {
   const hasAnything = results && (results.tracks.length || results.albums.length || results.artists.length || results.videos.length || results.playlists.length);
 
   return (
-    <div className="@container px-6 pb-10 pt-[68px]">
-      {!query.trim() && <RecentSearches />}
+    <div className="@container px-9 pb-10 pt-[84px]">
+      <PageTitle title="Search" className="mb-5" />
+      <div className="relative z-10 mb-7">
+        <SearchBox />
+      </div>
+      {!query.trim() && (
+        <>
+          <RecentSearches />
+          <Popular />
+        </>
+      )}
 
       {query.trim() && loading && !results && <SearchSkeleton />}
 

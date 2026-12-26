@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { ExternalLink, LoaderCircle, LogOut, Settings, UserRound, X } from "lucide-react";
+import { ExternalLink, LoaderCircle, LogOut, UserRound, X } from "lucide-react";
 import { signIn, useProfile } from "@/accounts/profile";
-import { navigate } from "@/nav/store";
 import { openMenu } from "@/ui/menu";
 import { toast } from "@/ui/toast";
-import { useView } from "@/ui/view";
 
-// Who is signed in, at the end of the strip along the top; or the way to sign in.
+// Who is signed in, at the end of the strip along the top; or the way to sign in. Nothing else goes here: the rest of
+// what's yours is in the Library, or beside it.
 
 export function AccountChip() {
   const { available, waiting, profile } = useProfile();
@@ -41,21 +40,13 @@ export function AccountChip() {
         openMenu(e, [
           { label: profile.email ?? profile.name, icon: UserRound, disabled: true },
           "divider",
-          {
-            label: "Settings",
-            icon: Settings,
-            onSelect: () => {
-              useView.getState().closeFullscreen();
-              navigate({ name: "settings" });
-            },
-          },
           { label: "Sign out", icon: LogOut, onSelect: () => void window.encore.profile.signOut().then(() => toast("You're signed out. Your music is still here.")) },
         ])
       }
       aria-label={`Signed in as ${profile.name}`}
       aria-haspopup="menu"
       title={profile.name}
-      className="chrome pressable no-drag grid size-[38px] shrink-0 place-items-center overflow-hidden rounded-full p-[2px]"
+      className="molten pressable no-drag grid size-[38px] shrink-0 place-items-center overflow-hidden rounded-full p-[2px]"
     >
       {profile.photo && broken !== profile.photo ? (
         <img src={profile.photo} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => setBroken(profile.photo!)} className="size-full rounded-full object-cover" />

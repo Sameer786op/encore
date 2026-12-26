@@ -13,8 +13,8 @@ describe("edge light colours", () => {
     expect(hexToRgb("pink")).toBeNull();
   });
 
-  it("starts as neon pink and purple", () => {
-    expect(DEFAULT_SETTINGS.edgeLight.enabled).toBe(true);
+  it("waits to be switched on, and is neon pink and purple then", () => {
+    expect(DEFAULT_SETTINGS.edgeLight.enabled).toBe(false);
     const look = edgeLook(DEFAULT_SETTINGS.edgeLight, []);
     expect(look.rainbow).toBe(false);
     expect(look.colors).toEqual(EDGE_PRESETS[0].colors.map(hexToRgb));

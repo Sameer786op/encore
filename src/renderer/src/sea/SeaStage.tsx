@@ -4,35 +4,37 @@ import { useNav } from "@/nav/store";
 import { useCurrentTrack, usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
 import { seaFailed } from "@/ui/appearance";
-import { openMenu } from "@/ui/menu";
 import { useView } from "@/ui/view";
+import { useWindowSize } from "@/ui/windowSize";
+import { cn } from "@/lib/cn";
 import { artAt } from "@/lib/art";
 import { bassMeter } from "@/visuals/gl";
-import { useLiquid } from "@/visuals/metal/LiquidLayer";
-import { metalLook, onMetal, type Colour } from "@/visuals/metal/painter";
+import { useLiquid } from "@/visuals/liquid/LiquidLayer";
+import { liquidLook, onLiquid, type Colour } from "@/visuals/liquid/painter";
 import { forGlow } from "@/visuals/palette";
 import { usePalette } from "@/visuals/usePalette";
 import { songArt } from "./art";
 import { BeatFinder } from "./beat";
-import { songKey, type SeaItem, type Shelf } from "./shelves";
-import { sea, toFront, useSea } from "./store";
-import { World } from "./world";
+import { heroHeight, sea, useSea } from "./store";
+import { World, type Thing } from "./world";
 
-// The canvas behind the whole app, and its clock. It draws as often as there's something to see: at the screen's own
-// rate while anything moves, 60 times a second while music plays on Home, half that behind a page or when another
-// app is in front, and not at all once the music has stopped and the metal has come to rest.
+// The canvas of the lava lake behind the whole app, and its clock. It's in sight at the top of Home, in the full-screen player and behind
+// the welcome screen, and isn't drawn anywhere else. It draws as often as there's something to see: at the screen's own
+// rate while anything moves, 60 times a second while music plays on Home, half that when another app is in front, and
+// not at all once the music has stopped and the lava has come to rest.
 
-/** the player's height with its gaps, and the queue's width with its own (styles.css, QueuePanel) */
-const DOCK = 100;
+/** the queue's width with its gaps (QueuePanel) */
 export const QUEUE_SPACE = 352 + 20;
-/** the wheel's turn that moves the shelf one cover along */
-const WHEEL = 70;
-/** a drag this long moves the shelf one cover along */
-const DRAG = 92;
+/** how far the lake takes to fade into Home's rows */
+const SHORE = 34;
 /** while the welcome screen waits for a sign-in, a ring runs out over the sea this often */
 const WAITING_MS = 1900;
-/** this long after you last moved the shelf, the song that's playing comes back to the front */
-const COME_BACK_MS = 9000;
+
+/** whether any of it can be seen */
+function inSight(): boolean {
+  if (useView.getState().fullscreen || useDoor.getState().door !== "shut") return true;
+  return useNav.getState().route.name === "home" && !useSea.getState().under;
+}
 
 const room = (c: number[] | undefined): Colour => (c ? [(c[0] / 255) ** 1.4, (c[1] / 255) ** 1.4, (c[2] / 255) ** 1.4] : [0.1, 0.11, 0.14]);
 
@@ -61,17 +63,30 @@ function useWorld(canvas: RefObject<HTMLCanvasElement | null>): { clock: RefObje
     let slow = 0;
 
     const measure = () => {
-      const { queueOpen } = usePlayer.getState();
       const dpr = window.devicePixelRatio || 1;
       const scale = Math.min(lighter.current ? Math.min(dpr, 1) * 0.8 : Math.min(dpr, 2), 2560 / window.innerWidth) * sharp;
-      world.resize(window.innerWidth, window.innerHeight, scale, DOCK, queueOpen && !useView.getState().fullscreen && useNav.getState().route.name === "home" ? QUEUE_SPACE : 0);
+      world.resize(window.innerWidth, window.innerHeight, scale);
       wake();
     };
+    const fail = (error: unknown) => {
+      console.warn("No lake on this computer:", error);
+      cancelAnimationFrame(frame);
+      frame = 0;
+      useSea.setState({ on: false });
+      seaFailed();
+    };
     const tick = (now: number) => {
+      if (!inSight()) return void (frame = 0);
       frame = requestAnimationFrame(tick);
+      try {
+        // the graphics card is still getting it ready
+        if (!world.ready) return;
+      } catch (error) {
+        return fail(error);
+      }
       const since = now - last;
       const playing = usePlayer.getState().status === "playing" && !still.matches;
-      const front = useSea.getState().spots.length === 0 && !useView.getState().fullscreen && useNav.getState().route.name === "home";
+      const front = !useView.getState().fullscreen;
       const busy = now - pointerAt < 900 || !world.calm;
       // a little under the target, so a 60 Hz screen never misses every other frame
       const rate = busy && !lighter.current ? 1000 : lighter.current ? 34 : front && focused ? 64 : 34;
@@ -102,17 +117,14 @@ function useWorld(canvas: RefObject<HTMLCanvasElement | null>): { clock: RefObje
       }
     };
     const wake = () => {
-      if (frame || document.hidden) return;
+      if (frame || document.hidden || !inSight()) return;
       last = drew = performance.now();
       frame = requestAnimationFrame(tick);
     };
     try {
       world = new World(el, wake);
     } catch (error) {
-      console.warn("No sea on this computer:", error);
-      useSea.setState({ on: false });
-      seaFailed();
-      return;
+      return void fail(error);
     }
     sea.world = world;
     clock.current = {
@@ -124,9 +136,9 @@ function useWorld(canvas: RefObject<HTMLCanvasElement | null>): { clock: RefObje
     };
     if (useLiquid.getState().poured) world.rise();
     const look = () => {
-      const { tint, light: silver } = metalLook();
+      const { lava, page, light: day } = liquidLook();
       const { background, wallpaper } = useSettings.getState();
-      world.look = { ...world.look, tint, light: silver, clear: background === "artwork" || (background === "wallpaper" && !!wallpaper.url) };
+      world.look = { lava, page, light: day, clear: background === "artwork" || (background === "wallpaper" && !!wallpaper.url) };
       wake();
     };
     look();
@@ -150,17 +162,17 @@ function useWorld(canvas: RefObject<HTMLCanvasElement | null>): { clock: RefObje
     document.addEventListener("visibilitychange", onHide);
     el.addEventListener("webglcontextlost", lost);
     const stops = [
-      onMetal(look),
+      onLiquid(look),
       useSettings.subscribe((s, before) => {
         if (s.background !== before.background || s.wallpaper !== before.wallpaper) look();
         if (s.sea !== before.sea) setTimeout(measure, 0);
       }),
       usePlayer.subscribe((s, before) => {
         if (s.status !== before.status) wake();
-        if (s.queueOpen !== before.queueOpen) measure();
       }),
       useView.subscribe(measure),
       useNav.subscribe(measure),
+      useSea.subscribe(wake),
       useLiquid.subscribe((s) => {
         if (!s.poured) return;
         world.rise();
@@ -182,57 +194,32 @@ function useWorld(canvas: RefObject<HTMLCanvasElement | null>): { clock: RefObje
   return { clock, ready };
 }
 
-/** what a click on a cover does: a song plays, anything else comes to the front, and there it opens */
-export function pickCover(shelf: Shelf, index: number, playing: string | null): void {
-  const item = shelf.items[index];
-  if (!item) return;
-  const { front } = useSea.getState();
-  const inFront = (front[shelf.id] ?? shelf.start) === index;
-  toFront(shelf.id, index);
-  if (item.track) {
-    if (item.track.id === playing) {
-      if (inFront) item.open?.();
-    } else item.play?.();
-  } else if (inFront) item.open?.();
-}
-
-export function SeaStage({ shelf, home }: { shelf: Shelf | undefined; home: boolean }) {
+export function SeaStage() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { clock, ready } = useWorld(canvas);
-  const track = useCurrentTrack();
+  const offer = useSea((s) => s.offer);
+  const track = useCurrentTrack() ?? offer;
   const fullscreen = useView((s) => s.fullscreen);
-  const shelfId = shelf?.id ?? "";
-  const front = useSea((s) => s.front[shelfId]) ?? shelf?.start ?? 0;
   const spot = useSea((s) => s.spots[s.spots.length - 1]?.spot ?? null);
   const singing = usePlayer((s) => !!s.karaoke) && fullscreen;
-  const live = home && !fullscreen;
-  const shown = useRef("");
-  const hand = useRef<{ x: number; along: number; moved: boolean } | null>(null);
-  const wheel = useRef(0);
+  const { height } = useWindowSize();
+  const home = useNav((s) => s.route.name === "home");
+  const under = useSea((s) => s.under);
+  const inside = useDoor((s) => s.door === "shut");
+  const seen = fullscreen || !inside || (home && !under);
+  const hero = home && inside && !fullscreen ? heroHeight(height) : 0;
 
   // ---- what stands there ----
+  const thing: Thing | null = track ? { key: `song:${track.id}`, art: songArt(track.artwork) } : null;
   useLayoutEffect(() => {
-    const { world } = sea;
-    if (!world || !shelf) return;
-    const fresh = shown.current !== shelf.id;
-    shown.current = shelf.id;
-    world.show(shelf.items, front, fresh);
-    clock.current.wake();
-  }, [shelf, ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    sea.world?.focusOn(front);
-    clock.current.wake();
-  }, [front, clock, ready]);
-  const item: SeaItem | null = track ? { key: songKey(track), title: track.title, sub: "", art: songArt(track.artwork) } : null;
-  useLayoutEffect(() => {
-    sea.world?.play(item, item?.key ?? "");
+    sea.world?.play(thing, thing?.key ?? "");
     clock.current.wake();
   }, [track?.id, track?.artwork, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     // karaoke has no cover, though a page underneath may still be keeping a place for it
-    sea.world?.alone(live ? null : singing ? "nobody" : (spot ?? "nobody"));
+    sea.world?.stand(singing ? null : spot);
     clock.current.wake();
-  }, [live, spot, singing, clock, ready]);
+  }, [spot, singing, clock, ready]);
 
   // the welcome screen has the giant letters to itself
   const says = useDoor((s) => (s.door === "open" ? s.says : ""));
@@ -252,8 +239,8 @@ export function SeaStage({ shelf, home }: { shelf: Shelf | undefined; home: bool
     return () => clearInterval(timer);
   }, [waiting, clock, ready]);
 
-  // the light in the room: the cover in front, or the song that plays while a page is open
-  const lit = live ? (shelf?.items[front]?.art.src ?? track?.artwork) : track?.artwork;
+  // the light in the room is the playing cover's
+  const lit = track?.artwork;
   const palette = usePalette(lit ? artAt(lit, 180) : undefined);
   useEffect(() => {
     const [a, b] = lit ? forGlow(palette, 2) : [];
@@ -261,101 +248,26 @@ export function SeaStage({ shelf, home }: { shelf: Shelf | undefined; home: bool
     clock.current.wake();
   }, [palette, lit, clock, ready]);
 
-  // the song that plays comes back to the front, unless you're looking along the shelf
-  const playingAt = shelf?.id === "playing" ? shelf.start : -1;
+  // the camera leans a little after the pointer
   useEffect(() => {
-    if (playingAt < 0) return;
-    const wait = COME_BACK_MS - (performance.now() - useSea.getState().movedAt);
-    if (wait <= 0) return toFront("playing", playingAt, false);
-    const timer = setTimeout(() => toFront("playing", playingAt, false), wait);
-    return () => clearTimeout(timer);
-  }, [playingAt, front, track?.id]);
-
-  // ---- your hands ----
-  useEffect(() => {
-    const el = canvas.current;
-    if (!el || !shelf) return;
-    const count = shelf.items.length;
-    const to = (index: number) => toFront(shelf.id, Math.max(0, Math.min(count - 1, index)));
-    const now = () => useSea.getState().front[shelf.id] ?? shelf.start;
     const move = (e: PointerEvent) => {
-      const { world } = sea;
-      if (!world) return;
-      world.sway((e.clientX / window.innerWidth - 0.5) * 2, -(e.clientY / window.innerHeight - 0.5) * 2);
-      clock.current.pointer();
-      if (!live) return;
-      const h = hand.current;
-      if (h) {
-        const by = e.clientX - h.x;
-        if (Math.abs(by) > 6) h.moved = true;
-        if (h.moved) world.drag(h.along - by / DRAG);
-        return;
-      }
-      const over = e.target === el ? world.hit(e.clientX, e.clientY) : -1;
-      world.hover = over;
-      if (over !== useSea.getState().hover) useSea.setState({ hover: over });
-      el.style.cursor = over >= 0 ? "pointer" : "";
-    };
-    const down = (e: PointerEvent) => {
-      if (!live || e.button !== 0) return;
-      hand.current = { x: e.clientX, along: sea.world?.along ?? now(), moved: false };
-      el.setPointerCapture(e.pointerId);
-    };
-    const up = (e: PointerEvent) => {
-      const h = hand.current;
-      hand.current = null;
-      if (!h || !sea.world) return;
-      if (h.moved) {
-        const at = Math.round(h.along - (e.clientX - h.x) / DRAG);
-        const index = Math.max(0, Math.min(count - 1, at));
-        // the same cover again isn't a change, but the shelf still has to settle back on it
-        sea.world.focusOn(index);
-        return to(index);
-      }
-      const over = sea.world.hit(e.clientX, e.clientY);
-      if (over >= 0) pickCover(shelf, over, usePlayer.getState().queue.items[usePlayer.getState().queue.index]?.track.id ?? null);
-    };
-    const gone = () => {
-      hand.current = null;
-      sea.world?.focusOn(now());
-    };
-    const leave = () => {
-      if (sea.world) sea.world.hover = -1;
-      useSea.setState({ hover: -1 });
-      sea.world?.sway(0, 0);
-    };
-    const turn = (e: WheelEvent) => {
-      if (!live) return;
-      e.preventDefault();
-      wheel.current += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / WHEEL;
-      const by = Math.trunc(wheel.current);
-      if (!by) return;
-      wheel.current -= by;
-      to(now() + Math.max(-3, Math.min(3, by)));
+      sea.world?.sway((e.clientX / window.innerWidth - 0.5) * 2, -(e.clientY / window.innerHeight - 0.5) * 2);
       clock.current.pointer();
     };
-    const menu = (e: MouseEvent) => {
-      const over = live ? (sea.world?.hit(e.clientX, e.clientY) ?? -1) : -1;
-      const entries = shelf.items[over]?.menu?.();
-      if (entries) openMenu(e as unknown as React.MouseEvent, entries);
-    };
+    const leave = () => sea.world?.sway(0, 0);
     window.addEventListener("pointermove", move);
     document.documentElement.addEventListener("pointerleave", leave);
-    el.addEventListener("pointerdown", down);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", gone);
-    el.addEventListener("wheel", turn, { passive: false });
-    el.addEventListener("contextmenu", menu);
     return () => {
       window.removeEventListener("pointermove", move);
       document.documentElement.removeEventListener("pointerleave", leave);
-      el.removeEventListener("pointerdown", down);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", gone);
-      el.removeEventListener("wheel", turn);
-      el.removeEventListener("contextmenu", menu);
     };
-  }, [shelf, live, clock]);
+  }, [clock]);
 
-  return <canvas ref={canvas} aria-hidden data-no-flight data-sea className="absolute inset-0 size-full" />;
+  // on Home it's the top of the page, and fades into the plain ground the rows lie on
+  useLayoutEffect(() => {
+    if (sea.world) sea.world.clip = hero;
+    clock.current.wake();
+  }, [hero, clock, ready]);
+
+  return <canvas ref={canvas} aria-hidden data-sea className={cn("absolute inset-0 size-full", !seen && "invisible")} style={{ maskImage: hero ? `linear-gradient(#000 ${hero - SHORE}px, transparent ${hero}px)` : undefined }} />;
 }

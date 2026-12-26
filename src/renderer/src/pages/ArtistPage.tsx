@@ -74,7 +74,7 @@ export function ArtistPage({ id }: { id: string }) {
         {/* a floor for the name: dark, or milk in the light theme */}
         <div className="absolute inset-0 bg-[linear-gradient(180deg,rgb(var(--backdrop-tint)/0.35),transparent_24%,transparent_40%,rgb(var(--backdrop-tint)/0.72)_78%)]" />
       </div>
-      <div className="relative -mt-[150px] px-6">
+      <div className="relative -mt-[150px] px-9">
         {artist && (
           <BlurTitle
             text={artist.name}
@@ -84,7 +84,7 @@ export function ArtistPage({ id }: { id: string }) {
       </div>
 
       {artist && (
-        <div className="relative px-6 pb-10">
+        <div className="relative px-9 pb-10">
           <div className="mt-5 flex items-center gap-2.5">
             {tracks.length > 0 && <BigPlayButton playing={playing} loading={loading} onClick={play} label={`Play ${artist.name}`} />}
             {tracks.length > 0 && (

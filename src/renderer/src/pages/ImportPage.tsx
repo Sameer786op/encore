@@ -237,7 +237,7 @@ function Checkbox({ checked, onChange, label }: { checked: boolean; onChange: (v
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={cn("grid size-5 shrink-0 place-items-center rounded-md border transition-colors", checked ? "border-accent chrome" : "border-white/25")}
+      className={cn("grid size-5 shrink-0 place-items-center rounded-md border transition-colors", checked ? "border-accent molten" : "border-white/25")}
     >
       {checked && <Check className="size-3.5" strokeWidth={3} />}
     </button>
@@ -346,7 +346,7 @@ function ExportChooser({ summary, onClose }: { summary: ExportSummary; onClose: 
           <button
             onClick={apply}
             disabled={busy || (!history && chosen.size === 0)}
-            className="inline-flex items-center gap-2 pressable rounded-full chrome px-5 py-2.5 text-[13.5px] font-semibold hover:brightness-105 disabled:opacity-40"
+            className="inline-flex items-center gap-2 pressable rounded-full molten px-5 py-2.5 text-[13.5px] font-semibold hover:brightness-105 disabled:opacity-40"
           >
             {busy && <LoaderCircle className="size-4 animate-spin" />}
             Import
@@ -409,7 +409,7 @@ export function JobCard({ job }: { job: ImportJob }) {
           Open
         </button>
       ) : (
-        <button onClick={() => navigate({ name: "import-job", id: job.id })} className="pressable rounded-full chrome px-4 py-1.5 text-[13px] font-semibold hover:brightness-105">
+        <button onClick={() => navigate({ name: "import-job", id: job.id })} className="pressable rounded-full molten px-4 py-1.5 text-[13px] font-semibold hover:brightness-105">
           {job.status === "matching" ? "View" : "Review"}
         </button>
       )}
@@ -472,8 +472,8 @@ export function ImportPage() {
   const [summary, setSummary] = useState<ExportSummary | null>(null);
 
   return (
-    <div className="@container px-6 pb-10 pt-[68px]">
-      <PageTitle title="Bring your music" />
+    <div className="@container px-9 pb-10 pt-[84px]">
+      <PageTitle title="Bring in your music" />
       <p className="mt-2 max-w-2xl text-[15px] text-ink-2">
         Import playlists from a link, or everything you've listened to from your data export. To keep YouTube Music or Apple Music playlists up to date by themselves,{" "}
         {/* Connected accounts is the first thing in Settings */}

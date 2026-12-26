@@ -29,7 +29,7 @@ writeFileSync(
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Vyse Music privacy policy</title>
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#0c0506" />
     <link rel="icon" href="site/icon.png" />
     <link rel="stylesheet" href="site/page.css" />
   </head>

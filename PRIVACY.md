@@ -1,6 +1,6 @@
 # Vyse Music privacy policy
 
-*Last updated: December 25, 2026*
+*Last updated: December 27, 2026*
 
 Vyse Music is a free music player that runs on your own computer. It has no servers, no ads and no analytics. Nobody behind Vyse Music can see who you are or what you listen to.
 
@@ -21,7 +21,7 @@ Your library, playlists, liked songs, listening history, settings and anything y
 
 To work, Vyse Music asks these services for things, the same way a web browser would. They see your IP address and what was asked for, under their own privacy policies.
 
-- **YouTube Music**, to search, show artwork and lyrics, and play songs. If you connect your YouTube Music account (below), songs can also play through that account.
+- **YouTube Music**, to search, show artwork and lyrics, and play songs. If you connect your YouTube Music account (below), songs can also play through that account. Without one, Vyse Music asks as a new anonymous visitor each time it starts.
 - **YouTube's own player**, when YouTube doesn't let a song play in Vyse Music's. It's YouTube's page, in its privacy-enhanced mode, so YouTube sees what you play there, may show ads and may keep cookies, as on any website with a YouTube video. [Google's privacy policy](https://policies.google.com/privacy) and [YouTube's terms](https://www.youtube.com/t/terms) apply to it.
 - **LRCLIB** (lrclib.net), to find lyrics for the song that's playing. It is sent the song's title, artist, album and length.
 - **Playlist links you paste** from Spotify, YouTube Music or Apple Music, to read the list of songs on that public page.

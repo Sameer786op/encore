@@ -22,7 +22,8 @@ const hours = (ms: number) => ms / 3_600_000;
 /** the label under a big number, singular when the number shows as 1 */
 const one = (value: number, single: string, many: string) => (Math.round(value) === 1 ? single : many);
 
-function Stat({ label, value, format, index, lit }: { label: string; value: number; format?: (n: number) => string; index: number; lit?: boolean }) {
+/** a number counts up to itself; words, or a year, just stand there */
+function Stat({ label, value, format, index, lit }: { label: string; value: number | string; format?: (n: number) => string; index: number; lit?: boolean }) {
   return (
     <Tile index={index} className="px-5 pb-[18px] pt-5">
       {lit && (
@@ -30,7 +31,7 @@ function Stat({ label, value, format, index, lit }: { label: string; value: numb
         </>
       )}
       <div className="font-display text-[38px] font-semibold leading-none tracking-[-0.055em] tabular-nums">
-        <CountUp value={value} format={format} />
+        {typeof value === "number" ? <CountUp value={value} format={format} /> : value}
       </div>
       <div className="mt-2.5 text-[13px] font-medium text-ink-2">{label}</div>
     </Tile>
@@ -210,7 +211,7 @@ export function ListeningPage() {
   };
 
   return (
-    <div className="@container px-6 pb-10 pt-[68px]">
+    <div className="@container px-9 pb-10 pt-[84px]">
       <PageTitle title="Your listening" />
       <div className="mt-3 flex flex-wrap gap-2">
         {insights.sources.map((s) => (
@@ -234,7 +235,7 @@ export function ListeningPage() {
         )}
         <Stat label={one(totals.songs, "song", "different songs")} value={totals.songs} index={2} />
         <Stat label={one(totals.artists, "artist", "artists")} value={totals.artists} index={3} />
-        <Stat label="listening since" value={since} format={(n) => String(Math.round(n))} index={4} />
+        <Stat label="listening since" value={String(since)} index={4} />
       </div>
 
       <RewindShelf className="mt-9" />

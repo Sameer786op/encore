@@ -45,7 +45,7 @@ export function LocalFilesPage() {
 
   return (
     <div className="relative">
-      <div className="relative px-8 pb-16 pt-[72px]">
+      <div className="relative px-9 pb-16 pt-[88px]">
         <CollectionHeader
           art={<GlowCover tone="local" icon={<HardDrive className="size-1/3" strokeWidth={1.5} />} className="size-full" />}
           kind="On this computer"

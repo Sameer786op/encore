@@ -9,7 +9,7 @@ import { qrModules } from "@shared/qr";
 const BORDER = 4;
 const GROW_S = 0.75;
 
-export function QrMetal({ text, size, gone, className }: { text: string | null; size: number; gone?: boolean; className?: string }) {
+export function QrDrops({ text, size, gone, className }: { text: string | null; size: number; gone?: boolean; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const still = useReducedMotion();
   const grid = useMemo(() => (text ? qrModules(text) : null), [text]);

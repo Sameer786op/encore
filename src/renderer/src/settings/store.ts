@@ -45,9 +45,9 @@ export interface Settings {
   /** a preset id from ui/colors, or "custom" for customAccent */
   accent: string;
   customAccent: string;
-  /** the sea of liquid metal your music stands on: moving, a lighter one for slower computers, or none (Home is then a wall of covers) */
+  /** the lake of lava your music stands on: moving, a lighter one for slower computers, or none */
   sea: "full" | "light" | "off";
-  /** what fills the window behind everything: Mercury's black (or silver) with a breath of the cover, the playing cover, a picture of your own, or a plain colour */
+  /** what fills the window behind everything: the look's own dark (or light) page with a breath of the cover, the playing cover, a picture of your own, or a plain colour */
   background: "signature" | "artwork" | "wallpaper" | "plain";
   /** blur in px and dim from 0 to 1, for the artwork wash and for a wallpaper */
   artworkLook: { blur: number; dim: number };
@@ -64,7 +64,7 @@ export interface Settings {
   shortcuts: Record<string, string[]>;
   /** shortcuts that work while Vyse Music is in the background */
   globalKeys: GlobalKeysConfig;
-  /** which look these settings were last saved under; 2 is Ember & Moss, 3 is Mercury */
+  /** which look these settings were last saved under; 2 is Ember & Moss, 3 is Mercury, 5 is Lava (4 was never released) */
   lookVersion: number;
 }
 
@@ -82,8 +82,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sound: { speed: 1, keepPitch: false, reverb: 0 },
   space: DEFAULT_SPACE,
   lyricsSize: "medium",
-  songDetails: true,
-  edgeLight: { enabled: true, colors: "neon", custom: ["#ff2fd0", "#3a8bff"], speed: 50, glow: 50, pulse: true },
+  songDetails: false,
+  edgeLight: { enabled: false, colors: "neon", custom: ["#ff2fd0", "#3a8bff"], speed: 50, glow: 50, pulse: true },
   miniPlayer: { showOnMinimize: false, alwaysOnTop: true, corner: "remember" },
   discord: { enabled: false, clientId: "", showWhenPaused: false },
   releaseAlerts: true,
@@ -97,7 +97,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "dark",
   appIcon: "white",
   sea: "full",
-  accent: "mercury",
+  accent: "lava",
   customAccent: "#ff5a1f",
   background: "signature",
   artworkLook: { blur: 90, dim: 0.58 },
@@ -108,17 +108,21 @@ export const DEFAULT_SETTINGS: Settings = {
   doubleClick: "play",
   shortcuts: {},
   globalKeys: { enabled: true, keys: {} },
-  lookVersion: 3,
+  lookVersion: 5,
 };
 
-/** settings saved before Mercury move to its silver and its backdrop once; a picture of your own or a plain colour stays */
+/** settings saved before Lava move to its colour once. A colour you picked yourself under Mercury stays, and so does a
+ *  picture of your own or a plain page */
 function upgradeLook(saved: Partial<Settings>): Partial<Settings> {
-  if (Object.keys(saved).length === 0 || (saved.lookVersion ?? 1) >= 3) return saved;
+  const from = saved.lookVersion ?? 1;
+  if (Object.keys(saved).length === 0 || from >= 5) return saved;
   return {
     ...saved,
-    accent: "mercury",
-    background: saved.background === "wallpaper" || saved.background === "plain" ? saved.background : "signature",
-    lookVersion: 3,
+    // the simpler look starts without the readings; they're one click away in the full-screen player
+    songDetails: from === 4 && saved.songDetails === true,
+    accent: from >= 3 && saved.accent && saved.accent !== "mercury" ? saved.accent : "lava",
+    background: from >= 3 || saved.background === "wallpaper" || saved.background === "plain" ? (saved.background ?? "signature") : "signature",
+    lookVersion: 5,
   };
 }
 

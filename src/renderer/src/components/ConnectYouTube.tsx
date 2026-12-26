@@ -6,7 +6,7 @@ import { useAccount } from "@/accounts/store";
 import { cn } from "@/lib/cn";
 import { usePlayer } from "@/player/store";
 import { Artwork } from "./Artwork";
-import { QrMetal } from "./QrMetal";
+import { QrDrops } from "./QrDrops";
 
 // Connecting YouTube Music the way a TV does it: a QR code to point your phone at. Your phone opens Google's page
 // with the code already in it, you pick your account, and that's it. It comes up by itself when YouTube stops a song
@@ -67,7 +67,7 @@ export function ConnectYouTube({ song, official, onNotNow, close }: { song?: Tra
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const title = step === "done" ? (firstName ? `You're connected, ${firstName}.` : "You're connected.") : official ? "YouTube's player took over" : song ? "YouTube stopped this song" : "Connect YouTube Music";
+  const title = step === "done" ? (firstName ? `You're connected, ${firstName}.` : "You're connected.") : official ? "This one plays on YouTube" : song ? "YouTube stopped this song" : "Connect YouTube Music";
   return (
     <motion.div
       className="beside-tile fixed inset-0 z-40 grid place-items-center bg-black/55 moss:bg-black/25"
@@ -103,12 +103,12 @@ export function ConnectYouTube({ song, official, onNotNow, close }: { song?: Tra
           )}
           <h2 className="font-display text-[27px] font-bold leading-[1.12] tracking-[-0.04em]">{title}</h2>
           {step === "done" ? (
-            <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{song && !official ? "Trying the song again. Your playlists are on their way." : official ? "With Premium, the next song plays in Vyse Music's own player. Your playlists are on their way." : "Your playlists are on their way."}</p>
+            <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{song && !official ? "Trying the song again. Your playlists are on their way." : official ? "With Premium, songs play the usual way from the next one on. Your playlists are on their way." : "Your playlists are on their way."}</p>
           ) : (
             <>
               <p className="mt-3 text-[15px] leading-relaxed text-ink-2">
                 {official
-                  ? "YouTube stopped the song in Vyse Music's player, so its own carries on. It's free and can show ads, it plays only while it's on screen, and the equalizer and Spatial Audio can't reach it. If you have YouTube Premium, scan the code and songs play here."
+                  ? "YouTube doesn't always let other apps play whole songs for free. When it says no, the song plays in YouTube's own player instead. It's still free, but it can show ads, it plays only while it's on screen, and the equalizer and Spatial Audio can't reach it. It's often back to normal the next time you open Vyse Music. With YouTube Premium, songs play the usual way: scan the code to connect."
                   : song
                   ? "It often does that to listeners without YouTube Premium. Trying again can be enough. If you have Premium, point your phone's camera at the code, press Continue and pick that account."
                   : "Your playlists come over, and with YouTube Premium songs play through your account. Point your phone's camera at the code, press Continue and pick your account. There's nothing to type."}
@@ -116,18 +116,18 @@ export function ConnectYouTube({ song, official, onNotNow, close }: { song?: Tra
               {step === "failed" && <p className="mt-3 text-[14px] font-semibold text-bad">{account?.error ?? "Google didn't let it through. Try again."}</p>}
               <div className="mt-auto flex flex-wrap gap-2.5 pt-6">
                 {step === "failed" ? (
-                  <button onClick={() => setTries((n) => n + 1)} className={cn(pill, "chrome")}>
+                  <button onClick={() => setTries((n) => n + 1)} className={cn(pill, "molten")}>
                     Get a new code
                   </button>
                 ) : (
                   <>
                     {song && !official && (
-                      <button onClick={playAgain} className={cn(pill, "chrome")}>
+                      <button onClick={playAgain} className={cn(pill, "molten")}>
                         <Play className="size-3.5" fill="currentColor" strokeWidth={0} />
                         Try the song again
                       </button>
                     )}
-                    <button onClick={() => void window.encore.accounts.reopenSignIn("youtube")} disabled={!link} title="Sign in on this computer instead of your phone" className={cn(pill, song && !official ? "glass-control font-semibold hover:brightness-125" : "chrome", "disabled:opacity-40")}>
+                    <button onClick={() => void window.encore.accounts.reopenSignIn("youtube")} disabled={!link} title="Sign in on this computer instead of your phone" className={cn(pill, song && !official ? "glass-control font-semibold hover:brightness-125" : "molten", "disabled:opacity-40")}>
                       <ExternalLink className="size-4" />
                       Use this computer
                     </button>
@@ -154,12 +154,12 @@ export function ConnectYouTube({ song, official, onNotNow, close }: { song?: Tra
           <AnimatePresence>
             {!link && step === "waiting" && <motion.span key="getting" exit={{ opacity: 0 }} className="skeleton absolute inset-5 rounded-[18px] !bg-black/10" />}
             {step === "done" && (
-              <motion.span key="done" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 300, damping: 16, delay: 0.42 }} className="chrome absolute grid size-[132px] place-items-center rounded-full">
+              <motion.span key="done" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 300, damping: 16, delay: 0.42 }} className="molten absolute grid size-[132px] place-items-center rounded-full">
                 <Check className="size-[64px]" strokeWidth={3} />
               </motion.span>
             )}
           </AnimatePresence>
-          <QrMetal text={link?.url ?? null} size={QR} gone={step === "done"} className={step === "failed" ? "opacity-10" : undefined} />
+          <QrDrops text={link?.url ?? null} size={QR} gone={step === "done"} className={step === "failed" ? "opacity-10" : undefined} />
         </div>
       </motion.div>
     </motion.div>

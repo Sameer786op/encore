@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { GLOBAL_COMMANDS, globalKeysFor, parseCombo, type GlobalCommand, type GlobalKeyState } from "@shared/shortcuts";
-import { SEARCH_INPUT_ID } from "@/components/TopBar";
+import { goSearch } from "@/components/TopBar";
 import { useLibrary } from "@/library/store";
 import { useMoments } from "@/moments/store";
 import { navigate, useNav } from "@/nav/store";
@@ -98,13 +98,7 @@ export const COMMANDS: ShortcutCommand[] = [
     group: "Go to",
     keys: ["Ctrl+K", "Ctrl+L"],
     whileTyping: true,
-    run: () => {
-      // the search box lives in the top bar, so it is always there to focus
-      const input = document.getElementById(SEARCH_INPUT_ID) as HTMLInputElement | null;
-      input?.focus();
-      input?.select();
-      navigate({ name: "search" });
-    },
+    run: goSearch,
   },
   {
     id: "settings",

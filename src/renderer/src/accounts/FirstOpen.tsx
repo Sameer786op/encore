@@ -4,13 +4,13 @@ import { ExternalLink } from "lucide-react";
 import { GoogleMark } from "@/components/GoogleMark";
 import { Logo } from "@/components/Logo";
 import { useAtSea } from "@/sea/store";
-import { PANE } from "@/visuals/metal/LiquidLayer";
+import { PANE } from "@/visuals/liquid/LiquidLayer";
 import { goIn, NAME, useDoor } from "./door";
 import { useProfile } from "./profile";
 
-// The welcome screen. The app's name stands in giant letters on the empty sea, and under it is one choice: sign in
-// with Google, or skip. While Google's page is open rings run out over the metal; once they're in, the letters sink
-// and their own name comes up, and then the sea fills with music.
+// The welcome screen. The app's name stands in giant letters on the empty lake of lava, and under it is one choice: sign in
+// with Google, or skip. While Google's page is open rings run out over the lava; once they're in, the letters sink
+// and their own name comes up, and then the lake fills with music.
 
 const SPRING = { type: "spring", stiffness: 300, damping: 30 } as const;
 /** how long their name stands there before the music comes up */
@@ -61,7 +61,7 @@ export function FirstOpen() {
   return (
     <motion.main className="absolute inset-0 z-50" exit={{ opacity: 0, transition: { duration: 0.35 } }}>
       <div className="drag absolute inset-x-0 top-0 h-[56px]" />
-      {/* the metal darkens under the words, and shines on either side of them */}
+      {/* the lake darkens under the words, and glows on either side of them */}
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(46%_58%_at_50%_100%,var(--color-bg)_30%,transparent)] opacity-85" />
       {!atSea && (
         <div className="absolute inset-x-0 top-[max(56px,11vh)] flex flex-col items-center gap-[2vh]">
