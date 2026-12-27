@@ -11,13 +11,26 @@ function field(text: string | undefined, fallback: string): string {
   return (value.length < 2 ? `${value} ` : value).slice(0, 128);
 }
 
+/** a cover Discord can fetch itself: ours for Audius and radio stations only work inside the app, but say where they come from */
+export function publicArtwork(artwork: string | undefined): string | undefined {
+  let found = artwork;
+  const cover = /^encore-media:\/\/cover\/(audius|station)\/([^?]+)\?(.+)$/.exec(artwork ?? "");
+  if (cover) {
+    const params = new URLSearchParams(cover[3]);
+    const [, , picture, size] = cover[2].split("/");
+    const host = (params.get("h") ?? "").split(",")[0];
+    found = cover[1] === "station" ? (params.get("i") ?? undefined) : host ? `https://${host}/content/${picture}/${size}.jpg` : undefined;
+  }
+  return found?.startsWith("https://") && found.length <= 256 ? found : undefined;
+}
+
 /** the "Listening to" activity for the song that's playing, or null to clear it */
 export function buildActivity(state: NowPlaying, options: { showWhenPaused: boolean }, now = Date.now()): Record<string, unknown> | null {
   const track = state.track;
   if (!track) return null;
   if (!state.playing && !options.showWhenPaused) return null;
 
-  const artwork = track.artwork?.startsWith("https://") && track.artwork.length <= 256 ? track.artwork : undefined;
+  const artwork = publicArtwork(track.artwork);
   const artists = field(track.artists.map((a) => a.name).join(", "), "Unknown artist");
   const activity: Record<string, unknown> = {
     type: LISTENING,
@@ -41,6 +54,8 @@ export function buildActivity(state: NowPlaying, options: { showWhenPaused: bool
   }
   if (track.source === "youtube") {
     activity.buttons = [{ label: "Listen on YouTube Music", url: `https://music.youtube.com/watch?v=${encodeURIComponent(track.sourceId)}` }];
+  } else if (track.source === "audius" && track.link?.startsWith("https://audius.co/")) {
+    activity.buttons = [{ label: "Listen on Audius", url: track.link.slice(0, 512) }];
   }
   return activity;
 }
@@ -52,5 +67,6 @@ export function presenceKey(state: NowPlaying, now = Date.now()): string {
   const position = state.playing ? state.position + ((now - state.at) / 1000) * rate : state.position;
   // the start time, to the nearest few seconds, catches seeks without reacting to drift
   const start = state.playing ? Math.round((now / 1000 - position / rate) / 3) : "paused";
-  return `${state.track.id}|${state.playing}|${start}|${state.jam === true}`;
+  // a station goes on to its next song without becoming another track
+  return `${state.track.id}|${state.track.title}|${state.playing}|${start}|${state.jam === true}`;
 }

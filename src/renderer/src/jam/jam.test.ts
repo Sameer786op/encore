@@ -52,10 +52,32 @@ describe("Jam messages", () => {
     expect(cleanTrack(sent)).toEqual(song(1));
   });
 
+  it("shares a song on Audius without saying where its cover was found", () => {
+    const cover = "encore-media://cover/audius/tracks/NlV7dpp/01JB0V3ZKMVGMVGVF8J3J50F0V/480x480";
+    const onAudius: Track = { id: "audius:NlV7dpp", source: "audius", sourceId: "NlV7dpp", title: "Boats", artists: [{ name: "Asha", id: "audius:DBZjD" }], durationMs: 200_000, artwork: `${cover}?h=one.example.com`, link: "https://audius.co/asha/boats" };
+    const shared = shareTrack(onAudius);
+    expect(shared.artwork).toBe(cover);
+    expect(cleanTrack(shared)).toEqual(shared);
+    // nobody can point the others' computers at one of theirs
+    expect(cleanTrack({ ...shared, artwork: `${cover}?h=tracker.example.com` })?.artwork).toBeUndefined();
+    expect(cleanAdd({ tracks: [shared, song(1)], next: false })?.tracks).toHaveLength(2);
+  });
+
+  it("names a radio station, which guests can't be asked to add", () => {
+    const id = "d1a7a38d-cbf2-4203-ba3a-1feb7f84c3ea";
+    const station: Track = { id: `station:${id}`, source: "station", sourceId: id, title: "Evening Vinyl", artists: [{ name: "Live radio" }], durationMs: 0, artwork: `encore-media://cover/station/${id}?n=x&i=https://a.example.com/x.png` };
+    const shared = shareTrack(station);
+    expect(shared.artwork).toBeUndefined();
+    expect(cleanTrack(shared)).toEqual(shared);
+    expect(cleanAdd({ tracks: [shared], next: false })).toBeNull();
+  });
+
   it("refuses songs that aren't songs", () => {
     expect(cleanTrack(null)).toBeNull();
     expect(cleanTrack({ ...song(1), sourceId: "../../etc/passwd" })).toBeNull();
     expect(cleanTrack({ ...song(1), source: "spotify" })).toBeNull();
+    expect(cleanTrack({ ...song(1), source: "toString" })).toBeNull();
+    expect(cleanTrack({ ...song(1), source: "audius", sourceId: "../x" })).toBeNull();
     expect(cleanTrack({ ...song(1), title: "   " })).toBeNull();
     expect(cleanTrack({ ...song(1), durationMs: Infinity })).toBeNull();
   });

@@ -62,6 +62,17 @@ describe("pickAudioFormat", () => {
     expect(pickAudioFormat(formats)?.itag).toBe(251);
   });
 
+  it("takes the best at about 128 kbps when that's what was chosen, or the best there is without one", () => {
+    const formats = [
+      format(139, 'audio/mp4; codecs="mp4a.40.5"', 50, 22050),
+      format(140, 'audio/mp4; codecs="mp4a.40.2"', 131, 44100),
+      format(250, 'audio/webm; codecs="opus"', 88, 48000),
+      format(251, 'audio/webm; codecs="opus"', 164, 48000),
+    ];
+    expect(pickAudioFormat(formats, "128")?.itag).toBe(140);
+    expect(pickAudioFormat(formats.slice(3), "128")?.itag).toBe(251);
+  });
+
   it("skips video, dynamic-range-compressed copies and formats without a type", () => {
     const formats = [
       format(18, 'video/mp4; codecs="avc1, mp4a"', 500, 44100, { has_video: true }),

@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Reorder, motion } from "motion/react";
 import { Clock3, Ellipsis, GripVertical, Play } from "lucide-react";
-import type { Track } from "@shared/types";
+import { isLive, type Track } from "@shared/types";
 import { navigate } from "@/nav/store";
 import { isJamGuest, usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
@@ -32,6 +32,18 @@ interface TrackListProps {
   menuExtras?: (track: Track, index: number) => MenuEntry[];
   /** drag to reorder; called with the new key order when a drag ends */
   onReorder?: (keys: string[]) => void;
+}
+
+/** a song on Audius or a station under the pointer is got ready already, so it starts as soon as it's pressed */
+let warming: ReturnType<typeof setTimeout> | undefined;
+export function warmUp(track: Track): void {
+  clearTimeout(warming);
+  if (track.source === "audius") warming = setTimeout(() => void window.encore.catalog.prefetch(track.id).catch(() => undefined), 90);
+  if (!isLive(track)) return;
+  // only once the pointer rests, as it's a whole broadcast, and not one that was pressed meanwhile
+  warming = setTimeout(() => {
+    if (currentItem(usePlayer.getState().queue)?.track.id !== track.id) void window.encore.stations.warm(track.id).catch(() => undefined);
+  }, 170);
 }
 
 function useNowPlaying() {
@@ -66,6 +78,7 @@ const TrackRow = memo(function TrackRow({ track, index, isCurrent, isPlaying, nu
         if (e.key === "Enter") onActivate(index);
       }}
       onContextMenu={(e) => onMenu(e, track, index)}
+      onPointerEnter={() => warmUp(track)}
       className={cn(
         // no stripes: a soft fill under the pointer, and the playing song lit in the accent from the left
         "group grid items-center gap-4 rounded-[14px] px-3 py-[5px] outline-none transition-colors duration-200 hover:bg-[var(--row-hover)] focus-visible:bg-[var(--row-hover)]",
@@ -97,6 +110,11 @@ const TrackRow = memo(function TrackRow({ track, index, isCurrent, isPlaying, nu
           <div className={cn("flex items-center gap-1.5 truncate text-[13.5px] font-semibold leading-snug", isCurrent ? "text-accent-ink" : "text-ink")}>
             <span className="truncate">{track.title}</span>
             {track.explicit && <span className="shrink-0 rounded-[3px] bg-white/15 px-1 text-[9px] font-bold leading-[14px] text-ink-2">E</span>}
+            {track.source === "audius" && (
+              <span title="From Audius, at 320 kbps" className="shrink-0 rounded-[3px] bg-white/15 px-1 text-[9px] font-bold leading-[14px] tabular-nums text-ink-2">
+                320
+              </span>
+            )}
           </div>
           {!hideArtists && <ArtistLinks artists={track.artists} className="block text-[12.5px] leading-snug text-ink-2" />}
         </div>

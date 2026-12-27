@@ -1,12 +1,14 @@
 import { create } from "zustand";
 import { GLOBAL_COMMANDS, globalKeysFor, parseCombo, type GlobalCommand, type GlobalKeyState } from "@shared/shortcuts";
 import { goSearch } from "@/components/TopBar";
+import { isLive } from "@shared/types";
 import { useLibrary } from "@/library/store";
 import { useMoments } from "@/moments/store";
 import { navigate, useNav } from "@/nav/store";
 import { currentItem } from "@/player/queue";
 import { usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
+import { toggleHeart } from "@/stations/store";
 import { isTyping } from "@/lib/cn";
 import { openModal } from "@/ui/modal";
 import { toast } from "@/ui/toast";
@@ -34,6 +36,7 @@ const player = () => usePlayer.getState();
 function toggleLikeCurrent(): void {
   const track = currentItem(player().queue)?.track;
   if (!track) return;
+  if (isLive(track)) return toggleHeart(track);
   const liked = !useLibrary.getState().likedIds.has(track.id);
   void useLibrary.getState().setLiked(track, liked);
   toast(liked ? `Added "${track.title}" to Liked Songs` : `Removed "${track.title}" from Liked Songs`);

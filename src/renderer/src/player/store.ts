@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { scrobbleThreshold } from "@shared/scrobbleRules";
-import { HELD_BACK, NEEDS_ACCOUNT, NO_CONNECTION, type SongMoment, type Track } from "@shared/types";
+import { HELD_BACK, isLive, NEEDS_ACCOUNT, NO_CONNECTION, STATION_ELSEWHERE, STATION_SLOW, type SongMoment, type Track } from "@shared/types";
 import { offerAccount, withdrawOffer } from "@/accounts/offer";
 import { useAccounts } from "@/accounts/store";
 import { useLibrary } from "@/library/store";
@@ -9,6 +9,7 @@ import { toast, useToasts } from "@/ui/toast";
 import type { Command } from "@/jam/protocol";
 import { correction } from "@/jam/timing";
 import { AudioEngine, type KaraokeVoice } from "./engine";
+import { keepLoudness, knownLoudness, measureLoudness } from "./loudness";
 import { outroMove } from "./outro";
 import { fadeLength, levellingDb, sameAlbum, shouldCrossfade, shouldPreload } from "./transitions";
 import {
@@ -206,7 +207,7 @@ function maybeScrobble(durationSeconds: number): void {
   const { track } = listening;
   // songs found through history may not know their length until they play
   if (track && !track.durationMs && durationSeconds > 0) listening.heardLengthMs = Math.round(durationSeconds * 1000);
-  if (!track || listening.scrobbled) return;
+  if (!track || listening.scrobbled || isLive(track)) return;
   const durationMs = track.durationMs || Math.round(durationSeconds * 1000);
   const threshold = scrobbleThreshold(durationMs);
   if (threshold === null || listening.ms < threshold) return;
@@ -216,7 +217,8 @@ function maybeScrobble(durationSeconds: number): void {
 
 function finishListening(): void {
   const { track, ms, heardLengthMs } = listening;
-  if (track && ms >= Math.min(MIN_LISTEN_MS, (track.durationMs || heardLengthMs || MIN_LISTEN_MS * 2) / 2)) {
+  // an evening of a radio station isn't a song played for five hours
+  if (track && !isLive(track) && ms >= Math.min(MIN_LISTEN_MS, (track.durationMs || heardLengthMs || MIN_LISTEN_MS * 2) / 2)) {
     // a song saved without its length gets the one heard, so lists stop showing it blank
     useLibrary.getState().recordPlay(!track.durationMs && heardLengthMs ? { ...track, durationMs: heardLengthMs } : track, ms);
   }
@@ -277,6 +279,16 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     if (e.hasTrackLevel(track.id)) return;
     if (track.source === "local") {
       e.setTrackLevel(track.id, levellingDb({ replayGainDb: track.gainDb }));
+      return;
+    }
+    // neither Audius nor a station says how loud it is: songs are measured, stations listened to as they play
+    if (track.source !== "youtube") {
+      const known = knownLoudness(track.id);
+      const settings = useSettings.getState();
+      if (known !== undefined) e.setTrackLevel(track.id, levellingDb({ youtubeLoudnessDb: known }));
+      else if (track.source === "audius" && settings.levelling && !settings.pureSound) {
+        void measureLoudness(track).then((db) => db !== null && e.setTrackLevel(track.id, levellingDb({ youtubeLoudnessDb: db })));
+      }
       return;
     }
     void window.encore.catalog
@@ -410,18 +422,21 @@ export const usePlayer = create<PlayerStore>((set, get) => {
         accountWait?.();
         withdrawOffer();
         set({ status: "playing" });
+        // the next song on Audius is found already, so Next is quick (YouTube isn't asked before it has to be)
+        const next = upcomingAuto();
+        if (next?.track.source === "audius") void window.encore.catalog.prefetch(next.track.id).catch(() => undefined);
       },
       onPaused: () => set({ status: get().queue.index >= 0 ? "paused" : "idle" }),
       onWaiting: () => set({ status: "loading" }),
       onEnded: () => !following && void advance(true),
       async worthAnotherTry(track) {
-        if (track.source !== "youtube") return true;
+        if (track.source !== "youtube" && !isLive(track)) return true;
         const why = await window.encore.catalog.problem(track.id).catch(() => null);
-        return why !== NEEDS_ACCOUNT && why !== HELD_BACK;
+        return why !== NEEDS_ACCOUNT && why !== HELD_BACK && why !== STATION_SLOW && why !== STATION_ELSEWHERE;
       },
       onFailed(track) {
         // the main process knows why, when YouTube gave a reason
-        const reason = track.source === "youtube" ? window.encore.catalog.problem(track.id).catch(() => null) : Promise.resolve(null);
+        const reason = track.source !== "local" ? window.encore.catalog.problem(track.id).catch(() => null) : Promise.resolve(null);
         if (following) {
           const at = engine?.currentTime ?? get().position;
           void reason.then((why) => {
@@ -470,6 +485,10 @@ export const usePlayer = create<PlayerStore>((set, get) => {
           else holdForConnection(item, position);
         });
       },
+      onStationLoudness(track, db) {
+        keepLoudness(track.id, db);
+        getEngine().setTrackLevel(track.id, levellingDb({ youtubeLoudnessDb: db }));
+      },
     });
     engine.setVolume(get().volume, get().muted);
     for (const reason of officialAway) engine.hideOfficial(reason, true);
@@ -477,6 +496,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     engine.setPure(settings.pureSound);
     engine.setEq(settings.eq);
     engine.setLevelling(settings.levelling);
+    engine.setYouTubeQuality(settings.youtubeQuality);
     engine.setSpeed(settings.sound.speed, settings.sound.keepPitch);
     engine.setReverb(settings.sound.reverb);
     engine.setSpace(settings.space);
@@ -484,6 +504,11 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       if (s.pureSound !== before.pureSound) engine?.setPure(s.pureSound);
       if (s.eq !== before.eq) engine?.setEq(s.eq);
       if (s.levelling !== before.levelling) engine?.setLevelling(s.levelling);
+      if (s.youtubeQuality !== before.youtubeQuality) {
+        engine?.setYouTubeQuality(s.youtubeQuality);
+        // the next song is got ready again
+        preparedFor = "";
+      }
       if (s.sound !== before.sound) {
         engine?.setSpeed(s.sound.speed, s.sound.keepPitch);
         engine?.setReverb(s.sound.reverb);
@@ -503,8 +528,8 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       set({ status: "idle", position: 0, duration: 0 });
       return;
     }
-    // a moment in the Moments mix starts where it was marked
-    const from = startAt > 0 ? startAt : (item.clip?.start ?? 0);
+    // a moment in the Moments mix starts where it was marked, and a station wherever it is by now
+    const from = isLive(item.track) ? 0 : startAt > 0 ? startAt : (item.clip?.start ?? 0);
     startListening(item.track);
     listening.lastPosition = from;
     requestLevel(item.track);
@@ -581,7 +606,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
   async function extendWithRadio(): Promise<number> {
     const { queue, radioLoading } = get();
     const seed = queue.items[queue.items.length - 1]?.track;
-    if (!seed || radioLoading) return 0;
+    if (!seed || radioLoading || isLive(seed)) return 0;
     set({ radioLoading: true });
     try {
       const known = new Set(queue.items.slice(-300).map((i) => i.track.id));
@@ -601,6 +626,8 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       const added = await extendWithRadio();
       if (added > 0) target = nextIndex(get().queue, auto);
     }
+    // past the last station comes the first one again
+    if (target === null && !auto && get().queue.items.length > 1 && isLive(currentItem(get().queue)?.track)) target = 0;
     // a moment goes back to where it starts, a song to its beginning
     const top = currentItem(get().queue)?.clip?.start ?? 0;
     if (target === null) {
@@ -686,7 +713,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
   return {
     queue: saved.queue ?? emptyQueue,
     status: restored ? "paused" : "idle",
-    position: restored ? (saved.position ?? 0) : 0,
+    position: restored && !isLive(restored.track) ? (saved.position ?? 0) : 0,
     duration: restored ? restored.track.durationMs / 1000 : 0,
     volume: saved.volume ?? 0.8,
     muted: saved.muted ?? false,
@@ -722,7 +749,9 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       if (jamGuest) return jamGuest.control({ do: "previous" });
       const { position, queue } = get();
       const top = currentItem(queue)?.clip?.start ?? 0;
-      if (position > top + 3 || (queue.index <= 0 && queue.repeat === "off")) {
+      // there's no going back in a station, only to the one before it
+      const live = isLive(currentItem(queue)?.track);
+      if (live ? queue.index <= 0 : position > top + 3 || (queue.index <= 0 && queue.repeat === "off")) {
         get().seek(top);
         return;
       }
@@ -731,6 +760,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     },
 
     seek(seconds) {
+      if (isLive(currentItem(get().queue)?.track)) return;
       if (jamGuest) return jamGuest.control({ do: "seek", uid: currentItem(get().queue)?.uid ?? "", to: Math.max(0, seconds) });
       const e = getEngine();
       const target = Math.max(0, Math.min(seconds, get().duration || seconds));
@@ -784,8 +814,10 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     addToQueue(tracks) {
       if (jamGuest) return jamGuest.add(tracks, false);
       const wasEmpty = get().queue.index < 0;
+      // a station never ends, and what follows it are the other stations: songs come before those
+      const live = isLive(currentItem(get().queue)?.track);
       // while hosting a Jam, added songs take their turn ahead of the rest of the queue
-      set({ queue: jamAddedBy ? addToJam(get().queue, tracks, jamAddedBy) : addToQueue(get().queue, tracks) });
+      set({ queue: jamAddedBy ? addToJam(get().queue, tracks, jamAddedBy) : live ? playNext(get().queue, tracks) : addToQueue(get().queue, tracks) });
       if (wasEmpty) loadCurrent(true);
       scheduleSave();
     },
@@ -830,7 +862,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     },
 
     setKaraoke(voice) {
-      if (voice === get().karaoke) return;
+      if (voice === get().karaoke || (voice && isLive(currentItem(get().queue)?.track))) return;
       set({ karaoke: voice });
       // nothing to take the voice out of until something plays; the engine picks it up then
       if (engine || voice) getEngine().setKaraoke(voice);

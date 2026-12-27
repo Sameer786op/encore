@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./youtube/client", () => ({ getYouTube: () => Promise.reject(new Error("offline in tests")), resetYouTube: () => undefined }));
 
-const { fetchRange, piecewise } = await import("./media-protocol");
+const { fetchRange, followedBy, piecewise } = await import("./media-protocol");
 
 const FILE = Uint8Array.from({ length: 20 }, (_, i) => i);
 const asked: string[] = [];
@@ -60,6 +60,22 @@ describe("piecewise", () => {
     const quiet = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(FILE.slice(0, 2)) });
     const stream = piecewise(quiet, "https://example.test/a", 0, 11, new AbortController().signal, 4, 30);
     await expect(readAll(stream)).rejects.toThrow(/stopped sending/);
+  });
+});
+
+describe("followedBy", () => {
+  it("starts with what's here and carries on with the rest, then the pieces after it", async () => {
+    serve();
+    const { signal } = new AbortController();
+    const joined = followedBy(FILE.slice(0, 5), fetchRange("https://example.test/a", 5, 9, signal));
+    expect(await readAll(piecewise(joined, "https://example.test/a", 0, 19, signal, 5))).toEqual([...FILE]);
+    expect(asked).toEqual(["bytes=5-9", "bytes=10-14", "bytes=15-19"]);
+  });
+
+  it("ends where it's all here, and fails when the rest doesn't come", async () => {
+    expect(await readAll(followedBy(FILE.slice(0, 5), null))).toEqual([0, 1, 2, 3, 4]);
+    await expect(readAll(followedBy(FILE.slice(0, 5), Promise.resolve(new Response(null, { status: 403 }))))).rejects.toThrow(/403/);
+    await expect(readAll(followedBy(FILE.slice(0, 5), Promise.reject(new Error("gone"))))).rejects.toThrow("gone");
   });
 });
 

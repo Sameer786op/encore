@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { motion } from "motion/react";
 import { Import, MicVocal, Pause, Play, Search } from "lucide-react";
-import type { Track } from "@shared/types";
+import { isLive, type Track } from "@shared/types";
 import { useProfile } from "@/accounts/profile";
 import { Artwork } from "@/components/Artwork";
 import { ArtistLinks } from "@/components/common";
@@ -13,6 +13,7 @@ import { artistNames, greeting } from "@/lib/format";
 import { navigate } from "@/nav/store";
 import { SCREEN, useOfficial } from "@/player/official";
 import { useCurrentTrack, usePlayer } from "@/player/store";
+import { findSong, useAsHeard } from "@/stations/store";
 import { openMenu } from "@/ui/menu";
 import { useView } from "@/ui/view";
 import { useWindowSize } from "@/ui/windowSize";
@@ -53,8 +54,10 @@ const WATER = `${PILL} hover:brightness-110`;
 /** keeps words readable over the lake's brighter spots */
 const OVER = "[filter:drop-shadow(0_1px_3px_rgb(var(--backdrop-tint)/0.55))_drop-shadow(0_2px_18px_rgb(var(--backdrop-tint)/0.8))]";
 
-function Playing({ track, size, width }: { track: Track; size: number; width: number }) {
+function Playing({ track: on, size, width }: { track: Track; size: number; width: number }) {
   const playing = usePlayer((s) => s.status === "playing" || s.status === "loading");
+  const track = useAsHeard(on) ?? on;
+  const live = isLive(on);
   const { length } = track.title;
   return (
     <motion.div
@@ -78,10 +81,19 @@ function Playing({ track, size, width }: { track: Track; size: number; width: nu
           {playing ? <Pause className="size-[18px]" fill="currentColor" strokeWidth={0} /> : <Play className="size-[18px]" fill="currentColor" strokeWidth={0} />}
           {playing ? "Pause" : "Play"}
         </button>
-        <button onClick={() => useView.getState().openFullscreen(true)} className={WATER}>
-          <WaterFill r={25} />
-          <MicVocal className="size-[18px]" /> Lyrics
-        </button>
+        {!live ? (
+          <button onClick={() => useView.getState().openFullscreen(true)} className={WATER}>
+            <WaterFill r={25} />
+            <MicVocal className="size-[18px]" /> Lyrics
+          </button>
+        ) : (
+          track !== on && (
+            <button onClick={() => findSong(track.title)} title="Look it up, to play it whole and keep it" className={WATER}>
+              <WaterFill r={25} />
+              <Search className="size-[18px]" strokeWidth={2.4} /> Find this song
+            </button>
+          )
+        )}
       </div>
     </motion.div>
   );

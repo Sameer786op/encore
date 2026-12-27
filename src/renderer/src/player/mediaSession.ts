@@ -1,5 +1,6 @@
 import { artistNames } from "@/lib/format";
 import { useSettings } from "@/settings/store";
+import { asHeard, useStations } from "@/stations/store";
 import { usePlayer } from "./store";
 import { currentItem } from "./queue";
 
@@ -26,9 +27,13 @@ export function connectMediaSession(): () => void {
 
   const update = () => {
     const state = player();
-    const track = currentItem(state.queue)?.track ?? null;
-    if ((track?.id ?? "") !== lastTrackId) {
-      lastTrackId = track?.id ?? "";
+    const item = currentItem(state.queue)?.track ?? null;
+    const track = item && asHeard(item, useStations.getState().now);
+    const key = track ? `${track.id} ${track.title}` : "";
+    if (key !== lastTrackId) {
+      lastTrackId = key;
+      // a station has no length: the last song's mustn't stay
+      if (track && state.duration <= 0) session.setPositionState();
       session.metadata = track
         ? new MediaMetadata({
             title: track.title,
@@ -52,5 +57,10 @@ export function connectMediaSession(): () => void {
   };
 
   update();
-  return usePlayer.subscribe(update);
+  const stopPlayer = usePlayer.subscribe(update);
+  const stopStations = useStations.subscribe(update);
+  return () => {
+    stopPlayer();
+    stopStations();
+  };
 }

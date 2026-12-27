@@ -16,7 +16,8 @@ import { usePlayCollection } from "./usePlayCollection";
 function FollowButton({ artist }: { artist: ArtistSummary }) {
   const following = useLibrary((s) => s.followedIds.has(artist.id));
   const loaded = useLibrary((s) => s.loaded);
-  if (!loaded) return null;
+  // new releases are looked for on YouTube Music, which doesn't know Audius's artists
+  if (!loaded || artist.id.includes(":")) return null;
   return (
     <button
       onClick={() => void useLibrary.getState().setFollowing(artist, !following)}

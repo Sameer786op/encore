@@ -54,6 +54,9 @@ export function primaryArtist(name: string): string {
   return splitArtists(cleanArtistName(name))[0] ?? name;
 }
 
+/** the lead artist's id when it's one YouTube Music knows; other sources have ids of their own */
+export const youtubeArtist = (track: Track): string | undefined => (track.source === "youtube" ? track.artists[0]?.id : undefined);
+
 export function buildTaste(plays: Play[], liked: Track[], now = Date.now()): Taste {
   const songs = new Map<string, SongTaste>();
   const artists = new Map<string, ArtistTaste>();
@@ -90,7 +93,7 @@ export function buildTaste(plays: Play[], liked: Track[], now = Date.now()): Tas
   for (const p of plays) add(p, p.count * recencyWeight(p.playedAt, now), true);
   for (const track of liked) {
     const artist = track.artists[0];
-    add({ title: track.title, artist: artist?.name ?? "", artistId: artist?.id, playedAt: new Date(now).toISOString(), count: 1, track }, LIKE_WEIGHT, false);
+    add({ title: track.title, artist: artist?.name ?? "", artistId: youtubeArtist(track), playedAt: new Date(now).toISOString(), count: 1, track }, LIKE_WEIGHT, false);
   }
 
   return {

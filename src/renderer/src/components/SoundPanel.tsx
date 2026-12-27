@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { describeQuality, useStreamQuality } from "@/player/quality";
 import { useCurrentTrack } from "@/player/store";
 import { useSettings, type Settings } from "@/settings/store";
+import { useOfficial } from "@/player/official";
 import { roomForTile } from "@/player/officialPlace";
 import { cn } from "@/lib/cn";
 import { PausedForPureSound } from "./PureSound";
@@ -52,14 +53,15 @@ function Row({ label, value, children }: { label: string; value: string; childre
 
 /** what the song that's playing streams at */
 function QualityLine() {
-  const quality = useStreamQuality(useCurrentTrack());
-  if (!quality) return null;
+  const track = useCurrentTrack();
+  const quality = useStreamQuality(track);
+  // YouTube's own player decides for itself, and doesn't say
+  const official = useOfficial((s) => s.track !== null && s.track.id === track?.id);
+  if (!quality || official) return null;
   return (
     <div className="flex items-baseline justify-between gap-3 border-t border-white/[0.08] pt-3 text-[12.5px]">
       <span className="font-medium text-ink">Quality</span>
-      <span className="truncate tabular-nums text-ink-2" title={quality === "local" ? undefined : "The best YouTube Music offers without Premium"}>
-        {quality === "local" ? "Your file, as it is" : describeQuality(quality)}
-      </span>
+      <span className="truncate tabular-nums text-ink-2">{describeQuality(quality)}</span>
     </div>
   );
 }

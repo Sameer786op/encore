@@ -2,6 +2,7 @@ import type { NowPlaying, PlayerCommand } from "@shared/types";
 import { useJam } from "@/jam/store";
 import { useLibrary } from "@/library/store";
 import { useSettings } from "@/settings/store";
+import { asHeard, isHearted, toggleHeart, useStations } from "@/stations/store";
 import { currentItem } from "./queue";
 import { usePlayer } from "./store";
 
@@ -14,11 +15,12 @@ function snapshot(): NowPlaying {
   const s = usePlayer.getState();
   const track = currentItem(s.queue)?.track ?? null;
   return {
-    track,
+    // a station goes by the song it's playing
+    track: track && asHeard(track, useStations.getState().now),
     playing: s.status === "playing" || s.status === "loading",
     position: s.position,
     duration: s.duration,
-    liked: track ? useLibrary.getState().likedIds.has(track.id) : false,
+    liked: track ? isHearted(track) : false,
     at: Date.now(),
     rate: useSettings.getState().sound.speed,
     jam: inJam(),
@@ -38,7 +40,7 @@ function run(command: PlayerCommand): void {
   else if (command.kind === "seek") player.seek(command.seconds);
   else if (command.kind === "like") {
     const track = currentItem(player.queue)?.track;
-    if (track) void useLibrary.getState().toggleLiked(track);
+    if (track) toggleHeart(track);
   }
 }
 
@@ -56,6 +58,7 @@ export function connectPlayerSync(): () => void {
     const expected = last.playing ? last.position + ((next.at - last.at) / 1000) * (last.rate ?? 1) : last.position;
     if (
       next.track?.id !== last.track?.id ||
+      next.track?.title !== last.track?.title ||
       next.playing !== last.playing ||
       next.liked !== last.liked ||
       next.rate !== last.rate ||
@@ -69,14 +72,15 @@ export function connectPlayerSync(): () => void {
 
   const stopPlayer = usePlayer.subscribe(changed);
   const stopLibrary = useLibrary.subscribe(changed);
+  const stopStations = useStations.subscribe(changed);
   const stopJam = useJam.subscribe((s, before) => s.status !== before.status && changed());
   const heartbeat = setInterval(() => usePlayer.getState().status === "playing" && publish(), HEARTBEAT_MS);
   const stopCommands = window.encore.nowPlaying.onCommand(run);
 
   // the main process needs these settings even before the Settings page is opened
   const pushSettings = () => {
-    const { discord, miniPlayer, releaseAlerts, highlightAlerts, backgroundPlay } = useSettings.getState();
-    void window.encore.app.configure({ backgroundPlay });
+    const { discord, miniPlayer, releaseAlerts, highlightAlerts, backgroundPlay, youtubeQuality } = useSettings.getState();
+    void window.encore.app.configure({ backgroundPlay, youtubeQuality });
     void window.encore.discord.configure(discord);
     void window.encore.mini.configure(miniPlayer);
     void window.encore.feed.setNotifications(releaseAlerts);
@@ -89,7 +93,8 @@ export function connectPlayerSync(): () => void {
       s.miniPlayer !== before.miniPlayer ||
       s.releaseAlerts !== before.releaseAlerts ||
       s.highlightAlerts !== before.highlightAlerts ||
-      s.backgroundPlay !== before.backgroundPlay
+      s.backgroundPlay !== before.backgroundPlay ||
+      s.youtubeQuality !== before.youtubeQuality
     ) {
       pushSettings();
     }
@@ -99,6 +104,7 @@ export function connectPlayerSync(): () => void {
   return () => {
     stopPlayer();
     stopLibrary();
+    stopStations();
     stopJam();
     stopCommands();
     stopSettings();

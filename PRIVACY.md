@@ -23,6 +23,9 @@ To work, Vyse Music asks these services for things, the same way a web browser w
 
 - **YouTube Music**, to search, show artwork and lyrics, and play songs. If you connect your YouTube Music account (below), songs can also play through that account. Without one, Vyse Music asks as a new anonymous visitor each time it starts.
 - **YouTube's own player**, when YouTube doesn't let a song play in Vyse Music's. It's YouTube's page, in its privacy-enhanced mode, so YouTube sees what you play there, may show ads and may keep cookies, as on any website with a YouTube video. [Google's privacy policy](https://policies.google.com/privacy) and [YouTube's terms](https://www.youtube.com/t/terms) apply to it.
+- **Audius** (audius.co), when you search, open its page or play its songs. It is sent the words you search for. Its songs and covers come from the computers of its network, run by different people around the world.
+- **Radio Browser** (radio-browser.info), for its list of radio stations. It is sent the words you search for, the country Windows is set to (for the stations near you) and which station you play. The sound then comes straight from the station, and its logo from wherever the station keeps it.
+- Both can be turned off under **Settings**, **Where songs come from**.
 - **LRCLIB** (lrclib.net), to find lyrics for the song that's playing. It is sent the song's title, artist, album and length.
 - **Playlist links you paste** from Spotify, YouTube Music or Apple Music, to read the list of songs on that public page.
 - **GitHub**, to look for new versions of Vyse Music. The Microsoft Store version doesn't do this; the Store updates it.

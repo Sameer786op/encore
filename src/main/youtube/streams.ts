@@ -1,4 +1,5 @@
 import type { Types } from "youtubei.js";
+import type { YouTubeQuality } from "@shared/sources";
 import { HELD_BACK, NEEDS_ACCOUNT, NO_CONNECTION } from "@shared/types";
 import { TimeoutError, withDeadline } from "../deadline";
 import { getYouTube, resetYouTube } from "./client";
@@ -48,6 +49,15 @@ let accountFirstUntil = 0;
 
 const cache = new Map<string, AudioStream>();
 const inFlight = new Map<string, Promise<AudioStream>>();
+let wanted: YouTubeQuality = "best";
+
+/** how much of a song's quality to ask for, where the address of a song doesn't say */
+export function setYouTubeQuality(quality: YouTubeQuality): void {
+  wanted = quality;
+}
+
+/** the same song at another quality is another file: one that's playing goes on with its own, whatever is chosen meanwhile */
+const keyOf = (videoId: string, quality: YouTubeQuality): string => (quality === "best" ? videoId : `${videoId}@${quality}`);
 /** songs whose Premium audio broke off; they play the usual way from then on */
 const noPremium = new Set<string>();
 /** why the last attempt at a song failed, in plain words, for the player to show */
@@ -103,8 +113,13 @@ interface LooseFormat {
   decipher(player: unknown): Promise<string>;
 }
 
-export function pickAudioFormat<T extends Pick<LooseFormat, "has_audio" | "has_video" | "is_drc" | "mime_type" | "bitrate" | "audio_sample_rate">>(formats: T[]): T | undefined {
-  const audio = formats.filter((f) => f.has_audio && !f.has_video && !f.is_drc && f.mime_type);
+/** the most that counts as "about 128 kbps" */
+const ABOUT_128 = 142_000;
+
+export function pickAudioFormat<T extends Pick<LooseFormat, "has_audio" | "has_video" | "is_drc" | "mime_type" | "bitrate" | "audio_sample_rate">>(formats: T[], quality: YouTubeQuality = "best"): T | undefined {
+  const all = formats.filter((f) => f.has_audio && !f.has_video && !f.is_drc && f.mime_type);
+  const light = quality === "128" ? all.filter((f) => (f.bitrate ?? 0) <= ABOUT_128) : [];
+  const audio = light.length ? light : all;
   // Chromium plays both Opus/WebM and AAC/MP4; take the highest bitrate, then the higher sample rate.
   // Without Premium that's Opus at about 130-160 kbps, 48 kHz (itag 251), ahead of AAC at 128 kbps (itag 140).
   return audio.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0) || (b.audio_sample_rate ?? 0) - (a.audio_sample_rate ?? 0))[0];
@@ -130,13 +145,13 @@ async function servesWholeFile(url: string, knownLength?: number): Promise<numbe
 class UnplayableError extends Error {}
 class RefusedError extends Error {}
 
-async function resolveWithClient(videoId: string, client: InnerTubeClient): Promise<AudioStream | null> {
+async function resolveWithClient(videoId: string, client: InnerTubeClient, quality: YouTubeQuality): Promise<AudioStream | null> {
   const yt = await getYouTube();
   const info = await withDeadline(yt.getBasicInfo(videoId, { client }), INFO_MS, `Asking YouTube (${client}) about the song`);
   const status = info.playability_status?.status;
   if (status && status !== "OK") throw new UnplayableError(`${status}: ${info.playability_status?.reason ?? "unavailable"}`);
   const formats = (info.streaming_data?.adaptive_formats ?? []) as unknown as LooseFormat[];
-  const format = pickAudioFormat(formats);
+  const format = pickAudioFormat(formats, quality);
   if (!format) return null;
   const url = await withDeadline(format.decipher(yt.session.player), DECIPHER_MS, "Working out the song's URL");
   const total = await servesWholeFile(url, format.content_length);
@@ -155,9 +170,9 @@ async function resolveWithClient(videoId: string, client: InnerTubeClient): Prom
   };
 }
 
-async function resolveFresh(videoId: string): Promise<AudioStream> {
+async function resolveFresh(videoId: string, quality: YouTubeQuality): Promise<AudioStream> {
   // with a YouTube Music account that has Premium, its 256 kbps audio comes first
-  if (!noPremium.has(videoId)) {
+  if (!noPremium.has(videoId) && quality === "best") {
     const premium = await withDeadline(resolvePremium(videoId), PREMIUM_MS, "Premium audio").catch((error: unknown) => {
       console.warn(`[premium] ${videoId}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
       return null;
@@ -190,7 +205,7 @@ async function resolveFresh(videoId: string): Promise<AudioStream> {
   let heldBack = false;
   for (const client of CLIENTS) {
     try {
-      const stream = await resolveWithClient(videoId, client);
+      const stream = await resolveWithClient(videoId, client, quality);
       if (stream) return stream;
       failures.push(`${client}: no usable audio`);
     } catch (error) {
@@ -221,22 +236,24 @@ async function resolveFresh(videoId: string): Promise<AudioStream> {
   throw new StreamUnavailableError(`No playable audio for ${videoId} (${failures.join("; ")})`);
 }
 
-export function resolveAudio(videoId: string, options: { fresh?: boolean } = {}): Promise<AudioStream> {
-  let cached = cache.get(videoId);
+export function resolveAudio(videoId: string, options: { fresh?: boolean; quality?: YouTubeQuality } = {}): Promise<AudioStream> {
+  const quality = options.quality ?? wanted;
+  const key = keyOf(videoId, quality);
+  let cached = cache.get(key);
   // the player asks afresh after a song fails; when that song was Premium audio, play it the usual way instead
   if (cached?.premium && (options.fresh || cached.premium.failed)) noPremium.add(videoId);
   if (cached?.premium?.spent) {
-    cache.delete(videoId);
+    cache.delete(key);
     cached = undefined;
   }
   if (!options.fresh && cached && cached.expiresAt - Date.now() > EXPIRY_MARGIN_MS) return Promise.resolve(cached);
-  if (options.fresh) cache.delete(videoId);
+  if (options.fresh) cache.delete(key);
 
-  const pending = inFlight.get(videoId);
+  const pending = inFlight.get(key);
   if (pending) return pending;
-  const promise = withDeadline(resolveFresh(videoId), RESOLVE_MS, "Finding the song's audio")
+  const promise = withDeadline(resolveFresh(videoId, quality), RESOLVE_MS, "Finding the song's audio")
     .then((stream) => {
-      cache.set(videoId, stream);
+      cache.set(key, stream);
       problems.delete(videoId);
       return stream;
     })
@@ -248,11 +265,11 @@ export function resolveAudio(videoId: string, options: { fresh?: boolean } = {})
       }
       throw error;
     })
-    .finally(() => inFlight.delete(videoId));
-  inFlight.set(videoId, promise);
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, promise);
   return promise;
 }
 
-export function forgetAudio(videoId: string): void {
-  cache.delete(videoId);
+export function forgetAudio(videoId: string, quality: YouTubeQuality = wanted): void {
+  cache.delete(keyOf(videoId, quality));
 }

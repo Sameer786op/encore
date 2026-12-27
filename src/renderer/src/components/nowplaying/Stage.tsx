@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import type { Track } from "@shared/types";
+import { isLive, type Track } from "@shared/types";
 import { Artwork, SharpCover } from "@/components/Artwork";
 import { useFinishRate, useLiveLevels } from "@/components/home/hooks";
 import { Tile } from "@/components/home/Tile";
@@ -9,6 +9,7 @@ import { navigate } from "@/nav/store";
 import { codecName, useLoudness, useStreamQuality } from "@/player/quality";
 import { usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
+import { useAsHeard } from "@/stations/store";
 import { openMenu } from "@/ui/menu";
 import { useView } from "@/ui/view";
 import { artAt } from "@/lib/art";
@@ -74,7 +75,8 @@ export function StageCover({ track, size }: { track: Track; size: number }) {
   );
 }
 
-export function SongName({ track }: { track: Track }) {
+export function SongName({ track: playing }: { track: Track }) {
+  const track = useAsHeard(playing) ?? playing;
   const openArtist = (id: string) => {
     useView.getState().closeFullscreen();
     navigate({ name: "artist", id });
@@ -134,19 +136,21 @@ export function Readings({ track }: { track: Track }) {
   const loudness = useLoudness(track);
   const rate = useFinishRate(track);
   const levelled = useSettings((s) => !s.pureSound && s.levelling);
-  const kHz = quality && quality !== "local" && quality.sampleRate > 0 ? Number((quality.sampleRate / 1000).toFixed(1)) : null;
+  const kHz = quality && quality.sampleRate > 0 ? Number((quality.sampleRate / 1000).toFixed(1)) : null;
   return (
     <div className="@container">
       <div className="flex gap-2" style={{ height: READINGS_H }}>
-        <Reading
-          value={rate ? `${Math.round(rate.rate * 100)}` : rate === null ? "New" : "…"}
-          unit={rate ? "%" : undefined}
-          name="Finished"
-          title={rate ? `${rate.finished} of the ${rate.plays} times you played it` : undefined}
-        />
+        {!isLive(track) && (
+          <Reading
+            value={rate ? `${Math.round(rate.rate * 100)}` : rate === null ? "New" : "…"}
+            unit={rate ? "%" : undefined}
+            name="Finished"
+            title={rate ? `${rate.finished} of the ${rate.plays} times you played it` : undefined}
+          />
+        )}
         <LiveBass />
         {loudness !== null && <Reading value={signed(loudness)} unit="dB" name="Loudness" more={levelled ? "levelled" : undefined} title="How loud the song is mastered, against YouTube's reference level" />}
-        <Reading value={quality === "local" ? "Your file" : quality ? String(quality.kbps) : "…"} unit={quality && quality !== "local" ? "kbps" : undefined} name={quality && quality !== "local" ? codecName(quality) : "Stream"} more={kHz ? `${kHz} kHz` : undefined} />
+        <Reading value={quality?.kbps ? String(quality.kbps) : "…"} unit={quality?.kbps ? "kbps" : undefined} name={quality ? codecName(quality) : "Stream"} more={kHz ? `${kHz} kHz` : undefined} />
       </div>
     </div>
   );

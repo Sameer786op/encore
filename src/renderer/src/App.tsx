@@ -47,6 +47,9 @@ import { ListeningPage } from "@/pages/ListeningPage";
 import { LocalFilesPage } from "@/pages/LocalFilesPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { SearchPage } from "@/pages/SearchPage";
+import { AudiusPage } from "@/pages/AudiusPage";
+import { RadioPage } from "@/pages/RadioPage";
+import { connectStations } from "@/stations/store";
 import { useImports, useLocal } from "@/imports/store";
 
 function Page({ route }: { route: Route }) {
@@ -81,6 +84,10 @@ function Page({ route }: { route: Route }) {
       return <ListeningPage />;
     case "local":
       return <LocalFilesPage />;
+    case "audius":
+      return <AudiusPage />;
+    case "radio":
+      return <RadioPage />;
     case "settings":
       return <SettingsPage />;
   }
@@ -148,6 +155,7 @@ export default function App() {
     const stopDoor = connectDoor();
     const stopAppearance = connectAppearance();
     const stopUpdates = connectUpdates();
+    const stopStations = connectStations();
     const stopSync = connectPlayerSync();
     const stopMedia = connectMediaSession();
     const stopOutputWatch = connectOutputWatch();
@@ -167,6 +175,7 @@ export default function App() {
       stopDoor();
       stopAppearance();
       stopUpdates();
+      stopStations();
       stopSync();
       stopMedia();
       stopOutputWatch();

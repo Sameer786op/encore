@@ -5,8 +5,7 @@ import { Equalizer } from "@/components/Equalizer";
 import { PausedForPureSound } from "@/components/PureSound";
 import { SPACE_OPTIONS, SPEED_OPTIONS, spaceNote, turns } from "@/components/SpaceSound";
 import { PageTitle, Segmented, Toggle } from "@/components/common";
-import { describeQuality, useStreamQuality } from "@/player/quality";
-import { useCurrentTrack, usePlayer } from "@/player/store";
+import { usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
 import { useUpdates } from "@/ui/updates";
 import { cn } from "@/lib/cn";
@@ -16,6 +15,7 @@ import { EdgeLightSettings } from "./settings/EdgeLightSettings";
 import { MiniPlayerSettings } from "./settings/MiniPlayerSettings";
 import { Card, Group, Row } from "./settings/parts";
 import { GlobalShortcutSettings, ShortcutSettings } from "./settings/ShortcutSettings";
+import { SourceSettings } from "./settings/SourceSettings";
 
 function updateBody(status: UpdateStatus): string {
   switch (status.state) {
@@ -61,19 +61,6 @@ function StartWithWindowsRow() {
         }}
         label="Start with Windows"
       />
-    </Row>
-  );
-}
-
-/** the quality songs stream at, with what the current one is playing at */
-function QualityRow() {
-  const quality = useStreamQuality(useCurrentTrack());
-  return (
-    <Row
-      title="Sound quality"
-      body="Songs always stream at the best quality YouTube Music offers without Premium: Opus at about 130 to 160 kbps, 48 kHz. Higher quality needs a YouTube Music Premium sign-in. Your own music files play at their full quality, including lossless FLAC."
-    >
-      {quality && <span className="whitespace-nowrap text-[13px] tabular-nums text-ink-2">{quality === "local" ? "Your file" : describeQuality(quality)}</span>}
     </Row>
   );
 }
@@ -351,6 +338,10 @@ export function SettingsPage() {
         <AppearanceSettings />
       </Group>
 
+      <Group id="sources" title="Where songs come from, and how good they sound">
+        <SourceSettings />
+      </Group>
+
       <Group title="Playback">
         <Card>
           <Row
@@ -385,7 +376,6 @@ export function SettingsPage() {
           >
             <Toggle checked={settings.smartTransitions} onChange={(smartTransitions) => settings.update({ smartTransitions })} label="Smart transitions" />
           </Row>
-          <QualityRow />
           <Row
             title="Pure sound"
             body="Plays every song exactly as it comes, with nothing in the way: no equalizer, volume levelling, speed or reverb. Their settings come back when you turn it off. Spatial sound still works with it."

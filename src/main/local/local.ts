@@ -4,7 +4,7 @@ import { access, copyFile, mkdir, readdir, stat, writeFile } from "node:fs/promi
 import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseFile } from "music-metadata";
-import type { LocalScanState, Track } from "@shared/types";
+import type { LocalScanState, StreamQuality, Track } from "@shared/types";
 import { MEDIA_SCHEME, trackId } from "@shared/types";
 
 // Music files on this computer. Folders are scanned for audio files, their
@@ -47,6 +47,15 @@ function isWithin(child: string, parent: string): boolean {
 }
 /** Windows paths are case-insensitive, so the id is too */
 export const localId = (path: string) => sha1(process.platform === "win32" ? path.toLowerCase() : path);
+
+/** how a music file is stored: "mp3" at 320 kbps, "flac" at whatever it takes */
+export async function fileQuality(path: string): Promise<StreamQuality | null> {
+  const { format } = await parseFile(path, { skipCovers: true });
+  const name = `${format.codec ?? ""} ${format.container ?? ""}`.toLowerCase();
+  const codec = /flac/.test(name) ? "flac" : /opus/.test(name) ? "opus" : /vorbis/.test(name) ? "vorbis" : /aac|mp4a/.test(name) ? "mp4a.40.2" : /layer 3|mp3/.test(name) ? "mp3" : /pcm|wav/.test(name) ? "wav" : (format.codec ?? "").toLowerCase();
+  if (!codec && !format.bitrate) return null;
+  return { codec, kbps: Math.round((format.bitrate ?? 0) / 1000), sampleRate: format.sampleRate ?? 0, ...(format.lossless ? { lossless: true } : {}) };
+}
 
 async function exists(path: string): Promise<boolean> {
   return access(path).then(

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Ellipsis, LoaderCircle, Minimize2 } from "lucide-react";
-import type { AlbumSummary, ArtistDetails, Track } from "@shared/types";
+import { isLive, type AlbumSummary, type ArtistDetails, type Track } from "@shared/types";
 import { Artwork } from "@/components/Artwork";
 import { Portrait } from "@/components/home/ArtistPortrait";
 import { Tile } from "@/components/home/Tile";
@@ -128,7 +128,7 @@ function UpNext({ expanded, onToggle }: { expanded: boolean; onToggle: () => voi
                   <b className="block truncate font-display text-[13.5px] font-semibold tracking-[-0.01em]">{item.track.title}</b>
                   <small className="mt-0.5 block truncate text-[12px] font-medium text-ink-2">{artistNames(item.track.artists)}</small>
                 </div>
-                <span className="shrink-0 font-display text-[12px] tabular-nums text-ink-3">{formatTime(item.track.durationMs / 1000)}</span>
+                <span className="shrink-0 font-display text-[12px] tabular-nums text-ink-3">{isLive(item.track) ? "Live" : formatTime(item.track.durationMs / 1000)}</span>
               </motion.button>
             ))}
           </AnimatePresence>

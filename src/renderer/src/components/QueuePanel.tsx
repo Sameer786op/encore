@@ -1,5 +1,6 @@
 import { AnimatePresence, Reorder, motion } from "motion/react";
 import { GripVertical, ListPlus, LoaderCircle, X } from "lucide-react";
+import { isLive } from "@shared/types";
 import { useJam } from "@/jam/store";
 import { usePlayer } from "@/player/store";
 import { currentItem, upcomingItems, type QueueItem } from "@/player/queue";
@@ -77,10 +78,12 @@ export function QueuePanel() {
   const current = currentItem(queue);
   const upcoming = upcomingItems(queue);
   const shown = upcoming.slice(0, SHOWN_UPCOMING);
+  // radio stations aren't songs, and can't go in a playlist
+  const songs = (current ? [current, ...upcoming] : []).map((i) => i.track).filter((t) => !isLive(t));
   const saveAsPlaylist = () => {
-    if (!current) return;
+    if (songs.length === 0) return;
     const day = new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" });
-    openModal({ kind: "create-playlist", name: `My queue, ${day}`, tracks: [current, ...upcoming].map((i) => i.track) });
+    openModal({ kind: "create-playlist", name: `My queue, ${day}`, tracks: songs });
   };
 
   return (
@@ -99,7 +102,7 @@ export function QueuePanel() {
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={saveAsPlaylist}
-                  disabled={!current}
+                  disabled={songs.length === 0}
                   aria-label="Save the queue as a playlist"
                   title="Save as playlist"
                   className="pressable grid size-7 place-items-center rounded-full bg-white/[0.08] text-ink-2 hover:bg-white/[0.14] hover:text-ink disabled:pointer-events-none disabled:opacity-40"
@@ -144,7 +147,7 @@ export function QueuePanel() {
                 <>
                   <div className="mt-4 flex items-center justify-between px-2 pb-1.5">
                     <div className="min-w-0">
-                      <div className="text-[12.5px] font-semibold text-ink-2">Next up</div>
+                      <div className="text-[12.5px] font-semibold text-ink-2">{isLive(upcoming[0].track) ? "Next stations" : "Next up"}</div>
                       {queue.context && <div className="truncate text-[11.5px] text-ink-3">From {queue.context.label}</div>}
                     </div>
                     {!guest && (

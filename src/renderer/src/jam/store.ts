@@ -1,12 +1,13 @@
 import { create } from "zustand";
 import { selfId } from "trystero";
-import type { Track } from "@shared/types";
+import { isLive, type Track } from "@shared/types";
 import { addFromJam, followHost, playbackClock, setJamAddedBy, setJamGuest, usePlayer, type JamGuestHooks } from "@/player/store";
 import { arrangeAfter, currentItem, type QueueItem } from "@/player/queue";
 import { toast } from "@/ui/toast";
 import { findCode, makeCode } from "./code";
 import { openLink } from "./link";
 import {
+  playsForAll,
   cleanAdd,
   cleanClock,
   cleanCommand,
@@ -33,7 +34,7 @@ import {
 import { HostClock, positionAt } from "./timing";
 
 // A Jam: friends listening together, each on their own computer. The host's
-// Vyse Music leads; each guest's plays the same songs from YouTube Music
+// Vyse Music leads; each guest's plays the same songs from YouTube Music or Audius
 // itself and keeps to the same spot. Players find each other through public
 // Nostr relays with the Jam's code, then talk directly over WebRTC, or through
 // the relays where the network doesn't allow that (see link.ts), encrypted
@@ -351,9 +352,9 @@ function guest(code: string, name: string): Session {
 
   const hooks: JamGuestHooks = {
     add(tracks, next) {
-      const songs = tracks.filter((t) => t.source === "youtube").slice(0, MAX_ADD);
+      const songs = tracks.filter(playsForAll).slice(0, MAX_ADD);
       if (songs.length === 0) {
-        toast("Only songs from YouTube Music can go in a Jam, not song files from your computer.", { kind: "error" });
+        toast("Only songs from YouTube Music and Audius can go in a Jam, not radio stations or files from your computer.", { kind: "error" });
         return;
       }
       void ch.add.send({ tracks: songs.map(shareTrack), next }, hostId ?? undefined);
@@ -411,6 +412,10 @@ function guest(code: string, name: string): Session {
 
   /** a song file of the host's, as the YouTube Music song it matches once that's found */
   const resolve = (item: QueueItem): QueueItem => {
+    if (isLive(item.track) && !matches.has(item.track.id) && item.uid === (anchor?.uid ?? queue?.current)) {
+      matches.set(item.track.id, null);
+      toast(`${hostName} is listening to live radio, which can't be shared in a Jam.`);
+    }
     if (item.track.source !== "local") return item;
     const found = matches.get(item.track.id);
     if (found) return { ...item, track: found };
@@ -439,7 +444,8 @@ function guest(code: string, name: string): Session {
     if (uid && index < 0) return;
     if (moving && Date.now() < moving.until) items = arrangeAfter(items, index, moving.uids);
     else moving = null;
-    const silent = items[index]?.track.source === "local";
+    const now = items[index]?.track;
+    const silent = !!now && !playsForAll(now);
     followHost({
       items,
       index,

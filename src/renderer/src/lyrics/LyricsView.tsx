@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { LoaderCircle, Minus, Plus, Timer } from "lucide-react";
-import type { LyricLine, Lyrics, Track } from "@shared/types";
+import { LoaderCircle, Minus, Plus, Search, Timer } from "lucide-react";
+import { isLive, type LyricLine, type Lyrics, type Track } from "@shared/types";
 import { Label } from "@/components/home/Tile";
 import { usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
+import { findSong, useAsHeard } from "@/stations/store";
 import { cn } from "@/lib/cn";
 import { TapTiming } from "./TapTiming";
 import { clearMyTiming, useLyrics, useLyricsOffset } from "./useLyrics";
@@ -266,6 +267,7 @@ function Instrumental() {
 /** the lyrics tile's insides: what they are, the words, then `footer` beside where they're from */
 export function LyricsView({ track, footer }: { track: Track | null; footer?: ReactNode }) {
   const state = useLyrics(track);
+  const shown = useAsHeard(track);
   const [offset, setOffset] = useLyricsOffset(track?.id);
   const lyrics = state.status === "ready" ? state.lyrics : null;
   const [tapping, setTapping] = useState<string | null>(null);
@@ -284,8 +286,13 @@ export function LyricsView({ track, footer }: { track: Track | null; footer?: Re
     body = (
       <div className="grid h-full place-items-center px-4 text-center">
         <div>
-          <p className="font-display text-[22px] font-semibold tracking-[-0.02em] text-ink/80">No lyrics for this one</p>
-          <p className="mt-2 text-[13px] font-semibold text-ink-3">{state.status === "error" ? "The lyrics service couldn't be reached." : "Enjoy the music."}</p>
+          <p className="font-display text-[22px] font-semibold tracking-[-0.02em] text-ink/80">{isLive(track) ? "Live radio has no lyrics" : "No lyrics for this one"}</p>
+          <p className="mt-2 text-[13px] font-semibold text-ink-3">{isLive(track) ? "Find the song to play it whole, with its words." : state.status === "error" ? "The lyrics service couldn't be reached." : "Enjoy the music."}</p>
+          {isLive(track) && shown && shown !== track && (
+            <button onClick={() => findSong(shown.title)} className="glass-control pressable mt-5 inline-flex h-10 items-center gap-2 rounded-full px-5 text-[13.5px] font-semibold text-ink hover:brightness-125">
+              <Search className="size-4" strokeWidth={2.4} /> Find this song
+            </button>
+          )}
         </div>
       </div>
     );

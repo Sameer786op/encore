@@ -1,9 +1,21 @@
 import { create } from "zustand";
-import type { LyricMatch, SearchKind, SearchKindResults, SearchResults, SearchTab } from "@shared/types";
+import type { LyricMatch, SearchKind, SearchKindResults, SearchResults, SearchTab, Station, Track } from "@shared/types";
+import { AUDIUS_PAGE } from "@shared/sources";
+import { useSettings } from "@/settings/store";
 import { toast } from "@/ui/toast";
 
 const RECENT_KEY = "encore.recentSearches";
 const DEBOUNCE_MS = 300;
+
+/** what the free sources beside YouTube Music have for a search */
+export interface FreeFound {
+  query: string;
+  /** songs on Audius, whether it has more, and how many of its answers were looked through for them */
+  tracks: Track[];
+  more: boolean;
+  looked: number;
+  stations: Station[];
+}
 
 interface SearchStore {
   query: string;
@@ -21,6 +33,9 @@ interface SearchStore {
   /** songs whose lyrics hold the words searched, for a search that reads like a remembered line */
   lyrics: { query: string; matches: LyricMatch[] } | null;
   lyricsLoading: boolean;
+  /** songs on Audius and radio stations; they come after YouTube Music's results and never hold them up */
+  free: FreeFound | null;
+  freeLoading: boolean;
   setQuery(query: string): void;
   /** search right away, e.g. on Enter */
   submit(query?: string): void;
@@ -31,6 +46,8 @@ interface SearchStore {
   clearRecent(): void;
   /** add the next page of songs or videos to the results */
   loadMore(what?: "songs" | "videos"): Promise<void>;
+  /** and the next page of songs on Audius */
+  loadMoreFree(): Promise<void>;
 }
 
 function loadRecent(): string[] {
@@ -64,6 +81,7 @@ function keep<T>(map: Map<string, { results: T; at: number }>, key: string, resu
   if (map.size > 40) map.delete(map.keys().next().value!);
 }
 const lyricCache = new Map<string, { results: LyricMatch[]; at: number }>();
+const freeCache = new Map<string, { results: FreeFound; at: number }>();
 const isKind = (tab: SearchTab): tab is SearchKind => tab === "artists" || tab === "albums" || tab === "playlists";
 /** four words or more read like a line of a song (the main process decides the same way) */
 const readsLikeLyrics = (q: string) => q.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length >= 4;
@@ -71,6 +89,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let latest = 0;
 let latestKind = 0;
 let latestLyrics = 0;
+let latestFree = 0;
 
 export const useSearch = create<SearchStore>((set, get) => {
   async function run(query: string): Promise<void> {
@@ -81,6 +100,7 @@ export const useSearch = create<SearchStore>((set, get) => {
     if (hit) {
       set({ results: hit, loading: false, error: null });
       void loadLyrics(q);
+      void loadFree(hit.showingFor ?? q);
       return loadKind();
     }
     const ticket = ++latest;
@@ -93,9 +113,33 @@ export const useSearch = create<SearchStore>((set, get) => {
       void loadKind();
       // only once the results are in, so a line still being typed isn't read for at every pause
       void loadLyrics(q);
+      void loadFree(results.showingFor ?? q);
     } catch {
-      if (ticket === latest) set({ loading: false, error: "Search isn't working right now. Check your connection and try again." });
+      if (ticket !== latest) return;
+      set({ loading: false, results: null, error: "YouTube Music isn't answering right now. Check your connection, or try again in a few minutes." });
+      // the others may well answer
+      void loadFree(q);
     }
+  }
+
+  /** what Audius and the radio stations have for it, if they're wanted in Search */
+  async function loadFree(q: string): Promise<void> {
+    const { audius, radio } = useSettings.getState().sources;
+    const ticket = ++latestFree;
+    if (!audius && !radio) return set({ free: null, freeLoading: false });
+    const key = `${q.toLowerCase()} ${audius} ${radio}`;
+    const hit = fresh(freeCache, key);
+    if (hit) return set({ free: hit, freeLoading: false });
+    if (get().free?.query.toLowerCase() !== q.toLowerCase()) set({ free: null });
+    set({ freeLoading: true });
+    const [songs, stations] = await Promise.all([
+      audius ? window.encore.audius.search(q).catch(() => null) : { tracks: [], more: false },
+      radio ? window.encore.stations.search(q).catch(() => null) : [],
+    ]);
+    // neither answered: nothing to say, rather than that there's nothing
+    const found: FreeFound | null = songs || stations ? { query: q, tracks: songs?.tracks ?? [], more: songs?.more ?? false, looked: AUDIUS_PAGE, stations: stations ?? [] } : null;
+    if (found && songs && stations) keep(freeCache, key, found);
+    if (ticket === latestFree) set({ free: found, freeLoading: false });
   }
 
   /** the open tab's artists, albums or playlists, for the spelling the results are for */
@@ -136,6 +180,14 @@ export const useSearch = create<SearchStore>((set, get) => {
     }
   }
 
+  // a source turned on or off in Settings shows in the search that's still there
+  useSettings.subscribe((s, before) => {
+    if (s.sources === before.sources) return;
+    const { tab, results, query } = get();
+    if ((tab === "audius" && !s.sources.audius) || (tab === "radio" && !s.sources.radio)) set({ tab: "all" });
+    if (query.trim()) void loadFree(results?.showingFor ?? results?.query ?? query.trim());
+  });
+
   function remember(query: string): void {
     const q = query.trim();
     if (!q) return;
@@ -157,14 +209,17 @@ export const useSearch = create<SearchStore>((set, get) => {
     kindError: false,
     lyrics: null,
     lyricsLoading: false,
+    free: null,
+    freeLoading: false,
     setQuery(query) {
       set({ query });
       clearTimeout(timer);
       if (!query.trim()) {
         latest++;
         latestLyrics++;
+        latestFree++;
         // a new search starts on All
-        set({ results: null, loading: false, error: null, tab: "all", lyrics: null, lyricsLoading: false });
+        set({ results: null, loading: false, error: null, tab: "all", lyrics: null, lyricsLoading: false, free: null, freeLoading: false });
         return;
       }
       set({ loading: !fresh(cache, query.trim().toLowerCase()) });
@@ -184,6 +239,7 @@ export const useSearch = create<SearchStore>((set, get) => {
       clearTimeout(timer);
       cache.delete(q.trim().toLowerCase());
       lyricCache.delete(q.trim().toLowerCase());
+      freeCache.clear();
       if (isKind(tab)) kindCache.delete(`${tab}:${(results?.showingFor ?? q).trim().toLowerCase()}`);
       void run(q);
     },
@@ -219,6 +275,23 @@ export const useSearch = create<SearchStore>((set, get) => {
         set({ results: next });
       } catch {
         toast(`Couldn't load more ${what}. Try the search again.`, { kind: "error" });
+      } finally {
+        set({ loadingMore: false });
+      }
+    },
+    async loadMoreFree() {
+      const { free, loadingMore } = get();
+      if (!free?.more || loadingMore) return;
+      set({ loadingMore: true });
+      try {
+        const page = await window.encore.audius.search(free.query, free.looked);
+        const current = get().free;
+        if (!current || current.query !== free.query) return;
+        const seen = new Set(current.tracks.map((t) => t.id));
+        const added = page.tracks.filter((t) => !seen.has(t.id));
+        set({ free: { ...current, tracks: [...current.tracks, ...added], more: page.more, looked: current.looked + AUDIUS_PAGE } });
+      } catch {
+        toast("Couldn't load more songs from Audius", { kind: "error" });
       } finally {
         set({ loadingMore: false });
       }

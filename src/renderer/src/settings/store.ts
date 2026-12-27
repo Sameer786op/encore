@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { GlobalKeysConfig } from "@shared/shortcuts";
+import type { YouTubeQuality } from "@shared/sources";
 import type { AppIconChoice, MiniConfig } from "@shared/types";
 import { DEFAULT_EQ, type EqSettings } from "@/audio/eq";
 import { DEFAULT_SPACE, normalizeSpace, type SpaceSettings } from "@/player/spatial";
@@ -13,6 +14,10 @@ export interface Settings {
   smartTransitions: boolean;
   /** play every song at about the same loudness */
   levelling: boolean;
+  /** YouTube Music's songs at the best quality on offer, or at about 128 kbps for less data */
+  youtubeQuality: YouTubeQuality;
+  /** the free sources beside YouTube Music: whether each shows in Search */
+  sources: { audius: boolean; radio: boolean };
   /** play songs exactly as they come: the EQ, levelling, speed and reverb step aside (and keep their settings); spatial sound stays */
   pureSound: boolean;
   eq: EqSettings;
@@ -77,6 +82,8 @@ export const DEFAULT_SETTINGS: Settings = {
   crossfadeSameAlbum: false,
   smartTransitions: true,
   levelling: true,
+  youtubeQuality: "best",
+  sources: { audius: true, radio: true },
   pureSound: false,
   eq: DEFAULT_EQ,
   sound: { speed: 1, keepPitch: false, reverb: 0 },
@@ -138,6 +145,7 @@ function load(): Settings {
       edgeLight: { ...DEFAULT_SETTINGS.edgeLight, ...saved.edgeLight },
       miniPlayer: { ...DEFAULT_SETTINGS.miniPlayer, ...saved.miniPlayer },
       discord: { ...DEFAULT_SETTINGS.discord, ...saved.discord },
+      sources: { ...DEFAULT_SETTINGS.sources, ...saved.sources },
       glassAreas: {
         sidebar: { ...DEFAULT_SETTINGS.glassAreas.sidebar, ...saved.glassAreas?.sidebar },
         player: { ...DEFAULT_SETTINGS.glassAreas.player, ...saved.glassAreas?.player },

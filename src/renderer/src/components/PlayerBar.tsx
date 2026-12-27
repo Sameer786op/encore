@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AudioLines, Ellipsis, LoaderCircle, Pause, PictureInPicture2, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, SlidersVertical, Sparkles, UsersRound, Volume, Volume1, Volume2, VolumeX } from "lucide-react";
-import type { Track } from "@shared/types";
+import { isLive, type Track } from "@shared/types";
 import { useJam } from "@/jam/store";
 import { useView } from "@/ui/view";
 import { navigate } from "@/nav/store";
 import { useCurrentTrack, usePlayer } from "@/player/store";
 import { useSettings } from "@/settings/store";
+import { findSong, useAsHeard } from "@/stations/store";
 import { cn } from "@/lib/cn";
 import { formatTime } from "@/lib/format";
 import { openMenu } from "@/ui/menu";
@@ -21,7 +22,8 @@ import { LiquidButton } from "@/visuals/liquid/Liquid";
 import { setLiquidLook, type Colour } from "@/visuals/liquid/painter";
 import { useMoments } from "@/moments/store";
 import { Slider } from "./Slider";
-import { SeekTube } from "./SeekTube";
+import { Bitrate } from "./Bitrate";
+import { LiveTube, SeekTube } from "./SeekTube";
 import { JamPanel, useJamGuest } from "./JamPanel";
 import { formatSpeed, isNormalSound, SoundPanel } from "./SoundPanel";
 import { spaceLabel } from "./SpaceSound";
@@ -170,8 +172,27 @@ function OnYouTube({ track }: { track: Track }) {
   );
 }
 
+/** what a radio station is playing, on which station; a press looks the song up, to play it whole and keep it */
+function OnAir({ track, shown }: { track: Track; shown: Track }) {
+  const known = shown !== track;
+  return (
+    <div className="min-w-0" onContextMenu={(e) => openMenu(e, trackMenu(track))}>
+      <button
+        onClick={() => known && findSong(shown.title)}
+        title={known ? `Find this song: ${shown.title}` : track.title}
+        className={cn("block max-w-full truncate text-left font-display text-[15.5px] leading-[1.4] font-semibold tracking-[-0.02em] text-ink", known && "hover:underline hover:decoration-white/40 hover:underline-offset-2")}
+      >
+        {shown.title}
+      </button>
+      <span className="block truncate text-[13.5px] font-medium leading-[1.4] text-ink-2">{known ? track.title : track.artists[0]?.name}</span>
+    </div>
+  );
+}
+
 function Song() {
   const track = useCurrentTrack();
+  const shown = useAsHeard(track);
+  if (track && shown && isLive(track)) return <OnAir track={track} shown={shown} />;
   if (!track) {
     return (
       <div className="min-w-0 leading-tight">
@@ -207,11 +228,26 @@ function Song() {
 function Seek() {
   const position = usePlayer((s) => s.position);
   const duration = usePlayer((s) => s.duration);
+  const playing = usePlayer((s) => s.status === "playing");
+  const live = isLive(useCurrentTrack());
   return (
     <div className="flex min-w-[120px] flex-1 items-center gap-3">
-      <span className="w-9 shrink-0 text-right text-[13px] tabular-nums text-ink-2">{formatTime(position)}</span>
-      <SeekTube className="min-w-0 flex-1" />
-      <span className="w-9 shrink-0 text-[13px] tabular-nums text-ink-3">{formatTime(duration)}</span>
+      {live ? (
+        <>
+          <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-bold text-ink">
+            <span aria-hidden className={cn("size-2 rounded-full bg-accent", playing ? "animate-pulse" : "opacity-40")} />
+            Live
+          </span>
+          <LiveTube className="min-w-0 flex-1" />
+        </>
+      ) : (
+        <>
+          <span className="w-9 shrink-0 text-right text-[13px] tabular-nums text-ink-2">{formatTime(position)}</span>
+          <SeekTube className="min-w-0 flex-1" />
+          <span className="w-9 shrink-0 text-[13px] tabular-nums text-ink-3">{formatTime(duration)}</span>
+        </>
+      )}
+      <Bitrate className="hidden @min-[1100px]:block" />
     </div>
   );
 }
@@ -262,7 +298,7 @@ function Extras() {
       { label: "Sound", icon: SlidersVertical, state: sounds.join(", ") || "Speed, 8D", onSelect: () => setPanel("sound") },
       { label: "Listen with friends", icon: UsersRound, state: listening, onSelect: () => setPanel("jam") },
       { label: "Mini player", icon: PictureInPicture2, state: miniOpen ? "On" : "", onSelect: () => void (miniOpen ? window.encore.mini.close() : window.encore.mini.open()) },
-      { label: marking ? "The best part ends here" : "Mark the best part", icon: Sparkles, disabled: !track, onSelect: () => useMoments.getState().toggleMark() },
+      { label: marking ? "The best part ends here" : "Mark the best part", icon: Sparkles, disabled: !track || isLive(track), onSelect: () => useMoments.getState().toggleMark() },
     ]);
   return (
     <>

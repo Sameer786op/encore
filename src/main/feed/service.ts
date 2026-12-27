@@ -10,7 +10,7 @@ import { getSetting, mapLimit, setSetting } from "../settings";
 import { assembleMix, describeMix, groupArtists, type MixArtist } from "./mixes";
 import { assembleMoodMix, describeMood, pickSeeds, suits } from "./moods";
 import { diffReleases, releasesForFeed, type SeenRelease } from "./releases";
-import { buildTaste, forgottenFavourites, onRepeat, primaryArtist, seededRandom, shuffle, type Play, type SongTaste, type Taste } from "./taste";
+import { buildTaste, forgottenFavourites, onRepeat, primaryArtist, seededRandom, shuffle, youtubeArtist, type Play, type SongTaste, type Taste } from "./taste";
 
 // Builds the personal home page once a day: daily mixes, new releases from
 // your artists, songs on repeat and forgotten favourites. Also watches your
@@ -205,7 +205,7 @@ export class FeedService {
       ...imported.map((r) => ({ title: r.title, artist: r.artist, playedAt: r.played_at, count: r.play_count, videoId: r.video_id ?? undefined })),
       ...own.map((r) => {
         const track = JSON.parse(r.data) as Track;
-        return { title: track.title, artist: track.artists[0]?.name ?? "", artistId: track.artists[0]?.id, playedAt: r.played_at, count: 1, track };
+        return { title: track.title, artist: track.artists[0]?.name ?? "", artistId: youtubeArtist(track), playedAt: r.played_at, count: 1, track };
       }),
     ];
   }

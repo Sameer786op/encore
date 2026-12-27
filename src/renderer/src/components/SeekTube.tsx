@@ -108,6 +108,34 @@ export function SeekTube({ className }: { className?: string }) {
   );
 }
 
+/** a radio station's place in the bar: the wave runs its whole length, since there's no beginning to be past and no end to come */
+export function LiveTube({ className }: { className?: string }) {
+  const playing = usePlayer((s) => s.status === "playing");
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div aria-hidden className={cn("relative h-7", className)}>
+      <div ref={box} className="absolute inset-0 overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_14px,black_calc(100%-14px),transparent)]">
+        <span className={cn("absolute inset-x-0 top-1/2 -translate-y-1/2 rounded-full bg-white/[0.13] transition-opacity duration-300", playing && "opacity-0")} style={{ height: LINE }} />
+        {width > 0 && (
+          <motion.div className="absolute inset-0" initial={false} animate={{ scaleY: playing ? 1 : 0.05, opacity: playing ? 1 : 0 }} transition={{ type: "spring", stiffness: 260, damping: 20, opacity: { duration: 0.25 } }}>
+            <Wave width={width} running={playing} />
+          </motion.div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** the wave, one longer than the line, so it can slide by one and start again without anyone seeing */
 function Wave({ width, running }: { width: number; running: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);

@@ -1,13 +1,14 @@
 import { useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { BellOff, BellRing, Check, ChevronLeft, ChevronRight, Heart, ListMusic, LoaderCircle, Play, Plus, Shuffle } from "lucide-react";
+import { BellOff, BellRing, Check, ChevronLeft, ChevronRight, Heart, ListMusic, LoaderCircle, Play, Plus, RadioTower, Shuffle } from "lucide-react";
 import type { Mood } from "@shared/moods";
-import type { AlbumSummary, ArtistSummary, DailyMix, HomeSection, Playlist, RemotePlaylist, Track } from "@shared/types";
+import type { AlbumSummary, ArtistSummary, DailyMix, HomeSection, Playlist, RemotePlaylist, Station, Track } from "@shared/types";
 import { ACCOUNT_NAMES } from "@shared/types";
 import { useLibrary } from "@/library/store";
 import { navigate } from "@/nav/store";
 import { usePlayer } from "@/player/store";
-import type { PlayContext } from "@/player/queue";
+import { currentItem, type PlayContext } from "@/player/queue";
+import { noteStations, stationsContext } from "@/stations/store";
 import { cn } from "@/lib/cn";
 import { artistNames, plural } from "@/lib/format";
 import { openMenu, type MenuEntry } from "@/ui/menu";
@@ -16,8 +17,10 @@ import { Artwork, Mosaic } from "./Artwork";
 import { GlowCover } from "./GlowCover";
 import { MixCover, MoodCover } from "./MixCover";
 import { useMoodMix } from "./MoodPicker";
-import { SectionTitle } from "./common";
+import { PlayingBars } from "./PlayingBars";
+import { LikeButton, SectionTitle } from "./common";
 import { ServiceIcon } from "./ServiceIcon";
+import { warmUp } from "./TrackList";
 import { trackMenu } from "./trackMenu";
 import { playlistMenu } from "./playlistMenu";
 import { albumCache, remotePlaylistCache } from "@/pages/albumCache";
@@ -51,7 +54,7 @@ const LIFT = "relative transition-transform duration-500 ease-[cubic-bezier(0.32
 const TITLE = "mt-2 truncate font-display text-[14px] font-semibold leading-[1.45] tracking-[-0.02em]";
 const LINE = "truncate text-[13px] leading-[1.45] text-ink-2";
 
-function CardShell({ children, onClick, onContextMenu, className }: { children: ReactNode; onClick: () => void; onContextMenu?: (e: React.MouseEvent) => void; className?: string }) {
+function CardShell({ children, onClick, onContextMenu, onPointerEnter, className }: { children: ReactNode; onClick: () => void; onContextMenu?: (e: React.MouseEvent) => void; onPointerEnter?: () => void; className?: string }) {
   return (
     <motion.div
       role="button"
@@ -59,6 +62,7 @@ function CardShell({ children, onClick, onContextMenu, className }: { children: 
       onClick={onClick}
       onKeyDown={(e) => e.key === "Enter" && onClick()}
       onContextMenu={onContextMenu}
+      onPointerEnter={onPointerEnter}
       whileTap={{ scale: 0.97 }}
       transition={{ type: "spring", stiffness: 500, damping: 34 }}
       className={cn("group w-full rounded-[22px] p-2 pb-1.5 outline-none focus-visible:bg-[var(--row-hover)]", className)}
@@ -71,13 +75,46 @@ function CardShell({ children, onClick, onContextMenu, className }: { children: 
 export function TrackCard({ track, list, index, context }: { track: Track; list: Track[]; index: number; context: PlayContext }) {
   const play = () => usePlayer.getState().playTracks(list, index, context);
   return (
-    <CardShell onClick={play} onContextMenu={(e) => openMenu(e, trackMenu(track))}>
+    <CardShell onClick={play} onContextMenu={(e) => openMenu(e, trackMenu(track))} onPointerEnter={() => warmUp(track)}>
       <div className={LIFT}>
         <Artwork src={track.artwork} className={ART} />
         <HoverPlay onClick={play} label={`Play ${track.title}`} />
       </div>
       <div className={TITLE}>{track.title}</div>
       <div className={LINE}>{artistNames(track.artists)}</div>
+    </CardShell>
+  );
+}
+
+/** a radio station, with what it broadcasts at on its cover; Next goes on to the one after it in `list` */
+export function StationCard({ station, list, index, label }: { station: Station; list: Station[]; index: number; label: string }) {
+  const { track, kbps, country } = station;
+  const on = usePlayer((s) => currentItem(s.queue)?.track.id === track.id);
+  const status = usePlayer((s) => (currentItem(s.queue)?.track.id === track.id ? s.status : "idle"));
+  const play = () => {
+    noteStations(list);
+    // the second press of a double-click mustn't stop what the first one started
+    if (status === "loading") return;
+    if (on) return usePlayer.getState().togglePlay();
+    usePlayer.getState().playTracks(list.map((s) => s.track), index, stationsContext(label));
+  };
+  const sounding = status === "playing" || status === "loading";
+  return (
+    <CardShell onClick={play} onContextMenu={(e) => openMenu(e, trackMenu(track))} onPointerEnter={() => (noteStations([station]), warmUp(track))}>
+      <div className={LIFT}>
+        <Artwork src={track.artwork} className={ART} fallback={<RadioTower className="size-1/3" strokeWidth={1.5} />} />
+        <LikeButton track={track} className="absolute right-2.5 top-2.5 size-8 bg-black/70 text-snow opacity-0 transition-opacity hover:text-snow focus-visible:opacity-100 group-hover:opacity-100 aria-pressed:text-accent aria-pressed:opacity-100" />
+        {kbps > 0 && <span className="absolute bottom-2.5 left-2.5 rounded-full bg-black/75 px-2.5 py-[5px] text-[11.5px] font-bold leading-none tabular-nums text-snow">{kbps} kbps</span>}
+        {on && sounding ? (
+          <span className="molten absolute bottom-2.5 right-2.5 grid size-10 place-items-center rounded-full">
+            {status === "loading" ? <LoaderCircle className="size-4 animate-spin" /> : <PlayingBars className="text-on-lava [&>*]:![background:currentColor]" />}
+          </span>
+        ) : (
+          <HoverPlay onClick={play} label={`Play ${track.title}`} />
+        )}
+      </div>
+      <div className={TITLE}>{track.title}</div>
+      <div className={LINE}>{country ?? "Live radio"}</div>
     </CardShell>
   );
 }

@@ -59,7 +59,7 @@ export class BackgroundTray {
     if (!this.tray) return;
     const track = this.now?.track;
     const playing = !!this.now?.playing;
-    const key = `${track?.id ?? ""}|${playing}`;
+    const key = `${track?.id ?? ""}|${track?.title ?? ""}|${playing}`;
     if (key === this.menuKey) return;
     this.menuKey = key;
     const artists = track?.artists.map((a) => a.name).join(", ");

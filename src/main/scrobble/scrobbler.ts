@@ -33,7 +33,7 @@ export function toScrobble(track: Track, startedAt: number): Scrobble {
     album: track.album?.title,
     durationMs: track.durationMs || undefined,
     timestamp: Math.floor(startedAt / 1000),
-    url: track.source === "youtube" ? `https://music.youtube.com/watch?v=${track.sourceId}` : undefined,
+    url: track.source === "youtube" ? `https://music.youtube.com/watch?v=${track.sourceId}` : track.source === "audius" ? track.link : undefined,
   };
 }
 

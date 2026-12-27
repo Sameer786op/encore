@@ -12,6 +12,12 @@ describe("mediaUrl", () => {
     expect(mediaUrl(song, 1)).toBe("encore-media://youtube/abc-123?fresh=1");
   });
 
+  it("says the quality of a YouTube song that isn't the best, so all of it comes from one file", () => {
+    expect(mediaUrl(song, 0, 0, "128")).toBe("encore-media://youtube/abc-123?q=128");
+    expect(mediaUrl(song, 1, 2, "128")).toBe("encore-media://youtube/abc-123?q=128&fresh=1&try=2");
+    expect(mediaUrl({ source: "audius", sourceId: "NlV7dpp" }, 0, 0, "128")).toBe("encore-media://audius/NlV7dpp");
+  });
+
   it("is new after every failure, as Chromium doesn't ask again for an address that failed", () => {
     const tried = [mediaUrl(song), mediaUrl(song, 1, 1), mediaUrl(song, 0, 2), mediaUrl(song, 1, 3)];
     expect(new Set(tried).size).toBe(tried.length);

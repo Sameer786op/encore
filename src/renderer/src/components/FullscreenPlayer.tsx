@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronDown, Ellipsis, Expand, Info, MicVocal, SunMedium } from "lucide-react";
-import type { Track } from "@shared/types";
+import { isLive, type Track } from "@shared/types";
 import { SCREEN, useOfficial } from "@/player/official";
 import { useCurrentTrack, usePlayer } from "@/player/store";
 import { KaraokeStage } from "@/lyrics/Karaoke";
@@ -89,11 +89,13 @@ function Options() {
   const hasTrack = usePlayer((s) => s.queue.index >= 0);
   const karaoke = usePlayer((s) => s.karaoke !== null);
   const setKaraoke = usePlayer((s) => s.setKaraoke);
+  // a station has no words to sing along to
+  const live = isLive(useCurrentTrack());
   return (
     <button
       onClick={(e) =>
         openMenu(e, [
-          { label: "Karaoke", icon: MicVocal, state: karaoke ? "On" : "Off", disabled: !hasTrack, onSelect: () => setKaraoke(karaoke ? null : "none") },
+          { label: "Karaoke", icon: MicVocal, state: karaoke ? "On" : "Off", disabled: !hasTrack || live, onSelect: () => setKaraoke(karaoke ? null : "none") },
           { label: "Song details", icon: Info, state: details ? "On" : "Off", onSelect: () => update({ songDetails: !details }) },
           { label: `Edge light ${edgeColours(edge)}`, icon: SunMedium, state: edge.enabled ? "On" : "Off", onSelect: () => update({ edgeLight: { ...edge, enabled: !edge.enabled } }) },
           "divider",

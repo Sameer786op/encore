@@ -13,6 +13,7 @@ import type {
   PlayerCommand,
   ProfileStatus,
   ScrobbleStatus,
+  StationNow,
   UpdateStatus,
   WindowState,
 } from "@shared/types";
@@ -41,6 +42,17 @@ const api: EncoreApi = {
     quality: (trackId) => ipcRenderer.invoke(IPC.quality, trackId),
     problem: (trackId) => ipcRenderer.invoke(IPC.problem, trackId),
     reachable: () => ipcRenderer.invoke(IPC.reachable),
+  },
+  audius: {
+    search: (query, offset) => ipcRenderer.invoke(IPC.audiusSearch, query, offset),
+    trending: (genre) => ipcRenderer.invoke(IPC.audiusTrending, genre),
+  },
+  stations: {
+    search: (query) => ipcRenderer.invoke(IPC.stationsSearch, query),
+    browse: (kind) => ipcRenderer.invoke(IPC.stationsBrowse, kind),
+    country: () => ipcRenderer.invoke(IPC.stationsCountry),
+    warm: (trackId) => ipcRenderer.invoke(IPC.stationsWarm, trackId),
+    onNow: (listener) => subscribe<StationNow>(IPC.stationNow, listener),
   },
   library: {
     get: () => ipcRenderer.invoke(IPC.libraryGet),

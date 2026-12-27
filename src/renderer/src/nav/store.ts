@@ -17,6 +17,9 @@ export type Route =
   | { name: "import-job"; id: string }
   | { name: "listening" }
   | { name: "local" }
+  /** the free sources beside YouTube Music */
+  | { name: "audius" }
+  | { name: "radio" }
   | { name: "settings" };
 
 interface NavStore {

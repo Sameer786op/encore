@@ -11,7 +11,9 @@ import { TrackList } from "@/components/TrackList";
 import { useHomeFeed } from "@/feed/homeSections";
 import { navigate } from "@/nav/store";
 import { usePlayer } from "@/player/store";
+import { FreeResults, FreeRows, FreeTab } from "@/search/Free";
 import { useSearch } from "@/search/store";
+import { useSettings } from "@/settings/store";
 import { artistNames, formatTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
@@ -252,13 +254,15 @@ const TABS: { value: SearchTab; label: string }[] = [
   { value: "playlists", label: "Playlists" },
 ];
 
-/** All, Songs, Videos… the molten pill slides to the one picked */
-function SearchTabs() {
+/** All, Songs, Videos… the molten pill slides to the one picked. `others`: only the sources beside YouTube Music, when that isn't answering */
+function SearchTabs({ others }: { others?: boolean }) {
   const tab = useSearch((s) => s.tab);
   const setTab = useSearch((s) => s.setTab);
+  const { audius, radio } = useSettings((s) => s.sources);
+  const tabs = [...(others ? TABS.slice(0, 1) : TABS), ...(audius ? [{ value: "audius" as const, label: "Audius" }] : []), ...(radio ? [{ value: "radio" as const, label: "Radio" }] : [])];
   return (
     <div role="tablist" aria-label="Kinds of results" className="mb-7 flex flex-wrap gap-2">
-      {TABS.map((t) => (
+      {tabs.map((t) => (
         <button
           key={t.value}
           role="tab"
@@ -493,6 +497,8 @@ function AllResults({ results }: { results: SearchResults }) {
 
       {results.top && moreSongs}
 
+      <FreeResults query={results.showingFor ?? results.query} />
+
       {results.videos.length > 0 && (
         <section className="mt-9">
           <SectionTitle>Videos and live versions</SectionTitle>
@@ -523,6 +529,9 @@ export function SearchPage() {
   const error = useSearch((s) => s.error);
   const submit = useSearch((s) => s.submit);
   const tab = useSearch((s) => s.tab);
+  const free = useSearch((s) => s.free);
+  // with nothing from YouTube Music, what the other sources found still shows
+  const others = !loading && !!free && (free.tracks.length > 0 || free.stations.length > 0);
 
   const context = { kind: "search" as const, label: `"${results?.query ?? query}"` };
   const hasAnything = results && (results.tracks.length || results.albums.length || results.artists.length || results.videos.length || results.playlists.length);
@@ -536,13 +545,27 @@ export function SearchPage() {
       {!query.trim() && (
         <>
           <RecentSearches />
+          <FreeRows />
           <Popular />
         </>
       )}
 
       {query.trim() && loading && !results && <SearchSkeleton />}
 
-      {query.trim() && error && (
+      {query.trim() && error && others && (
+        <>
+          <p className="-mt-2 mb-6 text-[14px] text-ink-2">
+            YouTube Music isn't answering right now, so these are from the other sources.{" "}
+            <button onClick={() => submit()} className="font-semibold text-accent-ink underline-offset-2 hover:underline">
+              Try it again
+            </button>
+          </p>
+          <SearchTabs others />
+          {tab === "audius" || tab === "radio" ? <FreeTab tab={tab} query={free.query} /> : <FreeResults query={free.query} />}
+        </>
+      )}
+
+      {query.trim() && error && !others && (
         <EmptyState
           icon={<SearchX className="size-7" />}
           title="Search didn't go through"
@@ -596,6 +619,7 @@ export function SearchPage() {
               ))}
 
             {(tab === "artists" || tab === "albums" || tab === "playlists") && <KindResults tab={tab} results={results} />}
+            {(tab === "audius" || tab === "radio") && <FreeTab tab={tab} query={results.showingFor ?? results.query} />}
           </motion.div>
         </>
       ) : null}

@@ -2,8 +2,10 @@
 
 import type { MoodId } from "./moods";
 import type { GlobalCommand, GlobalKeysConfig, GlobalKeyState } from "./shortcuts";
+import type { StationKind, YouTubeQuality } from "./sources";
 
-export type TrackSource = "youtube" | "local";
+/** YouTube Music, a file on this computer, a song on Audius, or a radio station that's on the air */
+export type TrackSource = "youtube" | "local" | "audius" | "station";
 
 export interface ArtistRef {
   id?: string;
@@ -28,6 +30,29 @@ export interface Track {
   explicit?: boolean;
   /** ReplayGain from a local file's tags, in dB */
   gainDb?: number;
+  /** its page on the web, where that can't be worked out from its id */
+  link?: string;
+}
+
+/** a radio station: it has no length, nowhere to seek to, and no end */
+export const isLive = (track: Pick<Track, "source"> | null | undefined): boolean => track?.source === "station";
+
+/** a radio station from the directory; it plays as a track of its own */
+export interface Station {
+  track: Track;
+  /** "MP3" or "AAC" */
+  codec: string;
+  /** what it broadcasts at, or 0 when the directory doesn't know */
+  kbps: number;
+  country?: string;
+}
+
+/** what the station that's on is playing, and what it really broadcasts at */
+export interface StationNow {
+  /** the station's own id, without "station:" */
+  id: string;
+  song: string | null;
+  quality?: StreamQuality;
 }
 
 export interface AlbumSummary {
@@ -69,8 +94,8 @@ export interface SearchResults {
   moreVideos?: string;
 }
 
-/** the tabs over search results; the last three each ask YouTube Music for just that kind */
-export type SearchTab = "all" | "songs" | "videos" | "artists" | "albums" | "playlists";
+/** the tabs over search results: YouTube Music's, three of which ask it for just that kind, then the other free sources */
+export type SearchTab = "all" | "songs" | "videos" | "artists" | "albums" | "playlists" | "audius" | "radio";
 export type SearchKind = "artists" | "albums" | "playlists";
 
 export interface SearchKindResults {
@@ -91,12 +116,15 @@ export type SuggestedItem =
   | { kind: "album"; album: AlbumSummary; subtitle: string }
   | { kind: "playlist"; playlist: RemotePlaylist; subtitle: string };
 
-/** the format a song streams in */
+/** the format a song plays in, as it really is */
 export interface StreamQuality {
-  /** "opus" or "mp4a.40.2" */
+  /** "opus", "mp4a.40.2", "mp3", "flac"… */
   codec: string;
   kbps: number;
+  /** 0 when it isn't known */
   sampleRate: number;
+  /** a file that lost nothing when it was made smaller */
+  lossless?: boolean;
   /** YouTube Premium's 256 kbps audio, through the person's own account */
   premium?: boolean;
 }
@@ -175,6 +203,10 @@ export const NO_CONNECTION = "there's no internet connection";
 export const NEEDS_ACCOUNT = "YouTube isn't sending whole songs to people who aren't signed in right now";
 /** the same refusal, with a YouTube Music account already connected */
 export const HELD_BACK = "YouTube isn't sending whole songs to this computer right now";
+
+/** a radio station that sends less than it takes to play it, and one that keeps to its own country: no use trying again */
+export const STATION_SLOW = "it's coming through too slowly right now";
+export const STATION_ELSEWHERE = "it doesn't broadcast to this country";
 
 // ---- who's signed in to Vyse Music, with Google ----
 
@@ -647,16 +679,33 @@ export interface EncoreApi {
     searchMore(token: string): Promise<{ tracks: Track[]; more?: string }>;
     playlist(id: string): Promise<RemotePlaylistDetails>;
     radio(track: Track): Promise<Track[]>;
-    /** how much louder than YouTube's target a song is, in dB; null when unknown */
+    /** how much louder than YouTube's target a YouTube song is, in dB; null when unknown */
     loudness(trackId: string): Promise<number | null>;
-    /** the format a YouTube song streams in, or null for other songs */
+    /** the format a song plays in, or null when that can't be told */
     quality(trackId: string): Promise<StreamQuality | null>;
     /** resolves and caches the stream ahead of time so the next track starts instantly */
     prefetch(trackId: string): Promise<void>;
-    /** why a YouTube song couldn't play, in plain words, or null when there's nothing to say; NO_CONNECTION, NEEDS_ACCOUNT and HELD_BACK would stop every other song too */
+    /** why a song couldn't play, in plain words, or null when there's nothing to say; NO_CONNECTION, NEEDS_ACCOUNT and HELD_BACK would stop every other song too */
     problem(trackId: string): Promise<string | null>;
     /** whether YouTube answers at all, to know when the internet is back */
     reachable(): Promise<boolean>;
+  };
+  /** songs from Audius, at 320 kbps */
+  audius: {
+    search(query: string, offset?: number): Promise<{ tracks: Track[]; more: boolean }>;
+    /** what's played most this week, of one genre or all of them */
+    trending(genre?: string): Promise<Track[]>;
+  };
+  /** radio stations on the air */
+  stations: {
+    search(query: string): Promise<Station[]>;
+    browse(kind: StationKind): Promise<Station[]>;
+    /** the name of the country Windows is set to, for "Near you" */
+    country(): Promise<string | null>;
+    /** tunes in to a station ahead of time, for someone who's about to play it */
+    warm(trackId: string): Promise<void>;
+    /** the station that's on plays another song */
+    onNow(listener: (now: StationNow) => void): () => void;
   };
   library: {
     get(): Promise<LibrarySnapshot>;
@@ -806,8 +855,8 @@ export interface EncoreApi {
     setStartup(on: boolean): Promise<StartupStatus>;
     /** true when the window is now full screen */
     toggleFullScreen(): Promise<boolean>;
-    /** backgroundPlay: closing the window while music plays keeps it going from the system tray */
-    configure(config: { backgroundPlay: boolean }): Promise<void>;
+    /** backgroundPlay: closing the window while music plays keeps it going from the system tray; youtubeQuality is for the songs after this one */
+    configure(config: { backgroundPlay: boolean; youtubeQuality: YouTubeQuality }): Promise<void>;
     /** the window frame, title bar buttons and native dialogs follow this */
     setTheme(theme: ThemeSetting): Promise<void>;
     /** the icon on the taskbar, in the tray and on the Start menu and desktop shortcuts */
@@ -872,10 +921,11 @@ export const APP_ICONS: AppIconChoice[] = ["white", "black"];
 
 /**
  * the URL the audio element plays; the main process proxies it to the real stream. `failures` is how often this song
- * has failed to load: Chromium remembers a URL that failed and doesn't ask for it again, so each try needs its own
+ * has failed to load: Chromium remembers a URL that failed and doesn't ask for it again, so each try needs its own.
+ * `quality` is part of a YouTube song's address, so every piece of it comes from the same file
  */
-export function mediaUrl(track: Pick<Track, "source" | "sourceId">, attempt = 0, failures = 0): string {
-  const query = [attempt > 0 && `fresh=${attempt}`, failures > 0 && `try=${failures}`].filter(Boolean).join("&");
+export function mediaUrl(track: Pick<Track, "source" | "sourceId">, attempt = 0, failures = 0, quality: YouTubeQuality = "best"): string {
+  const query = [track.source === "youtube" && quality !== "best" && `q=${quality}`, attempt > 0 && `fresh=${attempt}`, failures > 0 && `try=${failures}`].filter(Boolean).join("&");
   return `${MEDIA_SCHEME}://${track.source}/${encodeURIComponent(track.sourceId)}${query && `?${query}`}`;
 }
 

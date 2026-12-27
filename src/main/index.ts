@@ -20,9 +20,10 @@ import type {
   Track,
   WindowState,
 } from "@shared/types";
-import { ACCOUNT_SERVICES, MINI_CORNERS, MOMENT_MAX_S, MOMENT_MIN_S, type AccountService, type MiniConfig, type MiniCorner, type SpotifyAppInfo } from "@shared/types";
+import { ACCOUNT_SERVICES, isLive, MINI_CORNERS, MOMENT_MAX_S, MOMENT_MIN_S, type AccountService, type MiniConfig, type MiniCorner, type SpotifyAppInfo } from "@shared/types";
 import { IPC } from "@shared/ipc";
 import { isMoodId } from "@shared/moods";
+import { AUDIUS_GENRES, isStationKind } from "@shared/sources";
 import { shouldScrobble } from "@shared/scrobbleRules";
 import { AppleProvider } from "./accounts/apple";
 import { GoogleSignIn } from "./accounts/google";
@@ -51,13 +52,15 @@ import { ImportManager } from "./imports/manager";
 import { readSpotify } from "./imports/links";
 import { ImportService } from "./imports/service";
 import { Library } from "./library/library";
-import { LocalLibrary } from "./local/local";
+import { fileQuality, LocalLibrary } from "./local/local";
 import { findByLyrics } from "./lyrics/find";
 import { cleanLines, editOf, LyricsService } from "./lyrics/lyrics";
 import { MiniPlayer } from "./mini/mini";
 import { Matcher } from "./matching/matcher";
 import { classify } from "./matching/score";
 import { handleMediaProtocol, registerMediaScheme } from "./media-protocol";
+import { Audius, AUDIUS_ARTIST, isAudiusId } from "./sources/audius";
+import { countryName, isStationId, Stations } from "./sources/stations";
 import { Lastfm, ListenBrainz } from "./scrobble/clients";
 import { Scrobbler } from "./scrobble/scrobbler";
 import { Updater } from "./updates/updater";
@@ -66,7 +69,7 @@ import { album, artist, home, moodPlaylists, moodRadio, playlist, radio, remoteP
 import { youtubeLyrics } from "./youtube/timedLyrics";
 import { configureYouTube, createYouTube } from "./youtube/client";
 import { usePremiumAccount } from "./youtube/premium";
-import { problemWith, resolveAudio } from "./youtube/streams";
+import { problemWith, resolveAudio, setYouTubeQuality } from "./youtube/streams";
 import icon from "../../resources/icon.png?asset";
 import iconBlack from "../../resources/icon-black.png?asset";
 
@@ -115,6 +118,8 @@ let appearance: Appearance;
 let accounts: AccountSync;
 let login: GoogleLogin;
 let accountWeb: AccountWeb | null = null;
+const audius = new Audius();
+const stations = new Stations((now) => mainWindow?.webContents.send(IPC.stationNow, now));
 const discord = new DiscordRpc();
 let discordShowWhenPaused = false;
 let nowPlaying: NowPlaying | null = null;
@@ -441,14 +446,14 @@ function registerPlayerSync(): void {
     updatePresence();
     // tell the scrobbling services once per song, when it starts playing
     if (!state.track) nowPlayingSentFor = "";
-    else if (state.playing && isTrack(state.track) && nowPlayingSentFor !== state.track.id) {
+    else if (state.playing && isTrack(state.track) && !isLive(state.track) && nowPlayingSentFor !== state.track.id) {
       nowPlayingSentFor = state.track.id;
       scrobbler.nowPlaying(state.track);
     }
   });
   // a song was heard long enough to count
   ipcMain.on(IPC.scrobblePlayed, (event, track: unknown, startedAt: unknown, listenedMs: unknown) => {
-    if (!mainWindow || event.sender !== mainWindow.webContents || !isTrack(track)) return;
+    if (!mainWindow || event.sender !== mainWindow.webContents || !isTrack(track) || isLive(track)) return;
     if (typeof startedAt !== "number" || typeof listenedMs !== "number") return;
     // the services only take listens from the last two weeks, and none from the future
     if (startedAt > Date.now() + 60_000 || startedAt < Date.now() - 14 * 86_400_000) return;
@@ -467,7 +472,25 @@ function isTrack(value: unknown): value is Track {
   const t = value as Track;
   if (!t || typeof t.id !== "string" || typeof t.sourceId !== "string" || typeof t.title !== "string") return false;
   if (t.source === "youtube") return /^[\w-]{11}$/.test(t.sourceId);
+  if (t.source === "audius") return isAudiusId(t.sourceId);
+  if (t.source === "station") return isStationId(t.sourceId);
   return t.source === "local" && /^[a-f0-9]{40}$/.test(t.sourceId);
+}
+
+/** a song that can be liked, listed and counted; a radio station isn't one */
+const isSong = (value: unknown): value is Track => isTrack(value) && !isLive(value);
+
+/** "youtube:abc" as its source and the id there */
+function trackParts(value: unknown): [source: string, id: string] {
+  const id = stringArg(value, "track id");
+  const at = id.indexOf(":");
+  return [id.slice(0, Math.max(0, at)), id.slice(at + 1)];
+}
+
+/** the country Windows is set to, as two letters */
+function countryCode(): string | null {
+  const code = app.getLocaleCountryCode() || (/[-_]([A-Z]{2})\b/.exec(app.getLocale())?.[1] ?? "");
+  return /^[A-Z]{2}$/.test(code) ? code : null;
 }
 
 function isSourceTrack(value: unknown): value is SourceTrack {
@@ -475,9 +498,11 @@ function isSourceTrack(value: unknown): value is SourceTrack {
   return !!s && typeof s.title === "string" && Array.isArray(s.artists) && s.artists.every((a) => typeof a === "string");
 }
 
-/** radio needs a YouTube Music song; a local file is looked up first */
+/** radio needs a YouTube Music song; a local file is looked up first, and Audius knows its own songs */
 async function radioFor(track: Track): Promise<Track[]> {
   if (track.source === "youtube") return radio(track);
+  if (track.source === "audius") return audius.similar(track);
+  if (isLive(track)) return [];
   const source: SourceTrack = { title: track.title, artists: track.artists.map((a) => a.name), durationMs: track.durationMs };
   const [best] = await matcher.candidates(source);
   if (!best || classify(source, best) === "missing") return [];
@@ -486,7 +511,7 @@ async function radioFor(track: Track): Promise<Track[]> {
 
 function tracksArg(value: unknown): Track[] {
   if (!Array.isArray(value) || !value.every(isTrack)) throw new Error("Expected a list of tracks");
-  return value;
+  return value.filter(isSong);
 }
 
 function stringArg(value: unknown, name: string): string {
@@ -637,27 +662,42 @@ function registerIpc(): void {
     if (!/^[\w-]{1,128}$/.test(value)) throw new Error("Expected a playlist id");
     return remotePlaylist(value);
   });
-  handle(IPC.artist, (id: unknown) => artist(stringArg(id, "artist id")));
+  handle(IPC.artist, (value: unknown) => {
+    const id = stringArg(value, "artist id");
+    if (!id.startsWith(AUDIUS_ARTIST)) return artist(id);
+    const theirs = id.slice(AUDIUS_ARTIST.length);
+    if (!isAudiusId(theirs)) throw new Error("Expected an artist id");
+    return audius.artist(theirs);
+  });
   handle(IPC.home, () => home());
   handle(IPC.radio, (track: unknown) => {
     if (!isTrack(track)) throw new Error("Expected a track");
     return radioFor(track);
   });
   handle(IPC.loudness, async (trackId: unknown) => {
-    const [source, videoId] = stringArg(trackId, "track id").split(":");
+    const [source, videoId] = trackParts(trackId);
     if (source !== "youtube" || !videoId) return null;
     const stream = await resolveAudio(videoId).catch(() => null);
     return typeof stream?.loudnessDb === "number" ? stream.loudnessDb : null;
   });
   handle(IPC.quality, async (trackId: unknown) => {
-    const [source, videoId] = stringArg(trackId, "track id").split(":");
-    if (source !== "youtube" || !videoId) return null;
-    const stream = await resolveAudio(videoId).catch(() => null);
+    const [source, id] = trackParts(trackId);
+    if (source === "audius" && isAudiusId(id)) return audius.quality(id);
+    if (source === "station" && isStationId(id)) return stations.quality(id);
+    if (source === "local") {
+      const path = local.pathOf(id);
+      return path ? fileQuality(path).catch(() => null) : null;
+    }
+    // a song YouTube has just refused isn't asked for again only to say its bitrate
+    if (source !== "youtube" || !id || problemWith(id)) return null;
+    const stream = await resolveAudio(id).catch(() => null);
     return stream ? { codec: stream.codec, kbps: Math.round(stream.bitrate / 1000), sampleRate: stream.sampleRate, premium: stream.premiumQuality === true } : null;
   });
   handle(IPC.problem, (trackId: unknown) => {
-    const [source, videoId] = stringArg(trackId, "track id").split(":");
-    return source === "youtube" && videoId ? problemWith(videoId) : null;
+    const [source, id] = trackParts(trackId);
+    if (source === "audius") return audius.problemWith(id);
+    if (source === "station") return stations.problemWith(id);
+    return source === "youtube" && id ? problemWith(id) : null;
   });
   // any answer at all means the internet is back; YouTube's own connectivity check answers with nothing
   handle(IPC.reachable, () =>
@@ -667,13 +707,30 @@ function registerIpc(): void {
     ),
   );
   handle(IPC.prefetch, async (trackId: unknown) => {
-    const [source, videoId] = stringArg(trackId, "track id").split(":");
-    if (source === "youtube" && videoId) await resolveAudio(videoId).catch(() => undefined);
+    const [source, id] = trackParts(trackId);
+    if (source === "youtube" && id) await resolveAudio(id).catch(() => undefined);
+    if (source === "audius" && isAudiusId(id)) await audius.file(id).catch(() => undefined);
+  });
+
+  handle(IPC.audiusSearch, (query: unknown, offset: unknown) => audius.search(stringArg(query, "query").slice(0, 200), Math.min(500, Math.max(0, Math.round(Number(offset) || 0)))));
+  handle(IPC.audiusTrending, (genre: unknown) => {
+    if (genre !== undefined && !AUDIUS_GENRES.includes(genre as string)) throw new Error("Unknown genre");
+    return audius.trending(genre as string | undefined);
+  });
+  handle(IPC.stationsSearch, (query: unknown) => stations.search(stringArg(query, "query").slice(0, 200)));
+  handle(IPC.stationsBrowse, (kind: unknown) => {
+    if (!isStationKind(kind)) throw new Error("Unknown kind of station");
+    return stations.browse(kind, countryCode());
+  });
+  handle(IPC.stationsCountry, () => countryName(countryCode() ?? undefined) ?? null);
+  handle(IPC.stationsWarm, (trackId: unknown) => {
+    const [source, id] = trackParts(trackId);
+    if (source === "station" && isStationId(id)) stations.warm(id);
   });
 
   handle(IPC.libraryGet, () => library.snapshot());
   handle(IPC.setLiked, (track: unknown, liked: unknown) => {
-    if (!isTrack(track)) throw new Error("Expected a track");
+    if (!isSong(track)) throw new Error("Expected a song");
     library.setLiked(track, liked === true);
   });
   handle(IPC.createPlaylist, (name: unknown, tracks: unknown) =>
@@ -690,7 +747,7 @@ function registerIpc(): void {
     library.reorderPlaylist(stringArg(id, "playlist id"), itemIds);
   });
   handle(IPC.recordPlay, (track: unknown, playedMs: unknown) => {
-    if (!isTrack(track) || typeof playedMs !== "number") throw new Error("Expected a track and a duration");
+    if (!isSong(track) || typeof playedMs !== "number") throw new Error("Expected a song and a duration");
     library.recordPlay(track, playedMs);
   });
   handle(IPC.clearHistory, () => {
@@ -701,8 +758,8 @@ function registerIpc(): void {
   });
   handle(IPC.setAlbumSaved, (album: unknown, saved: unknown) => library.setAlbumSaved(albumArg(album), saved === true));
   handle(IPC.setMoment, (track: unknown, start: unknown, end: unknown) => {
-    if (!isTrack(track) || typeof start !== "number" || typeof end !== "number" || !Number.isFinite(start) || !Number.isFinite(end)) {
-      throw new Error("Expected a track, a start and an end");
+    if (!isSong(track) || typeof start !== "number" || typeof end !== "number" || !Number.isFinite(start) || !Number.isFinite(end)) {
+      throw new Error("Expected a song, a start and an end");
     }
     if (start < 0 || end - start < MOMENT_MIN_S - 0.5 || end - start > MOMENT_MAX_S + 0.5) throw new Error("A moment is 5 to 60 seconds of a song");
     library.setMoment(track, start, end);
@@ -843,7 +900,8 @@ function registerIpc(): void {
 
   handle(IPC.lyricsGet, (track: unknown) => {
     if (!isTrack(track)) throw new Error("Expected a track");
-    return lyrics.get(track);
+    // what a station plays changes under it
+    return isLive(track) ? null : lyrics.get(track);
   });
   handle(IPC.lyricsSaveMyTiming, (track: unknown, lines: unknown) => {
     const kept = cleanLines(lines);
@@ -918,7 +976,9 @@ function registerIpc(): void {
   handle(IPC.appStartup, () => startupStatus());
   handle(IPC.appSetStartup, (on: unknown) => setStartWithWindows(on));
   handle(IPC.appConfigure, (config: unknown) => {
-    backgroundPlay = (config as { backgroundPlay?: unknown })?.backgroundPlay !== false;
+    const c = config as { backgroundPlay?: unknown; youtubeQuality?: unknown } | null;
+    backgroundPlay = c?.backgroundPlay !== false;
+    setYouTubeQuality(c?.youtubeQuality === "128" ? "128" : "best");
   });
   handle(IPC.appSetTheme, (theme: unknown) => appearance.setTheme(theme));
   handle(IPC.appSetIcon, (choice: unknown) => appearance.setIcon(choice));
@@ -1038,6 +1098,8 @@ app.whenReady().then(() => {
     artworkDir: join(userData, "artwork"),
     wallpaperDir: appearance.wallpaperDir,
     wallpaperTypes: WALLPAPER_TYPES,
+    audius,
+    stations,
   });
   registerIpc();
   registerPlayerSync();

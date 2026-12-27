@@ -15,6 +15,14 @@ export const IPC = {
   problem: "catalog:problem",
   reachable: "catalog:reachable",
 
+  audiusSearch: "audius:search",
+  audiusTrending: "audius:trending",
+  stationsSearch: "stations:search",
+  stationsBrowse: "stations:browse",
+  stationsCountry: "stations:country",
+  stationsWarm: "stations:warm",
+  stationNow: "stations:now",
+
   libraryGet: "library:get",
   libraryChanged: "library:changed",
   setLiked: "library:set-liked",

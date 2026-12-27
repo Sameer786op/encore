@@ -1,4 +1,4 @@
-import type { Track } from "@shared/types";
+import type { Track, TrackSource } from "@shared/types";
 import type { QueueItem } from "@/player/queue";
 
 // What Jam players say to each other, and the checks on what comes in.
@@ -111,28 +111,37 @@ function artwork(value: unknown): string | undefined {
   }
 }
 
-const VIDEO_ID = /^[\w-]{11}$/;
-const LOCAL_ID = /^[0-9a-f]{8,16}$/;
+/** a cover from Audius, without where it was found: whoever gets it looks for it themselves */
+const AUDIUS_COVER = /^encore-media:\/\/cover\/audius\/tracks\/[A-Za-z0-9]{3,16}\/[A-Za-z0-9]{16,100}\/480x480$/;
+
+const IDS: Record<TrackSource, RegExp> = {
+  youtube: /^[\w-]{11}$/,
+  local: /^[0-9a-f]{8,16}$/,
+  audius: /^[A-Za-z0-9]{3,16}$/,
+  station: /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
+};
+/** what plays on everyone's computer: a song file only does on its own, and a station can't be kept in time */
+export const playsForAll = (track: Pick<Track, "source">): boolean => track.source === "youtube" || track.source === "audius";
 
 /** a song from another player, rebuilt; null if it isn't one */
 export function cleanTrack(value: unknown): Track | null {
   if (!isObject(value)) return null;
   const { sourceId } = value;
-  const source = value.source === "youtube" || value.source === "local" ? value.source : null;
+  const source = typeof value.source === "string" && Object.hasOwn(IDS, value.source) ? (value.source as TrackSource) : null;
   const title = text(value.title, 300);
   const durationMs = finite(value.durationMs, 0, 24 * 3600 * 1000);
   if (!source || !title || durationMs === null || typeof sourceId !== "string") return null;
-  if (!(source === "youtube" ? VIDEO_ID : LOCAL_ID).test(sourceId)) return null;
+  if (!IDS[source].test(sourceId)) return null;
   const artists = (Array.isArray(value.artists) ? value.artists : [])
     .slice(0, 12)
-    .map((a) => (isObject(a) ? { name: text(a.name, 200), id: id(a.id) ?? undefined } : null))
+    .map((a) => (isObject(a) ? { name: text(a.name, 200), id: source === "station" ? undefined : (id(a.id) ?? undefined) } : null))
     .filter((a): a is { name: string; id: string | undefined } => !!a?.name)
     .map((a) => (a.id ? { name: a.name, id: a.id } : { name: a.name }));
   const albumTitle = isObject(value.album) ? text(value.album.title, 300) : null;
   const albumId = isObject(value.album) ? id(value.album.id) : null;
   const track: Track = { id: `${source}:${sourceId}`, source, sourceId, title, artists, durationMs };
   if (albumTitle) track.album = albumId ? { title: albumTitle, id: albumId } : { title: albumTitle };
-  const cover = source === "youtube" ? artwork(value.artwork) : undefined;
+  const cover = source === "youtube" ? artwork(value.artwork) : source === "audius" && typeof value.artwork === "string" && AUDIUS_COVER.test(value.artwork) ? value.artwork : undefined;
   if (cover) track.artwork = cover;
   if (value.explicit === true) track.explicit = true;
   return track;
@@ -149,7 +158,7 @@ export function shareTrack(track: Track): Track {
     if (track.album) local.album = { title: track.album.title };
     return local;
   }
-  if (track.artwork) shared.artwork = track.artwork;
+  if (track.artwork && track.source !== "station") shared.artwork = track.source === "audius" ? track.artwork.replace(/\?.*$/, "") : track.artwork;
   return shared;
 }
 
@@ -212,13 +221,13 @@ export function cleanClock(value: unknown): Clock | null {
   return { uid: id(value.uid), position, playing: value.playing === true, rate, keepPitch: value.keepPitch !== false, at };
 }
 
-/** songs a guest asked for: YouTube Music songs only, since a song file only plays on its own computer */
+/** songs a guest asked for: from YouTube Music or Audius, since a song file only plays on its own computer */
 export function cleanAdd(value: unknown): Add | null {
   if (!isObject(value) || !Array.isArray(value.tracks)) return null;
   const tracks = value.tracks
     .slice(0, MAX_ADD)
     .map(cleanTrack)
-    .filter((t): t is Track => !!t && t.source === "youtube");
+    .filter((t): t is Track => !!t && playsForAll(t));
   return tracks.length ? { tracks, next: value.next === true } : null;
 }
 

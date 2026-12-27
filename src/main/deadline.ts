@@ -13,3 +13,12 @@ export function withDeadline<T>(promise: Promise<T>, ms: number, what: string): 
   });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
+
+/** the next read, or "stalled" when nothing came for `ms` */
+export function readOrStall<T>(reader: ReadableStreamDefaultReader<T>, ms: number): Promise<Awaited<ReturnType<ReadableStreamDefaultReader<T>["read"]>> | "stalled"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"stalled">((resolve) => {
+    timer = setTimeout(() => resolve("stalled"), ms);
+  });
+  return Promise.race([reader.read(), late]).finally(() => clearTimeout(timer));
+}

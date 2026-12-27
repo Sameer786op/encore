@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Heart, Maximize2, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
-import type { NowPlaying } from "@shared/types";
+import { isLive, type NowPlaying } from "@shared/types";
 import { Artwork } from "@/components/Artwork";
 import { cn } from "@/lib/cn";
 import { connectAppearance } from "@/ui/appearance";
@@ -58,6 +58,8 @@ export function MiniApp() {
   }, []);
 
   const track = state.track;
+  const live = isLive(track);
+  const heart = live ? (state.liked ? "Remove from your stations" : "Keep this station") : state.liked ? "Remove from Liked Songs" : "Add to Liked Songs";
   return (
     <div className="theme-dark h-screen w-screen p-2">
       {/* the look in miniature: a dark tile with a faint wash of the song's cover */}
@@ -85,7 +87,16 @@ export function MiniApp() {
 
         <div className="relative min-w-0 flex-1">
           <div className="truncate font-display text-[14px] font-semibold tracking-[-0.02em] text-ink">{track?.title ?? "Nothing playing"}</div>
-          <div className="truncate text-[12px] font-semibold text-ink-2">{track?.artists.map((a) => a.name).join(", ") ?? "Play something in Vyse Music"}</div>
+          <div className="truncate text-[12px] font-semibold text-ink-2">
+            {/* a station has no length, so no line along the bottom either */}
+            {live && (
+              <span className="mr-2 text-accent-ink">
+                <span className={cn("mb-px mr-1.5 inline-block size-1.5 rounded-full bg-current align-middle", !state.playing && "opacity-40")} />
+                Live
+              </span>
+            )}
+            {track?.artists.map((a) => a.name).join(", ") ?? "Play something in Vyse Music"}
+          </div>
           <div className="no-drag mt-1.5 flex items-center gap-0.5">
             <button onClick={() => send({ kind: "previous" })} aria-label="Previous" className="pressable rounded-full p-1.5 text-white/85 hover:bg-white/10 hover:text-white">
               <SkipBack className="size-4" fill="currentColor" />
@@ -102,7 +113,7 @@ export function MiniApp() {
               <SkipForward className="size-4" fill="currentColor" />
             </button>
             {track && (
-              <button onClick={() => send({ kind: "like" })} aria-label={state.liked ? "Remove from Liked Songs" : "Add to Liked Songs"} className="pressable ml-1 rounded-full p-1.5 hover:bg-white/10">
+              <button onClick={() => send({ kind: "like" })} aria-label={heart} className="pressable ml-1 rounded-full p-1.5 hover:bg-white/10">
                 <Heart className={cn("size-4", state.liked ? "text-accent-ink" : "text-white/70")} fill={state.liked ? "currentColor" : "none"} strokeWidth={state.liked ? 0 : 2} />
               </button>
             )}
@@ -117,7 +128,7 @@ export function MiniApp() {
             <X className="size-3.5" />
           </button>
         </div>
-        <Progress state={state} />
+        {!live && <Progress state={state} />}
       </div>
     </div>
   );

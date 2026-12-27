@@ -2,8 +2,8 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useInView, useReducedMotion } from "motion/react";
 import { Heart, LoaderCircle, Pause, Play, Shuffle } from "lucide-react";
 import type { ArtistRef, Track } from "@shared/types";
-import { useLibrary } from "@/library/store";
 import { navigate } from "@/nav/store";
+import { heartLabel, toggleHeart, useHearted } from "@/stations/store";
 import { LiquidFill } from "@/visuals/liquid/Liquid";
 import { cn } from "@/lib/cn";
 
@@ -51,18 +51,17 @@ export function ArtistLinks({ artists, className }: { artists: ArtistRef[]; clas
 }
 
 export function LikeButton({ track, className, size = "size-4" }: { track: Track; className?: string; size?: string }) {
-  const liked = useLibrary((s) => s.likedIds.has(track.id));
-  const toggle = useLibrary((s) => s.toggleLiked);
+  const liked = useHearted(track);
   return (
     <motion.button
       whileTap={{ scale: 0.78 }}
       transition={SPRING}
       onClick={(e) => {
         e.stopPropagation();
-        void toggle(track);
+        toggleHeart(track);
       }}
       onDoubleClick={(e) => e.stopPropagation()}
-      aria-label={liked ? "Remove from Liked Songs" : "Add to Liked Songs"}
+      aria-label={heartLabel(track, liked)}
       aria-pressed={liked}
       className={cn("grid place-items-center rounded-full p-1.5 transition-colors duration-200", liked ? "text-accent-ink" : "text-ink-3 hover:text-ink", className)}
     >

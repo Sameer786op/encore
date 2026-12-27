@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NowPlaying, Track } from "@shared/types";
-import { buildActivity, presenceKey } from "./presence";
+import { buildActivity, presenceKey, publicArtwork } from "./presence";
 import { decodeFrames, encodeFrame } from "./rpc";
 
 const track: Track = {
@@ -56,6 +56,20 @@ describe("Discord presence", () => {
     expect((activity.assets as Record<string, unknown>).large_image).toBeUndefined();
     expect(activity.state).toBe("X ");
     expect(activity.buttons).toBeUndefined();
+  });
+
+  it("shows covers from Audius and radio stations by an address Discord can reach", () => {
+    expect(publicArtwork("encore-media://cover/audius/tracks/NlV7dpp/01JB0V3ZKMVGMVGVF8J3J50F0V/480x480?h=one.example.com,two.example.com")).toBe("https://one.example.com/content/01JB0V3ZKMVGMVGVF8J3J50F0V/480x480.jpg");
+    expect(publicArtwork("encore-media://cover/station/d1a7a38d?n=Evening+Vinyl&i=https%3A%2F%2Fa.example.com%2Flogo.png")).toBe("https://a.example.com/logo.png");
+    expect(publicArtwork("encore-media://cover/station/d1a7a38d?n=Evening+Vinyl")).toBeUndefined();
+    expect(publicArtwork(undefined)).toBeUndefined();
+  });
+
+  it("follows a station from one song to the next", () => {
+    const station = (title: string): Track => ({ id: "station:x", source: "station", sourceId: "x", title, artists: [{ name: "Evening Vinyl" }], durationMs: 0 });
+    const on = (title: string) => playing({ track: station(title), duration: 0, position: 0 });
+    expect(presenceKey(on("Boats"), 1_000_000)).not.toBe(presenceKey(on("Kites"), 1_000_000));
+    expect(buildActivity(on("Boats"), { showWhenPaused: false })?.timestamps).toBeUndefined();
   });
 
   it("only changes when the song, play state or position jumps", () => {

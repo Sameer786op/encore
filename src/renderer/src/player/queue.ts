@@ -6,7 +6,7 @@ import type { Track } from "@shared/types";
 export type RepeatMode = "off" | "all" | "one";
 
 export interface PlayContext {
-  kind: "search" | "album" | "artist" | "playlist" | "liked" | "history" | "radio" | "home" | "track" | "mix" | "jam" | "moments";
+  kind: "search" | "album" | "artist" | "playlist" | "liked" | "history" | "radio" | "home" | "track" | "mix" | "jam" | "moments" | "stations";
   label: string;
   id?: string;
 }
