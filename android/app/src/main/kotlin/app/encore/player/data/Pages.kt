@@ -6,8 +6,18 @@ import app.encore.player.core.AlbumDetails
 import app.encore.player.core.ArtistDetails
 import app.encore.player.core.HomeSection
 import app.encore.player.core.RemotePlaylistDetails
+import app.encore.player.core.Station
+import app.encore.player.core.StationKind
+import app.encore.player.core.Track
 import app.encore.player.playback.Connectivity
+import app.encore.player.playback.causes
 import app.encore.player.playback.isConnectionProblem
+import app.encore.player.sources.AUDIUS_ARTIST
+import app.encore.player.sources.Audius
+import app.encore.player.sources.AudiusException
+import app.encore.player.sources.GoneException
+import app.encore.player.sources.StationException
+import app.encore.player.sources.Stations
 import app.encore.player.youtube.Catalog
 import app.encore.player.youtube.YouTubeException
 import kotlinx.coroutines.CancellationException
@@ -41,8 +51,12 @@ val <T> Load<T>.valueOrNull: T? get() = (this as? Load.Ready)?.value
 data class Problem(val offline: Boolean, val title: String, val body: String)
 
 fun problemOf(error: Throwable, online: Boolean): Problem = when {
+    online && error.causes().any { it is GoneException } -> Problem(false, "Not on Audius any more", "It was taken down there.")
+    online && error.causes().any { it is AudiusException } -> Problem(false, "Audius isn’t answering", "Try again in a moment.")
+    online && error.causes().any { it is StationException } -> Problem(false, "Couldn’t get the stations", "The station directory isn’t answering. Try again in a moment.")
     !online || error.isConnectionProblem() -> Problem(true, "You’re offline", "This page will load when you’re back online.")
     error is YouTubeException && error.status == 404 -> Problem(false, "Not on YouTube Music", "It may have been taken down.")
+    error is YouTubeException && error.wantsBreak -> Problem(false, "YouTube asked for a break", "Too much was asked from your connection in a short time. Try again in a few minutes.")
     error is YouTubeException -> Problem(false, "YouTube Music didn’t answer", "Try again in a moment.")
     else -> Problem(false, "Couldn’t load this", "Try again in a moment.")
 }
@@ -122,6 +136,9 @@ class HomeFeed(private val catalog: Catalog, private val connectivity: Connectiv
     val state: StateFlow<Load<List<HomeSection>>> = _state.asStateFlow()
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+    /** the last try didn't get through */
+    var failed = false
+        private set
     private var loadedAt = 0L
     private var job: Job? = null
     private val json = Json { ignoreUnknownKeys = true }
@@ -154,6 +171,7 @@ class HomeFeed(private val catalog: Catalog, private val connectivity: Connectiv
                 val sections = withContext(Dispatchers.Default) { catalog.home() }.filter { !it.isEmpty }
                 if (sections.isNotEmpty() || _state.value !is Load.Ready) _state.value = Load.Ready(sections)
                 loadedAt = SystemClock.elapsedRealtime()
+                failed = false
                 withContext(Dispatchers.IO) {
                     runCatching {
                         val tmp = File(file.path + ".tmp")
@@ -167,6 +185,7 @@ class HomeFeed(private val catalog: Catalog, private val connectivity: Connectiv
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                failed = true
                 Log.w(TAG, "couldn't load home: ${e.javaClass.simpleName}: ${e.message}")
                 if (_state.value !is Load.Ready) _state.value = Load.Failed(problemOf(e, connectivity.isOnline))
             } finally {
@@ -180,10 +199,21 @@ class HomeFeed(private val catalog: Catalog, private val connectivity: Connectiv
     }
 }
 
+/** in front of words to look for, in place of a kind of station or a genre */
+const val FIND = "find:"
+
 /** every page the screens open */
-class PageStore(catalog: Catalog, connectivity: Connectivity, cacheDir: File) {
+class PageStore(catalog: Catalog, audius: Audius, radio: Stations, connectivity: Connectivity, cacheDir: File) {
+    /** live stations by kind, or by the words after [FIND] */
+    val stations = Resource<List<Station>>(connectivity, capacity = 24, staleMs = 15 * 60_000L) { key ->
+        if (key.startsWith(FIND)) radio.search(key.removePrefix(FIND)) else radio.browse(StationKind.valueOf(key))
+    }
+    /** what's popular on Audius: a genre, all of them for "", or the words after [FIND] */
+    val audius = Resource<List<Track>>(connectivity, capacity = 24, staleMs = 15 * 60_000L) { key ->
+        if (key.startsWith(FIND)) audius.search(key.removePrefix(FIND)).tracks else audius.trending(key.ifEmpty { null })
+    }
     val albums = Resource<AlbumDetails>(connectivity, capacity = 24, staleMs = 30 * 60_000L) { catalog.album(it) }
-    val artists = Resource<ArtistDetails>(connectivity, capacity = 16, staleMs = 30 * 60_000L) { catalog.artist(it) }
+    val artists = Resource<ArtistDetails>(connectivity, capacity = 16, staleMs = 30 * 60_000L) { if (it.startsWith(AUDIUS_ARTIST)) audius.artist(it) else catalog.artist(it) }
     val playlists = Resource<RemotePlaylistDetails>(connectivity, capacity = 16, staleMs = 15 * 60_000L) { catalog.remotePlaylist(it) }
     val home = HomeFeed(catalog, connectivity, File(cacheDir, "home.json"))
 }

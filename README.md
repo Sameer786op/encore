@@ -4,7 +4,7 @@
 
 Vyse Music used to be called Encore. Updating keeps everything you had.
 
-A free, ad-free desktop music player for Windows. Search the whole YouTube Music catalog, play anything, listen to songs from Audius at 320 kbps and to live radio, connect Spotify, YouTube Music or Apple Music to keep your playlists here and up to date, bring in your history, and play the music files on your computer. Everything stays on your own machine. No server, no tracking, and no account needed.
+A free, ad-free music player for Windows, with an app for Android phones beside it. Search the whole YouTube Music catalog, play anything, listen to songs from Audius at 320 kbps and to live radio, connect Spotify, YouTube Music or Apple Music to keep your playlists here and up to date, bring in your history, and play the music files on your computer. Everything stays on your own machine. No server, no tracking, and no account needed.
 
 ## Download
 
@@ -14,7 +14,22 @@ The first time, Windows may say "Windows protected your PC", because Vyse Music 
 
 Vyse Music keeps itself up to date: it checks every time you open it and every hour after, new versions download in the background, and they go in the next time it starts. **Settings → About** shows your version and can check right away. To remove it, use **Settings → Apps** in Windows; your library stays in `%APPDATA%\Vyse Music` (or `%APPDATA%\Encore` if you had it before the rename) in case you come back.
 
+### On an Android phone
+
+**[Download Vyse Music for Android](https://github.com/Sameer786op/encore/releases/download/v0.16.0/Vyse-Music-0.16.0.apk)** on the phone (Android 8 or newer) and open the file. Android asks once whether your browser may install apps: allow it and go back. Play Protect may add that it doesn't know the app, because it isn't in the Play Store.
+
+<img src="docs/screenshots/android.jpg" alt="Vyse Music on Android: Home and the player over the lake of lava, and Home in the light theme" width="100%">
+
+It has the same look as on Windows, lava lake included, made for a phone: five places along the bottom, and a player that opens out of the bar and goes away with a pull. It has search, playlists, liked songs, your listening, synced lyrics, the equalizer, Spatial Audio, 8D and speed, songs from Audius, live radio, playlist links and data exports, and it can keep your YouTube Music playlists up to date. Jam, Spotify and Apple Music accounts, daily mixes, the monthly story and your own music files are on Windows only.
+
+When YouTube doesn't hand a song to it, YouTube's own player takes the place of the cover. That happens more often on a phone than on Windows, and such a song plays only while Vyse Music is on the screen. Songs from Audius and radio stations play with the screen off too.
+
+The Android app doesn't update itself yet: a newer APK from the [releases](https://github.com/Sameer786op/encore/releases) goes in over the old one and keeps everything you have.
+
 ## What works today
+
+This is the Windows app; what the Android app has is above.
+
 
 - **Search** songs, albums, artists, videos and playlists, with tabs for each. As you type, suggestions show searches and songs, artists, albums and playlists you can open right away. A misspelling gets **Did you mean…** (or is corrected for you), and when nothing holds the words you typed, **related searches** come first; when there are no results at all, they're offered instead. A song that's only an upload is found among the videos and moved up with the songs. **Show more** keeps going past the first page. A search is asked again after 10 minutes so new uploads turn up, and **Refresh** asks right away. Remember only a line? Type it, and **From the lyrics** finds the song: the line shows big with the words you typed lit up, and playing it starts just before that line.
 - **Playback** that starts in about a second, with seeking anywhere in the song. Songs stream in the best format YouTube Music offers: Opus at about 130–160 kbps and 48 kHz, or about 256 kbps when the YouTube Music account you connect has Premium. The number beside a song's length is what it really plays at, read from the sound itself; press it for what that means, and to keep YouTube Music's songs at about 128 kbps when you'd rather use less data. Volume, shuffle, repeat (all / one), and a song that won't load is skipped with a message. YouTube doesn't always let other apps play whole songs to someone without Premium; when it says no, the song plays in **YouTube's own player** instead, a screen standing where the song's cover does. It's still free, but it can show ads, plays only while it's on screen, and the equalizer and Spatial Audio can't reach it.
@@ -223,7 +238,16 @@ src/
     pages/     Home, Search, Album, Artist, Daily mix, Library, Liked Songs, Playlist, History,
                Import, Import review, Your listening, Local files, Audius, Live radio
   shared/      types shared by both sides
+android/       the Android app: Kotlin, Jetpack Compose and Media3
+  core/        queue, library, listening, lyrics, matching and import rules, the sound (equalizer, Spatial
+               Audio, 8D, levelling) and how the lava lake moves, in plain Kotlin with tests
+  youtube/     the catalog, streams, lyrics and accounts on YouTube Music
+  sources/     Audius and radio stations
+  app/         the screens, the lake (OpenGL ES 3), the lava of the buttons (AGSL, Android 13 and newer;
+               older phones get plain ones), playback and the notification
 ```
+
+To build it: JDK 21, the Android SDK, then `gradlew :app:assembleDebug` in `android/`.
 
 - **Catalog**: [youtubei.js](https://github.com/LuanRT/YouTube.js) talks to YouTube Music's own API from the main process.
 - **Audio**: when a song plays, the main process finds its audio stream, checks that the whole file is reachable, and forwards it to the player through a private `encore-media://` address, fetching it from YouTube 4 MB at a time. The UI never sees YouTube URLs and seeking works. With a connected Premium account, the main process first asks for the song the way YouTube's TV app does, which offers Premium's 256 kbps formats; those only come over SABR, YouTube's newer streaming protocol, which [googlevideo](https://github.com/LuanRT/googlevideo) speaks (`youtube/premium.ts`). That song is fetched into memory as it plays, the way a browser buffers it, and only the last few songs are kept. Songs are never stored on a server or on disk.

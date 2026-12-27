@@ -1,5 +1,6 @@
 package app.encore.player.youtube
 
+import app.encore.player.core.YouTubeQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -36,9 +37,18 @@ data class AudioStream(
     val sampleRate: Int,
 )
 
-class StreamUnavailableException(message: String, /** YouTube said the video itself can't play */ val unplayable: Boolean) : Exception(message)
+class StreamUnavailableException(
+    message: String,
+    /** YouTube said the video itself can't play */
+    val unplayable: Boolean,
+    /** the song is fine, but YouTube won't hand it to this visit: since December 2026 it stops many listeners without an account */
+    val refused: Boolean = false,
+) : Exception(message)
 
 private class UnplayableException(message: String) : Exception(message)
+
+/** [wholeVisit] when it said so of this visit rather than of one song */
+private class RefusedException(message: String, val wholeVisit: Boolean) : Exception(message)
 
 private val CODECS = Regex("codecs=\"([^\"]+)\"")
 
@@ -53,31 +63,45 @@ class Streams(
 
     private val cache = ConcurrentHashMap<String, AudioStream>()
     private val inFlight = ConcurrentHashMap<String, Deferred<AudioStream>>()
+    /** which quality of a song was asked for last */
+    private val lately = ConcurrentHashMap<String, String>()
+
+    /** YouTube refuses this visit: until then it isn't asked again, and nothing is tried to get round it */
+    @Volatile private var heldBackUntil = 0L
+    /** songs refused one after another, each on its own */
+    @Volatile private var refusals = 0
 
     // lookups outlive whoever asked first: skipping a song doesn't cancel the prefetch waiting on the same lookup
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** the same song at another quality is another file */
+    private fun key(videoId: String, quality: YouTubeQuality) = if (quality == YouTubeQuality.Low) "$videoId@128" else videoId
+
     /** a song's audio, from the cache while its link has more than ten minutes left */
-    suspend fun resolve(videoId: String, fresh: Boolean = false): AudioStream {
-        if (fresh) cache.remove(videoId)
-        cache[videoId]?.let { cached -> if (cached.expiresAt - clock() > EXPIRY_MARGIN_MS) return cached }
-        val lookup = inFlight.computeIfAbsent(videoId) { id ->
+    suspend fun resolve(videoId: String, quality: YouTubeQuality = YouTubeQuality.Best, fresh: Boolean = false): AudioStream {
+        val key = key(videoId, quality)
+        if (fresh) cache.remove(key)
+        cache[key]?.let { cached -> if (cached.expiresAt - clock() > EXPIRY_MARGIN_MS) return cached.also { lately[videoId] = key } }
+        val lookup = inFlight.computeIfAbsent(key) { id ->
             // started only once it's in the map, so finishing can't race ahead of being stored
-            scope.async(start = CoroutineStart.LAZY) { resolveFresh(id).also { cache[id] = it } }
+            scope.async(start = CoroutineStart.LAZY) { resolveFresh(videoId, quality).also { cache[id] = it; lately[videoId] = id } }
                 .also { deferred -> deferred.invokeOnCompletion { inFlight.remove(id, deferred) } }
         }
         lookup.start()
         return lookup.await()
     }
 
-    /** the cached link, if it is still good; for knowing a song is ready without asking YouTube */
-    fun cached(videoId: String): AudioStream? = cache[videoId]?.takeIf { it.expiresAt - clock() > EXPIRY_MARGIN_MS }
+    /** the cached link asked for last, if it is still good; for knowing a song is ready without asking YouTube */
+    fun cached(videoId: String): AudioStream? = cache[lately[videoId] ?: videoId]?.takeIf { it.expiresAt - clock() > EXPIRY_MARGIN_MS }
 
     fun forget(videoId: String) {
-        cache.remove(videoId)
+        for (quality in YouTubeQuality.entries) cache.remove(key(videoId, quality))
     }
 
-    private suspend fun resolveFresh(videoId: String): AudioStream {
+    private fun refused(why: String) = StreamUnavailableException("YouTube keeps $why", unplayable = false, refused = true)
+
+    private suspend fun resolveFresh(videoId: String, quality: YouTubeQuality): AudioStream {
+        if (clock() < heldBackUntil) throw refused("this visit from having songs")
         val failures = mutableListOf<String>()
         var videoIsUnplayable = false
         // a failure to reach YouTube at all says nothing about the song: the player waits for the connection instead of skipping
@@ -85,11 +109,18 @@ class Streams(
         var reachedYouTube = false
         for (client in clients) {
             try {
-                resolveWithClient(videoId, client)?.let { return it }
+                resolveWithClient(videoId, client, quality)?.let {
+                    refusals = 0
+                    return it
+                }
                 reachedYouTube = true
                 failures += "${client.name}: no usable audio"
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: RefusedException) {
+                // a second one in a row, and it's the visit after all
+                if (e.wholeVisit || ++refusals >= 2) heldBackUntil = clock() + HELD_BACK_MS
+                throw refused("$videoId to itself (${e.message})")
             } catch (e: UnplayableException) {
                 reachedYouTube = true
                 videoIsUnplayable = true
@@ -111,7 +142,7 @@ class Streams(
         throw StreamUnavailableException("No playable audio for $videoId (${failures.joinToString("; ")})", videoIsUnplayable)
     }
 
-    private suspend fun resolveWithClient(videoId: String, client: ClientProfile): AudioStream? {
+    private suspend fun resolveWithClient(videoId: String, client: ClientProfile, quality: YouTubeQuality): AudioStream? {
         val answer = parsePlayer(
             api.call(
                 "player",
@@ -124,8 +155,9 @@ class Streams(
                 client,
             ),
         )
+        if (answer.status == "LOGIN_REQUIRED" && answer.reason?.contains("bot", ignoreCase = true) == true) throw RefusedException(answer.reason, wholeVisit = true)
         if (answer.status != null && answer.status != "OK") throw UnplayableException("${answer.status}: ${answer.reason ?: "unavailable"}")
-        val format = pickAudioFormat(answer.formats) ?: return null
+        val format = pickAudioFormat(answer.formats, quality) ?: return null
         val url = format.url ?: return null
         val total = servesWholeFile(url, format.contentLength, client.userAgent) ?: return null
         return AudioStream(
@@ -142,25 +174,30 @@ class Streams(
         )
     }
 
-    /** a link that only answers the first chunk is useless, so a range from the middle is checked too */
+    /** a link that only answers the start is useless, and the start (about a megabyte) can be most of a short song, so its last bytes are asked for */
     private suspend fun servesWholeFile(url: String, knownLength: Long?, userAgent: String): Long? {
         var total = knownLength ?: 0L
         if (total <= 0) {
             total = rangeRequest(url, 0, 1, userAgent)?.let { contentRange -> contentRange.substringAfter("/").toLongOrNull() } ?: return null
             if (total <= 0) return null
         }
-        val middle = total / 2
-        return if (rangeRequest(url, middle, middle + 1, userAgent) != null) total else null
+        return if (rangeRequest(url, maxOf(0, total - 2), total - 1, userAgent) != null) total else null
     }
 
     /** the Content-Range of a 206 answer, or null when the range wasn't served */
     private suspend fun rangeRequest(url: String, start: Long, end: Long, userAgent: String): String? {
         val request = Request.Builder().url(url).header("range", "bytes=$start-$end").header("user-agent", userAgent).build()
-        return http.newCall(request).await().use { response -> if (response.code == 206) response.header("content-range") ?: "" else null }
+        return http.newCall(request).await().use { response ->
+            // the start is answered, and the rest is not
+            if (response.code == 403 && start > 0) throw RefusedException("only its start is sent", wholeVisit = false)
+            if (response.code == 206) response.header("content-range") ?: "" else null
+        }
     }
 
     companion object {
         /** refresh a cached link this long before YouTube says it expires */
         const val EXPIRY_MARGIN_MS = 10 * 60_000L
+        /** how long a refused visit is left alone */
+        const val HELD_BACK_MS = 30 * 60_000L
     }
 }

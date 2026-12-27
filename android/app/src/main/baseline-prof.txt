@@ -1,0 +1,3 @@
+# The app's own code, compiled ahead of time instead of while it's first used
+HSPLapp/encore/player/**->**(**)**
+Lapp/encore/player/**;

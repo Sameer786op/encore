@@ -6,7 +6,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +35,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -48,16 +46,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -70,48 +63,59 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.encore.player.core.PlayContext
 import app.encore.player.core.SearchResults
+import app.encore.player.core.StationKind
 import app.encore.player.core.SuggestedItem
 import app.encore.player.core.TopResult
 import app.encore.player.core.Track
+import app.encore.player.core.matchesFind
+import app.encore.player.core.uniqueBy
 import app.encore.player.data.Load
 import app.encore.player.data.Paged
 import app.encore.player.data.SearchModel
 import app.encore.player.data.SearchTab
+import app.encore.player.data.valueOrNull
 import app.encore.player.ui.AlbumCard
 import app.encore.player.ui.AppUi
 import app.encore.player.ui.ArtistCard
 import app.encore.player.ui.Artwork
 import app.encore.player.ui.BigTitle
+import app.encore.player.ui.CardPlaceholders
 import app.encore.player.ui.Carousel
 import app.encore.player.ui.CarouselPlaceholder
+import app.encore.player.ui.Chip
 import app.encore.player.ui.ExplicitBadge
 import app.encore.player.ui.FilledIcons
-import app.encore.player.ui.GlassKind
 import app.encore.player.ui.Icon
 import app.encore.player.ui.IconButton
 import app.encore.player.ui.Icons
 import app.encore.player.ui.LocalAppUi
 import app.encore.player.ui.LocalChrome
-import app.encore.player.ui.LocalHazeState
 import app.encore.player.ui.Message
 import app.encore.player.ui.PlaylistCard
 import app.encore.player.ui.ProblemMessage
 import app.encore.player.ui.RowPlaceholders
 import app.encore.player.ui.SectionTitle
 import app.encore.player.ui.Spinner
+import app.encore.player.ui.StationCard
 import app.encore.player.ui.StatusBarSpace
+import app.encore.player.ui.TrackCard
 import app.encore.player.ui.TrackRow
 import app.encore.player.ui.Txt
-import app.encore.player.ui.glass
+import app.encore.player.ui.liquid.lava
+import app.encore.player.ui.label
+import app.encore.player.ui.loadState
+import app.encore.player.ui.nav.Route
 import app.encore.player.ui.nav.Tab
+import app.encore.player.ui.pageWidth
 import app.encore.player.ui.pressable
+import app.encore.player.ui.scrim
 import app.encore.player.ui.theme.Vyse
+import app.encore.player.ui.tile
+import app.encore.player.ui.water
 import app.encore.player.youtube.SearchKind
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 
 // Search: suggestions while typing, recent searches before, and results after, with tabs for
-// each kind of thing. The field stays pinned at the top under glass.
+// each kind of thing. The field stays at the top.
 
 private enum class SearchMode { Recent, Suggest, Results }
 
@@ -155,7 +159,6 @@ fun SearchScreen() {
         focus.clearFocus()
     }
 
-    val pageHaze = rememberHazeState()
     var headerHeight by remember { mutableIntStateOf(0) }
     val top = with(density) { headerHeight.toDp() }
     val ime = with(density) { WindowInsets.ime.getBottom(density).toDp() }
@@ -166,7 +169,7 @@ fun SearchScreen() {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().hazeSource(pageHaze),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = top + 4.dp, bottom = bottom),
         ) {
             when (mode) {
@@ -175,29 +178,22 @@ fun SearchScreen() {
                 SearchMode.Results -> results(ui, model, ::submit, columns)
             }
         }
-        CompositionLocalProvider(LocalHazeState provides pageHaze) {
-            Box(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .graphicsLayer { alpha = if (scrolled) 1f else 0f }
-                        .glass(RectangleShape, GlassKind.Bar, shadow = false),
-                )
-                Column(Modifier.fillMaxWidth()) {
-                    StatusBarSpace()
-                    AnimatedVisibility(
-                        visible = !focused && model.submitted == null,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) { BigTitle("Search") }
-                    SearchField(model, focused, onFocus = { focused = it }, onSubmit = { submit(model.field.text.toString()) })
-                    AnimatedVisibility(
-                        visible = mode == SearchMode.Results,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) { Tabs(model) }
-                    Spacer(Modifier.height(6.dp))
-                }
+        Box(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }) {
+            Box(Modifier.matchParentSize().scrim { if (scrolled) 1f else 0f })
+            Column(Modifier.fillMaxWidth()) {
+                StatusBarSpace()
+                AnimatedVisibility(
+                    visible = !focused && model.submitted == null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) { BigTitle("Search") }
+                SearchField(model, focused, onFocus = { focused = it }, onSubmit = { submit(model.field.text.toString()) })
+                AnimatedVisibility(
+                    visible = mode == SearchMode.Results,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) { Tabs(model) }
+                Spacer(Modifier.height(6.dp))
             }
         }
     }
@@ -209,13 +205,12 @@ private fun SearchField(model: SearchModel, focused: Boolean, onFocus: (Boolean)
     val requester = remember { FocusRequester() }
     Row(
         Modifier
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 20.dp, vertical = 6.dp)
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(CircleShape)
-            .background(colors.surface)
-            .border(1.dp, if (focused) colors.accent.copy(alpha = 0.55f) else Color.Transparent, CircleShape)
+            .height(50.dp)
             .pressable({ requester.requestFocus() }, pressedScale = 1f, label = "Search")
+            .water(CircleShape)
+            .then(if (focused) Modifier.border(1.5.dp, colors.fill, CircleShape) else Modifier)
             .padding(start = 16.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -257,26 +252,16 @@ private fun SearchField(model: SearchModel, focused: Boolean, onFocus: (Boolean)
 
 @Composable
 private fun Tabs(model: SearchModel) {
-    val colors = Vyse.colors
+    val settings = LocalAppUi.current.settings
+    val audius by settings.audius.collectAsState()
+    val radio by settings.radio.collectAsState()
+    val tabs = SearchTab.entries.filter { it != SearchTab.Audius && it != SearchTab.Radio || it == SearchTab.Audius && audius || it == SearchTab.Radio && radio }
     LazyRow(
         Modifier.fillMaxWidth().padding(top = 4.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(SearchTab.entries) { tab ->
-            val on = model.tab == tab
-            Box(
-                Modifier
-                    .height(36.dp)
-                    .clip(CircleShape)
-                    .background(if (on) colors.accent else colors.surface)
-                    .pressable({ model.select(tab) }, pressedScale = 0.94f, label = tab.label)
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Txt(tab.label, Vyse.type.callout, color = if (on) colors.onAccent else colors.ink, maxLines = 1)
-            }
-        }
+        items(tabs) { tab -> Chip(tab.label, model.tab == tab, { model.select(tab) }, height = 36.dp) }
     }
 }
 
@@ -286,14 +271,12 @@ private fun LazyListScope.recent(ui: AppUi, submit: (String) -> Unit) {
     item(key = "recent") {
         val recent by ui.settings.recentSearches.collectAsState()
         val colors = Vyse.colors
-        if (recent.isEmpty()) {
-            Message(Icons.Search, "Find your music", "Search songs, albums, artists and playlists on YouTube Music.")
-        } else {
+        if (recent.isNotEmpty()) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Txt("Recent searches", Vyse.type.title3, Modifier.weight(1f))
                     Box(Modifier.pressable({ ui.settings.clearSearches() }, label = "Clear recent searches").padding(8.dp)) {
-                        Txt("Clear", Vyse.type.callout, color = colors.accentInk)
+                        Txt("Clear", Vyse.type.callout, color = colors.accent)
                     }
                 }
                 for (query in recent) {
@@ -312,6 +295,45 @@ private fun LazyListScope.recent(ui: AppUi, submit: (String) -> Unit) {
                     }
                 }
             }
+        }
+    }
+    item(key = "radio") { RadioRow(ui) }
+    item(key = "audius") { AudiusRow(ui) }
+}
+
+/** stations to look around in before a search */
+@Composable
+private fun RadioRow(ui: AppUi) {
+    val on by ui.settings.radio.collectAsState()
+    if (!on) return
+    val state by remember { ui.pages.stations.get(StationKind.Near.name) }.collectAsState()
+    val near = remember { ui.graph.stations.near }
+    val saved by ui.graph.savedStations.list.collectAsState()
+    // the ones you keep come first
+    val list = (saved + state.valueOrNull.orEmpty()).uniqueBy { it.track.id }.take(16)
+    if (state is Load.Failed && list.isEmpty()) return
+    Column(Modifier.padding(top = 22.dp)) {
+        SectionTitle("Live radio", action = "All stations", onAction = { ui.open(Route.Radio) })
+        Spacer(Modifier.height(8.dp))
+        if (list.isEmpty()) CardPlaceholders() else LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(list.indices.toList(), key = { list[it].track.id }) { i -> StationCard(list, i, StationKind.Near.label(near)) }
+        }
+    }
+}
+
+/** and songs their artists put up themselves */
+@Composable
+private fun AudiusRow(ui: AppUi) {
+    val on by ui.settings.audius.collectAsState()
+    if (!on) return
+    val state by remember { ui.pages.audius.get("") }.collectAsState()
+    val list = state.valueOrNull
+    if (state is Load.Failed || list?.isEmpty() == true) return
+    Column(Modifier.padding(top = 28.dp)) {
+        SectionTitle("Popular on Audius, at 320 kbps", action = "More", onAction = { ui.open(Route.Audius) })
+        Spacer(Modifier.height(8.dp))
+        if (list == null) CardPlaceholders() else LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            itemsIndexed(list.take(16), key = { _, t -> t.id }) { i, track -> TrackCard(track, { ui.play(list, i, PlayContext("home", "Popular on Audius")) }) }
         }
     }
 }
@@ -417,8 +439,32 @@ private fun LazyListScope.results(ui: AppUi, model: SearchModel, submit: (String
             SearchTab.Songs -> paged(ui, model.songs, load.value.query, "songs", model::loadMoreSongs)
             SearchTab.Videos -> paged(ui, model.videos, load.value.query, "videos", model::loadMoreVideos)
             SearchTab.Albums, SearchTab.Artists, SearchTab.Playlists -> kind(model, model.tab.kind!!, columns)
+            SearchTab.Audius -> onAudius(ui, model, load.value.query)
+            SearchTab.Radio -> onRadio(model, load.value.query, columns)
         }
     }
+}
+
+/** everything Audius has for the search */
+private fun LazyListScope.onAudius(ui: AppUi, model: SearchModel, query: String) {
+    val load = model.audiusSongs ?: return
+    loadState(load, onRetry = { model.searchAudius() }) { RowPlaceholders(6) }
+    val found = (load as? Load.Ready)?.value ?: return
+    if (found.tracks.isEmpty()) return item(key = "none") { Quiet("Nothing on Audius for “$query”.") }
+    item(key = "audius-title") { SectionTitle("On Audius, at 320 kbps", Modifier.padding(top = 10.dp, bottom = 4.dp)) }
+    itemsIndexed(found.tracks, key = { i, t -> "audius:$i:${t.id}" }) { i, track ->
+        TrackRow(track, onClick = { ui.play(found.tracks, i, PlayContext("search", "“$query” on Audius")) }, showDuration = true)
+        if (i >= found.tracks.size - 4 && found.more && !found.loading) LaunchedEffect(found.looked) { model.loadMoreAudius() }
+    }
+    if (found.loading) item(key = "more-audius") { Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Spinner() } }
+}
+
+private fun LazyListScope.onRadio(model: SearchModel, query: String, columns: Int) {
+    val load = model.stations ?: return
+    loadState(load, onRetry = { model.searchRadio() }) { CarouselPlaceholder(Modifier.padding(top = 10.dp)) }
+    val found = (load as? Load.Ready)?.value ?: return
+    if (found.isEmpty()) return item(key = "none") { Quiet("No station called “$query” is on the air.") }
+    cards(found.indices.toList(), columns, { found[it].track.id }) { i, width -> StationCard(found, i, "radio, “$query”", width) }
 }
 
 private fun LazyListScope.everything(ui: AppUi, model: SearchModel, r: SearchResults, submit: (String) -> Unit) {
@@ -434,7 +480,7 @@ private fun LazyListScope.everything(ui: AppUi, model: SearchModel, r: SearchRes
             val colors = Vyse.colors
             Row(Modifier.padding(horizontal = 12.dp).pressable({ submit(r.didYouMean!!) }, label = "Search ${r.didYouMean}").padding(horizontal = 8.dp, vertical = 8.dp)) {
                 Txt("Did you mean ", Vyse.type.callout, color = colors.ink2)
-                Txt("${r.didYouMean}?", Vyse.type.callout, color = colors.accentInk)
+                Txt("${r.didYouMean}?", Vyse.type.callout, color = colors.accent)
             }
         }
     }
@@ -469,6 +515,26 @@ private fun LazyListScope.everything(ui: AppUi, model: SearchModel, r: SearchRes
     if (r.playlists.isNotEmpty()) {
         item(key = "playlists") { Carousel("Playlists", r.playlists, key = { it.id }, Modifier.padding(top = 24.dp)) { PlaylistCard(it) } }
     }
+    // Audius answers anything with something: here only songs with the words searched for in their name or their artist's
+    val free = model.audiusSongs?.valueOrNull?.tracks.orEmpty().filter { matchesFind(r.query, it.title, it.artistNames) }
+    if (free.isNotEmpty()) {
+        item(key = "audius-title") {
+            SectionTitle("On Audius, at 320 kbps", Modifier.padding(top = 24.dp), action = "See all", onAction = { model.select(SearchTab.Audius) })
+        }
+        itemsIndexed(free.take(4), key = { i, t -> "audius:$i:${t.id}" }) { i, track -> TrackRow(track, onClick = { ui.play(free, i, PlayContext("search", "“${r.query}” on Audius")) }) }
+    }
+    val stations = model.stations?.valueOrNull.orEmpty()
+    if (stations.isNotEmpty()) {
+        item(key = "radio") {
+            Column(Modifier.padding(top = 24.dp)) {
+                SectionTitle("Radio stations", action = if (stations.size > 4) "See all" else null, onAction = { model.select(SearchTab.Radio) })
+                Spacer(Modifier.height(8.dp))
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(stations.take(14).indices.toList(), key = { stations[it].track.id }) { i -> StationCard(stations, i, "radio, “${r.query}”") }
+                }
+            }
+        }
+    }
     if (r.related.isNotEmpty()) {
         item(key = "related") {
             val colors = Vyse.colors
@@ -480,9 +546,8 @@ private fun LazyListScope.everything(ui: AppUi, model: SearchModel, r: SearchRes
                         Row(
                             Modifier
                                 .height(38.dp)
-                                .clip(CircleShape)
-                                .background(colors.surface)
                                 .pressable({ submit(query) }, pressedScale = 0.95f, label = "Search $query")
+                                .water(CircleShape)
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -522,11 +587,10 @@ private fun TopResultCard(ui: AppUi, top: TopResult, r: SearchResults) {
         Spacer(Modifier.height(10.dp))
         Row(
             Modifier
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 20.dp)
                 .fillMaxWidth()
-                .clip(shape)
-                .background(colors.surface)
                 .pressable(open, onLongClick = (top as? TopResult.OfTrack)?.let { { ui.songMenu(it.track) } }, pressedScale = 0.98f, label = shown.title)
+                .tile(shape)
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -547,13 +611,12 @@ private fun TopResultCard(ui: AppUi, top: TopResult, r: SearchResults) {
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent)
-                        .pressable({ playTrack(top.track) }, pressedScale = 0.9f, label = "Play ${top.track.title}"),
+                        .size(48.dp)
+                        .pressable({ playTrack(top.track) }, pressedScale = 0.9f, label = "Play ${top.track.title}")
+                        .lava(16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(FilledIcons.Play, null, tint = colors.onAccent, size = 20.dp, modifier = Modifier.padding(start = 2.dp))
+                    Icon(FilledIcons.Play, null, tint = colors.onLava, size = 21.dp, modifier = Modifier.padding(start = 2.dp))
                 }
             }
         }
@@ -582,7 +645,7 @@ private fun LazyListScope.paged(ui: AppUi, list: Paged, query: String, what: Str
             val colors = Vyse.colors
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.pressable(loadMore, label = "Load more").padding(12.dp)) {
-                    Txt("Couldn’t load more. Tap to try again.", Vyse.type.callout, color = colors.accentInk)
+                    Txt("Couldn’t load more. Tap to try again.", Vyse.type.callout, color = colors.accent)
                 }
             }
         }
@@ -637,7 +700,7 @@ private fun LazyListScope.kind(model: SearchModel, kind: SearchKind, columns: In
 
 /** how many cards fit across: two on a phone held upright, more on a turned phone or a tablet */
 @Composable
-private fun gridColumns(): Int = ((LocalConfiguration.current.screenWidthDp - 40 + 14) / (160 + 14)).coerceAtLeast(2)
+private fun gridColumns(): Int = ((pageWidth().value - 40 + 14) / (160 + 14)).toInt().coerceAtLeast(2)
 
 /** cards in rows of [columns] */
 private fun LazyListScope.grid(cards: List<Pair<String, @Composable (androidx.compose.ui.unit.Dp) -> Unit>>, empty: String, columns: Int) {
@@ -646,7 +709,7 @@ private fun LazyListScope.grid(cards: List<Pair<String, @Composable (androidx.co
         return
     }
     items(cards.chunked(columns), key = { row -> "row:${row.first().first}" }) { row ->
-        val width = ((LocalConfiguration.current.screenWidthDp - 40 - 14 * (columns - 1)) / columns).dp
+        val width = (pageWidth() - 40.dp - 14.dp * (columns - 1)) / columns
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             for ((_, card) in row) card(width)
         }

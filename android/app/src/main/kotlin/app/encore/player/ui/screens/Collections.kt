@@ -24,17 +24,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -43,24 +41,28 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.encore.player.core.ArtistRef
 import app.encore.player.core.PlayContext
 import app.encore.player.core.Track
+import app.encore.player.core.plural
 import app.encore.player.core.sizedArtwork
 import app.encore.player.data.Load
 import app.encore.player.data.valueOrNull
+import app.encore.player.sources.AUDIUS_ARTIST
 import app.encore.player.ui.AlbumCard
 import app.encore.player.ui.ArtistCard
 import app.encore.player.ui.Artwork
 import app.encore.player.ui.Carousel
 import app.encore.player.ui.FilledIcons
 import app.encore.player.ui.Icons
+import app.encore.player.ui.LitText
 import app.encore.player.ui.LocalAppUi
 import app.encore.player.ui.Message
 import app.encore.player.ui.Page
 import app.encore.player.ui.PillButton
+import app.encore.player.ui.RoundButton
 import app.encore.player.ui.RowPlaceholders
 import app.encore.player.ui.SectionTitle
 import app.encore.player.ui.StatusBarSpace
@@ -70,10 +72,11 @@ import app.encore.player.ui.formatLength
 import app.encore.player.ui.loadState
 import app.encore.player.ui.placeholder
 import app.encore.player.ui.pressable
-import app.encore.player.ui.songCount
 import app.encore.player.ui.theme.Vyse
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 // Album, playlist and artist pages. Each opens at once from what's already loaded, and its title
 // moves up into the bar as the page scrolls.
@@ -104,17 +107,18 @@ private fun Byline(artists: List<ArtistRef>, fallback: String?) {
     Txt(
         text,
         Vyse.type.title3.copy(fontFamily = Vyse.type.body.fontFamily),
-        color = colors.accentInk,
+        color = colors.accent,
         maxLines = 2,
         align = TextAlign.Center,
         modifier = if (first != null) Modifier.pressable({ ui.openArtist(first.id!!) }, pressedScale = 0.97f, label = "Open ${first.name}") else Modifier,
     )
 }
 
-/** the top of an album or playlist: cover, title, who made it, and the play buttons */
+/** the top of an album or playlist: its picture, title, who made it, and what to do with it */
 @Composable
-private fun CollectionHeader(
-    artwork: String?,
+fun CollectionHeader(
+    /** the picture, as big as it's told */
+    art: @Composable (Dp) -> Unit,
     title: String?,
     loading: Boolean,
     onTitle: (top: Float, bottom: Float) -> Unit,
@@ -123,20 +127,30 @@ private fun CollectionHeader(
     description: String?,
     onPlay: (() -> Unit)?,
     onShuffle: (() -> Unit)?,
+    onMore: (() -> Unit)? = null,
+    onRename: (() -> Unit)? = null,
+    /** whether it's in your library, and a way to put it there or take it out */
+    saved: Boolean = false,
+    onSave: (() -> Unit)? = null,
 ) {
     val colors = Vyse.colors
     val config = LocalConfiguration.current
     // on a turned phone the cover stays short enough to leave room for the title under it
     val cover = minOf(config.screenWidthDp.dp * 0.64f, config.screenHeightDp.dp * 0.5f, 300.dp)
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         StatusBarSpace(extra = 52.dp)
         if (loading) {
             Box(Modifier.size(cover).placeholder(shape))
         } else {
-            Box(Modifier.dropShadow(shape, Shadow(radius = 40.dp, color = Color.Black, spread = (-12).dp, offset = DpOffset(0.dp, 20.dp), alpha = 0.55f * colors.shadowK + 0.1f))) {
-                Artwork(artwork, size = cover, shape = shape)
-            }
+            // it stands over the same lava as everything else, which lights its foot
+            Box(
+                Modifier.drawBehind {
+                    val r = size.width * 0.78f
+                    val at = Offset(center.x, size.height * 0.96f)
+                    drawCircle(Brush.radialGradient(listOf(colors.lava[2].copy(alpha = if (colors.dark) 0.44f else 0.3f), colors.lava[1].copy(alpha = 0.14f), Color.Transparent), at, r), r, at)
+                },
+            ) { art(cover) }
         }
         Spacer(Modifier.height(22.dp))
         if (loading || title == null) {
@@ -144,12 +158,14 @@ private fun CollectionHeader(
             Spacer(Modifier.height(10.dp))
             Box(Modifier.width(140.dp).height(16.dp).placeholder(RoundedCornerShape(5.dp)))
         } else {
-            Txt(
+            LitText(
                 title,
-                Vyse.type.title1,
+                Vyse.type.title1.copy(fontSize = 27.sp, lineHeight = 33.sp),
                 maxLines = 3,
                 align = TextAlign.Center,
-                modifier = Modifier.onGloballyPositioned { val y = it.positionInParent().y; onTitle(y, y + it.size.height) },
+                modifier = Modifier
+                    .onGloballyPositioned { val y = it.positionInParent().y; onTitle(y, y + it.size.height) }
+                    .then(if (onRename != null) Modifier.pressable(onRename, pressedScale = 0.98f, label = "Rename the playlist") else Modifier),
             )
             Spacer(Modifier.height(6.dp))
             byline()
@@ -159,9 +175,11 @@ private fun CollectionHeader(
             }
         }
         Spacer(Modifier.height(20.dp))
-        Row(Modifier.widthIn(max = 420.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton("Play", { onPlay?.invoke() }, Modifier.weight(1f), icon = FilledIcons.Play)
-            PillButton("Shuffle", { onShuffle?.invoke() }, Modifier.weight(1f), icon = Icons.Shuffle, quiet = true)
+        Row(Modifier.widthIn(max = 420.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("Play", { onPlay?.invoke() }, Modifier.weight(1f), icon = FilledIcons.Play, enabled = onPlay != null)
+            PillButton("Shuffle", { onShuffle?.invoke() }, Modifier.weight(1f), icon = Icons.Shuffle, quiet = true, enabled = onShuffle != null)
+            if (onSave != null) CircleButton(if (saved) Icons.Check else Icons.Plus, if (saved) "Remove from your library" else "Save to your library", on = saved, onClick = onSave)
+            if (onMore != null) CircleButton(Icons.More, "More", onClick = onMore)
         }
         if (!description.isNullOrBlank()) {
             Spacer(Modifier.height(16.dp))
@@ -171,10 +189,14 @@ private fun CollectionHeader(
     }
 }
 
+/** a round button beside Play and Shuffle; lava while it's [on] */
+@Composable
+private fun CircleButton(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) = RoundButton(icon, label, onClick, on = on, size = 46.dp)
+
 @Composable
 private fun Footer(tracks: List<Track>, extra: String? = null) {
     val total = tracks.sumOf { it.durationMs }
-    val line = listOfNotNull(songCount(tracks.size), if (total > 0) formatLength(total) else null, extra).joinToString(" · ")
+    val line = listOfNotNull(plural(tracks.size, "song"), if (total > 0) formatLength(total) else null, extra).joinToString(" · ")
     Txt(line, Vyse.type.caption, color = Vyse.colors.ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp))
 }
 
@@ -183,6 +205,7 @@ fun AlbumScreen(id: String) {
     val ui = LocalAppUi.current
     val state by remember(id) { ui.pages.albums.get(id) }.collectAsState()
     val album = state.valueOrNull
+    val kept by ui.library.collections.collectAsState()
     var titleTop by remember { mutableFloatStateOf(Float.MAX_VALUE) }
     var titleBottom by remember { mutableFloatStateOf(Float.MAX_VALUE) }
     Page(title = album?.title.orEmpty(), onBack = { ui.nav.pop() }, titleTop = { titleTop }, titleBottom = { titleBottom }) {
@@ -190,7 +213,10 @@ fun AlbumScreen(id: String) {
             item(key = "header", contentType = "header") {
                 val context = album?.let { PlayContext("album", it.title, it.id) }
                 CollectionHeader(
-                    artwork = album?.artwork,
+                    art = { Artwork(album?.artwork, size = it, shape = RoundedCornerShape(24.dp)) },
+                    saved = album != null && kept.isSaved(album.id),
+                    onSave = album?.let { a -> { ui.toggleSaved(a.summary) } },
+                    onMore = album?.let { a -> { ui.songsMenu(a.title, a.artists.joinToString(", ") { it.name }, a.tracks) } },
                     title = album?.title,
                     loading = album == null,
                     onTitle = { top, bottom -> titleTop = top; titleBottom = bottom },
@@ -240,7 +266,14 @@ fun PlaylistScreen(id: String) {
                 val context = playlist?.let { PlayContext("playlist", it.title, it.id) }
                 val colors = Vyse.colors
                 CollectionHeader(
-                    artwork = playlist?.artwork,
+                    art = { Artwork(playlist?.artwork, size = it, shape = RoundedCornerShape(24.dp)) },
+                    onMore = playlist?.let { p ->
+                        {
+                            // its songs change from day to day, so saving it keeps a copy as it is today
+                            val day = LocalDate.now().format(DateTimeFormatter.ofPattern("d MMM"))
+                            ui.songsMenu(p.title, p.subtitle, p.tracks, savedAs = "${p.title} ($day)")
+                        }
+                    },
                     title = playlist?.title,
                     loading = playlist == null,
                     onTitle = { top, bottom -> titleTop = top; titleBottom = bottom },
@@ -268,16 +301,13 @@ fun PlaylistScreen(id: String) {
     }
 }
 
-private val grayscale = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-
-/** the artist's portrait in black and white, lit from the side in ember or lime */
+/** the artist's portrait, melting into the page */
 @Composable
 private fun ArtistHeader(name: String?, audience: String?, artwork: String?, loading: Boolean, height: Dp, onTitle: (top: Float, bottom: Float) -> Unit) {
     val colors = Vyse.colors
     val context = LocalContext.current
     val density = LocalDensity.current
     val widthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
-    val rim = if (colors.dark) colors.ember else colors.lime
     Box(Modifier.fillMaxWidth().height(height)) {
         if (artwork != null) {
             val request = remember(artwork, widthPx) { ImageRequest.Builder(context).data(sizedArtwork(artwork, widthPx)).build() }
@@ -285,30 +315,12 @@ private fun ArtistHeader(name: String?, audience: String?, artwork: String?, loa
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                colorFilter = grayscale,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                     .drawWithContent {
                         drawContent()
-                        // the rim lights, added like coloured light
-                        drawRect(
-                            Brush.radialGradient(
-                                listOf(rim.copy(alpha = 0.62f), rim.copy(alpha = 0.18f), Color.Transparent),
-                                center = Offset(size.width * 1.04f, size.height * 0.38f),
-                                radius = size.width * 0.72f,
-                            ),
-                            blendMode = BlendMode.Screen,
-                        )
-                        drawRect(
-                            Brush.radialGradient(
-                                listOf(rim.copy(alpha = 0.3f), Color.Transparent),
-                                center = Offset(-size.width * 0.06f, size.height * 0.82f),
-                                radius = size.width * 0.6f,
-                            ),
-                            blendMode = BlendMode.Screen,
-                        )
-                        // and the picture melts into the page at the bottom
+                        // the picture melts into the page at the bottom
                         drawRect(
                             Brush.verticalGradient(0f to Color.Black, 0.5f to Color.Black, 1f to Color.Transparent),
                             blendMode = BlendMode.DstIn,
@@ -320,10 +332,10 @@ private fun ArtistHeader(name: String?, audience: String?, artwork: String?, loa
         }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
             if (name != null) {
-                Txt(
+                LitText(
                     name,
-                    Vyse.type.hero.copy(fontSize = Vyse.type.hero.fontSize * 1.15f),
-                    maxLines = 2,
+                    Vyse.type.hero.copy(fontSize = 38.sp, lineHeight = 44.sp),
+                    maxLines = 2, onLake = true,
                     // where the name sits in the header: the column's place plus its own
                     modifier = Modifier.onGloballyPositioned {
                         val y = (it.parentLayoutCoordinates?.positionInParent()?.y ?: 0f) + it.positionInParent().y
@@ -344,6 +356,7 @@ fun ArtistScreen(id: String) {
     val ui = LocalAppUi.current
     val state by remember(id) { ui.pages.artists.get(id) }.collectAsState()
     val artist = state.valueOrNull
+    val kept by ui.library.collections.collectAsState()
     val config = LocalConfiguration.current
     // as tall as the screen is wide, but never the whole screen of a turned phone
     val height = minOf(config.screenWidthDp.dp, config.screenHeightDp.dp * 0.7f, 460.dp)
@@ -361,13 +374,16 @@ fun ArtistScreen(id: String) {
         if (artist != null) {
             val context = PlayContext("artist", artist.name, artist.id)
             val top = artist.topTracks
-            if (top.isNotEmpty()) {
-                item(key = "actions") {
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp).widthIn(max = 420.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PillButton("Play", { ui.play(top, 0, context) }, Modifier.weight(1f), icon = FilledIcons.Play)
-                        PillButton("Radio", { ui.playback.startRadio(top.first()) }, Modifier.weight(1f), icon = Icons.Radio, quiet = true)
-                    }
+            item(key = "actions") {
+                val following = kept.isFollowing(artist.id)
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp).widthIn(max = 420.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton("Play", { ui.play(top, 0, context) }, Modifier.weight(1f), icon = FilledIcons.Play, enabled = top.isNotEmpty())
+                    if (artist.id.startsWith(AUDIUS_ARTIST)) PillButton("Shuffle", { ui.playback.shufflePlay(top, context) }, Modifier.weight(1f), icon = Icons.Shuffle, quiet = true, enabled = top.isNotEmpty())
+                    else PillButton(if (following) "Following" else "Follow", { ui.toggleFollowing(artist.summary) }, Modifier.weight(1f), icon = if (following) Icons.Following else Icons.Follow, quiet = true)
+                    if (top.isNotEmpty()) CircleButton(Icons.Radio, "Start radio") { ui.playback.startRadio(top.first()) }
                 }
+            }
+            if (top.isNotEmpty()) {
                 item(key = "top-title") { SectionTitle("Top songs", Modifier.padding(top = 12.dp, bottom = 4.dp)) }
                 itemsIndexed(top, key = { i, t -> "top:$i:${t.id}" }, contentType = { _, _ -> "track" }) { i, track ->
                     TrackRow(track, onClick = { ui.play(top, i, context) })

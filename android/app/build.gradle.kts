@@ -17,6 +17,12 @@ val signing = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// The Google client ID for signing in, from an untracked file; without it nothing of the sign-in shows.
+val localSettings = Properties().apply {
+    val file = rootProject.file("../.env.local")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
 android {
     namespace = "app.encore.player"
     compileSdk = 37
@@ -27,6 +33,7 @@ android {
         targetSdk = 37
         versionCode = versionNumbers[0] * 10_000 + versionNumbers[1] * 100 + versionNumbers[2]
         versionName = desktopVersion
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${localSettings.getProperty("ANDROID_GOOGLE_WEB_CLIENT_ID", "").trim()}\"")
     }
 
     signingConfigs {
@@ -79,6 +86,7 @@ android {
 
 dependencies {
     implementation(project(":youtube"))
+    implementation(project(":sources"))
     implementation(libs.coroutines.android)
 
     implementation(libs.androidx.core.ktx)
@@ -103,10 +111,12 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.datasource.okhttp)
 
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.google.identity)
+
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
-    implementation(libs.haze)
-    implementation(libs.haze.blur)
 
     testImplementation(libs.junit)
     testImplementation(kotlin("test"))

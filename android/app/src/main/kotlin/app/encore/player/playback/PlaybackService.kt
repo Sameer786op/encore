@@ -9,6 +9,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -30,9 +32,11 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val graph = (application as VyseApp).graph
-        val exo = ExoPlayer.Builder(this)
+        val exo = ExoPlayer.Builder(this, SoundRenderers(this, graph.sound))
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(graph.audioSources).setLoadErrorHandlingPolicy(PlaybackErrorPolicy(graph.connectivity)),
+                // most MP3s from Audius don't say where in the file each second is: at a steady bitrate it can be worked out
+                DefaultMediaSourceFactory(graph.audioSources, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
+                    .setLoadErrorHandlingPolicy(PlaybackErrorPolicy(graph.connectivity)),
             )
             // pauses for calls, ducks under navigation, pauses when headphones come out
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -54,9 +58,12 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openPlayer())
             .setCallback(Callback())
+            .setBitmapLoader(CacheBitmapLoader(CoverLoader(applicationContext, lifecycleScope)))
             .build()
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_notification) })
         graph.playback.attach(exo)
+        graph.playback.onOfficial = player::refresh
+        lifecycleScope.launch { graph.sound.speed.collect { exo.playbackParameters = it } }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -68,7 +75,10 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         session?.let { current ->
-            (application as VyseApp).graph.playback.detach()
+            (application as VyseApp).graph.playback.run {
+                onOfficial = {}
+                detach()
+            }
             current.player.release()
             current.release()
         }

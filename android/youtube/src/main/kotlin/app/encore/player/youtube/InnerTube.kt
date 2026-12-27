@@ -1,6 +1,7 @@
 package app.encore.player.youtube
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,10 +21,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
 import java.util.Base64
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 
 // YouTube's own API ("InnerTube"), spoken the way youtubei.js speaks it for the desktop app:
@@ -68,10 +71,27 @@ class ClientProfile internal constructor(
             fields = mapOf("osName" to "iOS", "osVersion" to "16.7.7.20H330", "platform" to "MOBILE", "deviceMake" to "Apple", "deviceModel" to "iPhone10,4"),
             contextUserAgent = CHROME,
         )
+
+        /** YouTube on TV: the only client the TV sign-in works with */
+        val Tv = ClientProfile(
+            name = "TVHTML5", version = "7.20260311.12.00", id = 7, userAgent = CHROME,
+            fields = mapOf("osName" to "Windows", "osVersion" to "10.0", "platform" to "DESKTOP", "browserName" to "Chrome", "browserVersion" to "131.0.0.0"),
+            contextUserAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+        )
+
+        /** YouTube Music on iPhone: its lyrics page has when each line is sung */
+        val IosMusic = ClientProfile(
+            name = "IOS_MUSIC", version = "8.10.4", id = 26,
+            userAgent = "com.google.ios.youtubemusic/8.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            fields = mapOf("osName" to "iOS", "osVersion" to "18.3.2.22D82", "platform" to "MOBILE", "deviceMake" to "Apple", "deviceModel" to "iPhone16,2"),
+        )
     }
 }
 
-class YouTubeException(message: String, val status: Int? = null, cause: Throwable? = null) : IOException(message, cause)
+class YouTubeException(message: String, val status: Int? = null, cause: Throwable? = null) : IOException(message, cause) {
+    /** Google's "Sorry…" page: too much was asked from this connection in a short time */
+    val wantsBreak get() = status == 403 || status == 429 || status == 503
+}
 
 internal val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -98,6 +118,12 @@ class InnerTube(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     internal data class Session(val visitorData: String, val country: String, val createdAt: Long)
+
+    /**
+     * YouTube answers within a second or two (a refusal can take nine), so silence this long means the connection died.
+     * After its own time limit OkHttp pings the connection and gives up on it when a second brings nothing back.
+     */
+    private val impatient = http.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(SILENCE_SECONDS, TimeUnit.SECONDS).build()
 
     private val sessionLock = Mutex()
     @Volatile private var session: Session? = null
@@ -136,10 +162,10 @@ class InnerTube(
     }
 
     /**
-     * POSTs to youtubei/v1/[endpoint] with the client's context added to [body].
+     * POSTs to youtubei/v1/[endpoint] with the client's context added to [body]; [bearer] signs it in (the TV sign-in).
      * Answers with the parsed JSON, or throws [YouTubeException].
      */
-    suspend fun call(endpoint: String, body: JsonObject, client: ClientProfile = ClientProfile.WebRemix): JsonElement {
+    suspend fun call(endpoint: String, body: JsonObject, client: ClientProfile = ClientProfile.WebRemix, bearer: String? = null): JsonElement {
         val session = session()
         val payload = buildJsonObject {
             put("context", context(client, session))
@@ -154,15 +180,25 @@ class InnerTube(
             .header("x-goog-visitor-id", session.visitorData)
             .header("x-youtube-client-name", client.id.toString())
             .header("x-youtube-client-version", client.version)
+            .apply { if (bearer != null) header("authorization", "Bearer $bearer") }
             .post(payload.toString().toRequestBody(JSON_TYPE))
             .build()
-        val text = http.newCall(request).await().use { response ->
-            if (!response.isSuccessful) throw YouTubeException("YouTube answered ${response.code} to $endpoint", response.code)
-            withContext(Dispatchers.IO) { response.body.string() }
+        // everything asked here only reads, so asking twice does no harm
+        val text = try {
+            answer(impatient, request, endpoint)
+        } catch (e: SocketTimeoutException) {
+            // asked again any sooner, it would go down the same dead connection
+            delay(PING_MS)
+            answer(http, request, endpoint)
         }
         return withContext(Dispatchers.Default) {
             runCatching { lenientJson.parseToJsonElement(text) }.getOrElse { throw YouTubeException("YouTube's answer to $endpoint wasn't JSON", cause = it) }
         }
+    }
+
+    private suspend fun answer(with: OkHttpClient, request: Request, endpoint: String): String = with.newCall(request).await().use { response ->
+        if (!response.isSuccessful) throw YouTubeException("YouTube answered ${response.code} to $endpoint", response.code)
+        withContext(Dispatchers.IO) { response.body.string() }
     }
 
     private fun context(client: ClientProfile, session: Session): JsonObject {
@@ -201,6 +237,8 @@ class InnerTube(
 
     companion object {
         private const val SESSION_MAX_AGE_MS = 6 * 60 * 60 * 1000L
+        private const val SILENCE_SECONDS = 10L
+        private const val PING_MS = 1200L
 
         /** a visitor id made the way youtubei.js makes one: a protobuf of a random id and the time */
         internal fun localVisitorData(random: java.util.Random = java.security.SecureRandom(), nowSeconds: Long = System.currentTimeMillis() / 1000): String {

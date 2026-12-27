@@ -11,9 +11,13 @@ import androidx.compose.runtime.setValue
 import app.encore.player.Settings
 import app.encore.player.core.SearchResults
 import app.encore.player.core.SearchSuggestions
+import app.encore.player.core.Station
 import app.encore.player.core.Track
 import app.encore.player.core.uniqueBy
 import app.encore.player.playback.Connectivity
+import app.encore.player.sources.AUDIUS_PAGE
+import app.encore.player.sources.Audius
+import app.encore.player.sources.Stations
 import app.encore.player.youtube.Catalog
 import app.encore.player.youtube.SearchKind
 import app.encore.player.youtube.SearchKindResults
@@ -34,7 +38,13 @@ enum class SearchTab(val label: String, val kind: SearchKind? = null) {
     Albums("Albums", SearchKind.Albums),
     Artists("Artists", SearchKind.Artists),
     Playlists("Playlists", SearchKind.Playlists),
+    /** the free sources beside YouTube Music, while they're switched on */
+    Audius("Audius"),
+    Radio("Radio"),
 }
+
+/** songs on Audius for a search, a page at a time */
+data class AudiusSongs(val tracks: List<Track>, val more: Boolean, /** how many of its answers were looked at */ val looked: Int, val loading: Boolean = false)
 
 /** a list that grows a page at a time */
 data class Paged(val tracks: List<Track>, val more: String?, val loading: Boolean = false, val failed: Boolean = false)
@@ -44,7 +54,13 @@ data class Paged(val tracks: List<Track>, val more: String?, val loading: Boolea
  * search. It outlives the screen, so switching tabs and coming back finds everything as it was.
  */
 @Stable
-class SearchModel(private val catalog: Catalog, private val connectivity: Connectivity, private val settings: Settings) {
+class SearchModel(
+    private val catalog: Catalog,
+    private val audius: Audius,
+    private val radio: Stations,
+    private val connectivity: Connectivity,
+    private val settings: Settings,
+) {
     private val scope = MainScope()
 
     val field = TextFieldState()
@@ -66,9 +82,16 @@ class SearchModel(private val catalog: Catalog, private val connectivity: Connec
     var videos by mutableStateOf(Paged(emptyList(), null))
         private set
     val kinds = mutableStateMapOf<SearchKind, Load<SearchKindResults>>()
+    /** what Audius and the station directory have for the search; null while they're switched off */
+    var audiusSongs by mutableStateOf<Load<AudiusSongs>?>(null)
+        private set
+    var stations by mutableStateOf<Load<List<Station>>?>(null)
+        private set
 
     private var searchJob: Job? = null
     private var suggestJob: Job? = null
+    private var audiusJob: Job? = null
+    private var radioJob: Job? = null
     private val kindJobs = HashMap<SearchKind, Job>()
     /** counts searches, so a page of an older search can't land in a newer one's results */
     private var generation = 0
@@ -89,6 +112,8 @@ class SearchModel(private val catalog: Catalog, private val connectivity: Connec
             search(query)
             return
         }
+        if ((audiusSongs as? Load.Failed)?.problem?.offline == true) searchAudius(query)
+        if ((stations as? Load.Failed)?.problem?.offline == true) searchRadio(query)
         for ((kind, load) in kinds.toMap()) if ((load as? Load.Failed)?.problem?.offline == true) retryKind(kind)
         if (songs.failed) loadMoreSongs()
         if (videos.failed) loadMoreVideos()
@@ -153,10 +178,60 @@ class SearchModel(private val catalog: Catalog, private val connectivity: Connec
         }
         // an open albums, artists or playlists tab loads along with it
         tab.kind?.let(::loadKind)
+        searchAudius(query)
+        searchRadio(query)
     }
 
     fun retry() {
         submitted?.let(::search)
+    }
+
+    // ---- the free sources ----
+
+    fun searchAudius(query: String = submitted.orEmpty()) {
+        audiusJob?.cancel()
+        if (!settings.audius.value) {
+            audiusSongs = null
+            return
+        }
+        audiusSongs = Load.Loading
+        audiusJob = scope.launch {
+            audiusSongs = answer {
+                val found = audius.search(query)
+                AudiusSongs(found.tracks, found.more, AUDIUS_PAGE)
+            }
+        }
+    }
+
+    fun searchRadio(query: String = submitted.orEmpty()) {
+        radioJob?.cancel()
+        if (!settings.radio.value) {
+            stations = null
+            return
+        }
+        stations = Load.Loading
+        radioJob = scope.launch { stations = answer { radio.search(query) } }
+    }
+
+    private suspend fun <T> answer(ask: suspend () -> T): Load<T> = try {
+        Load.Ready(withContext(Dispatchers.Default) { ask() })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Load.Failed(problemOf(e, connectivity.isOnline))
+    }
+
+    fun loadMoreAudius() {
+        val query = submitted ?: return
+        val now = (audiusSongs as? Load.Ready)?.value ?: return
+        if (!now.more || now.loading) return
+        audiusSongs = Load.Ready(now.copy(loading = true))
+        audiusJob = scope.launch {
+            val next = answer { audius.search(query, now.looked) }
+            // one that failed is asked for again further down
+            val page = (next as? Load.Ready)?.value
+            audiusSongs = Load.Ready(if (page == null) now else AudiusSongs((now.tracks + page.tracks).uniqueBy { it.id }, page.more, now.looked + AUDIUS_PAGE))
+        }
     }
 
     fun select(tab: SearchTab) {
@@ -217,6 +292,10 @@ class SearchModel(private val catalog: Catalog, private val connectivity: Connec
         generation++
         searchJob?.cancel()
         suggestJob?.cancel()
+        audiusJob?.cancel()
+        radioJob?.cancel()
+        audiusSongs = null
+        stations = null
         for (job in kindJobs.values) job.cancel()
         kindJobs.clear()
         field.setTextAndPlaceCursorAtEnd("")

@@ -10,6 +10,12 @@ import kotlinx.serialization.Serializable
 enum class TrackSource {
     @SerialName("youtube") YouTube,
     @SerialName("local") Local,
+    /** put up by its artist, for anyone to stream (audius.co) */
+    @SerialName("audius") Audius,
+    /** a radio station, live: it has no length and is never a song in the library */
+    @SerialName("station") Station;
+
+    val key: String get() = name.lowercase()
 }
 
 @Serializable
@@ -32,12 +38,14 @@ data class Track(
     val explicit: Boolean = false,
     /** ReplayGain from a local file's tags, in dB */
     val gainDb: Double? = null,
+    /** its page on the web, for sources other than YouTube */
+    val link: String? = null,
 ) {
     val artistNames: String get() = artists.joinToString(", ") { it.name }
+    val isLive: Boolean get() = source == TrackSource.Station
 }
 
-fun trackId(source: TrackSource, sourceId: String): String =
-    "${if (source == TrackSource.YouTube) "youtube" else "local"}:$sourceId"
+fun trackId(source: TrackSource, sourceId: String): String = "${source.key}:$sourceId"
 
 fun youtubeTrack(
     videoId: String,
@@ -171,14 +179,6 @@ data class HomeSection(
 ) {
     val isEmpty get() = tracks.isEmpty() && albums.isEmpty() && playlists.isEmpty() && artists.isEmpty()
 }
-
-/** the format a song streams in */
-data class StreamQuality(
-    /** "opus" or "mp4a.40.2" */
-    val codec: String,
-    val kbps: Int,
-    val sampleRate: Int,
-)
 
 /** the id each kind of item is known by, for lists that skip repeats */
 interface HasId { val id: String }

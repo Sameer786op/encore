@@ -30,12 +30,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.dp
-import app.encore.player.ui.LocalBackdropLayer
+import app.encore.player.ui.groundGlow
 import app.encore.player.ui.theme.Motion
 import app.encore.player.ui.theme.Vyse
 import kotlinx.coroutines.CancellationException
@@ -44,26 +41,51 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
-// Four tabs, each with its own stack of pages, as phone music apps do. A new page slides in over
+// Five places along the bottom, by name, each with its own stack of pages, as phone music apps do. A new page slides in over
 // the last one like a card; going back slides it away, following the finger on the back gesture.
 
 sealed interface Route {
     data object Home : Route
     data object Search : Route
     data object Library : Route
-    data object You : Route
+    /** every play, by day */
+    data object Recent : Route
+    data object Settings : Route
     data class Album(val id: String) : Route
     data class Artist(val id: String) : Route
     data class Playlist(val id: String) : Route
+    data object Liked : Route
+    /** a playlist of your own */
+    data class Mine(val id: String) : Route
+    /** this month's minutes, top songs and hours */
+    data object Listening : Route
+    /** live radio stations, by kind */
+    data object Radio : Route
+    /** songs their artists put up themselves, by genre */
+    data object Audius : Route
+    /** connecting YouTube Music */
+    data object Accounts : Route
+    /** bringing music over from other services */
+    data object Imports : Route
+    data class Review(val id: String) : Route
 
     fun encode(): String = when (this) {
         Home -> "home"
         Search -> "search"
         Library -> "library"
-        You -> "you"
+        Recent -> "recent"
+        Settings -> "settings"
         is Album -> "album:$id"
         is Artist -> "artist:$id"
         is Playlist -> "playlist:$id"
+        Liked -> "liked"
+        is Mine -> "mine:$id"
+        Listening -> "listening"
+        Radio -> "radio"
+        Audius -> "audius"
+        Accounts -> "accounts"
+        Imports -> "imports"
+        is Review -> "review:$id"
     }
 
     companion object {
@@ -74,10 +96,19 @@ sealed interface Route {
                 "home" -> Home
                 "search" -> Search
                 "library" -> Library
-                "you" -> You
+                "recent" -> Recent
+                "settings" -> Settings
                 "album" -> Album(id).takeIf { id.isNotEmpty() }
                 "artist" -> Artist(id).takeIf { id.isNotEmpty() }
                 "playlist" -> Playlist(id).takeIf { id.isNotEmpty() }
+                "liked" -> Liked
+                "mine" -> Mine(id).takeIf { id.isNotEmpty() }
+                "listening" -> Listening
+                "radio" -> Radio
+                "audius" -> Audius
+                "accounts" -> Accounts
+                "imports" -> Imports
+                "review" -> Review(id).takeIf { id.isNotEmpty() }
                 else -> null
             }
         }
@@ -88,8 +119,12 @@ enum class Tab(val label: String, val root: Route) {
     Home("Home", Route.Home),
     Search("Search", Route.Search),
     Library("Library", Route.Library),
-    You("You", Route.You),
+    Recent("Recent", Route.Recent),
+    Settings("Settings", Route.Settings),
 }
+
+/** how far the page under one that slides in moves aside, as a share of the screen's width */
+const val UNDER = 0.3f
 
 /** a page in a stack; the key keeps its scroll position and other remembered state */
 @Immutable
@@ -140,6 +175,9 @@ class Navigator(private val scope: CoroutineScope, saved: List<String>? = null) 
 
     val canGoBack: Boolean get() = stack.size > 1
 
+    /** Home is in sight: on top, or under a page that's sliding over it */
+    val showsHome: Boolean get() = tab == Tab.Home && (stack.size == 1 || sliding && stack.size == 2)
+
     fun push(route: Route) {
         settle()
         val list = stacks.getValue(tab)
@@ -166,7 +204,12 @@ class Navigator(private val scope: CoroutineScope, saved: List<String>? = null) 
     suspend fun back(events: Flow<BackEventCompat>) {
         settle()
         val list = stacks.getValue(tab)
-        if (list.size <= 1) return
+        if (list.size <= 1) {
+            // Back was pressed twice in a row, and the page was already on its way out. The gesture has to be followed to its end all the same
+            events.collect { }
+            if (tab != Tab.Home) select(Tab.Home)
+            return
+        }
         val top = list.last()
         sliding = true
         try {
@@ -258,8 +301,8 @@ fun NavHost(nav: Navigator, modifier: Modifier = Modifier, content: @Composable 
         onDispose { nav.onRemoved = {} }
     }
     val colors = Vyse.colors
-    val backdrop = LocalBackdropLayer.current
     val reduce = Vyse.reduceMotion
+    val ground = colors.groundGlow()
     val stack = nav.stack
     val top = stack.last()
     val under = if (nav.sliding) stack.getOrNull(stack.lastIndex - 1) else null
@@ -291,11 +334,10 @@ fun NavHost(nav: Navigator, modifier: Modifier = Modifier, content: @Composable 
                         .fillMaxSize()
                         .graphicsLayer {
                             if (isTop) translationX = (1f - nav.slide) * size.width
-                            else if (isUnder) translationX = -0.3f * nav.slide * size.width
+                            else if (isUnder) translationX = -UNDER * nav.slide * size.width
                         }
                         .then(
                             if (isTop) Modifier.drawBehind {
-                                val dx = (1f - nav.slide) * size.width
                                 // the edge of the incoming page throws a soft shadow on the one under it
                                 val shadow = 28.dp.toPx()
                                 drawRect(
@@ -303,11 +345,8 @@ fun NavHost(nav: Navigator, modifier: Modifier = Modifier, content: @Composable 
                                     topLeft = Offset(-shadow, 0f),
                                     size = Size(shadow, size.height),
                                 )
-                                // and carries its own copy of the window behind, held still, cut to
-                                // its own bounds so the page under it stays in view
-                                clipRect(0f, 0f, size.width, size.height) {
-                                    if (backdrop != null) translate(left = -dx) { drawLayer(backdrop) } else drawRect(colors.bg)
-                                }
+                                drawRect(colors.bg)
+                                drawRect(ground)
                             } else if (isUnder) Modifier.drawWithContent {
                                 drawContent()
                                 drawRect(Color.Black, alpha = nav.slide * if (colors.dark) 0.45f else 0.12f)

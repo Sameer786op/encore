@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Vyse Music</string>
 
-    <!-- Only what shows before Compose draws: a near-black window, edge to edge. -->
+    <!-- Only what shows before Compose draws: an empty window in the look's colour, edge to edge. -->
     <style name="Theme.Vyse" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/window</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/nothing</item>
     </style>
 
-    <color name="window">#FF030303</color>
+    <color name="window">#FFF2EAEB</color>
 </resources>

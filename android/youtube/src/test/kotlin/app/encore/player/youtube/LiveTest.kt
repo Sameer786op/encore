@@ -94,3 +94,43 @@ class LiveTest {
         assertTrue(streams.resolve("NJAv_7lHUIU") === stream)
     }
 }
+
+/** How often YouTube lets a first visit have whole songs: it goes by visit, so a few fresh ones each ask for the same three. */
+class LiveVisitsTest {
+    @Before fun onlyWhenAsked() = assumeTrue("live tests are off", System.getProperty("vyse.live") == "true")
+
+    @Test fun `fresh visits get whole songs`() = runBlocking {
+        val http = OkHttpClient()
+        repeat(4) { visit ->
+            val api = InnerTube(http)
+            if (visit % 2 == 1) println("HOME " + Catalog(api).home().size)
+            val streams = Streams(api, http)
+            val said = listOf("NJAv_7lHUIU", "4NRXx6U8ABQ", "JGwWNGJdvx8").map { id ->
+                kotlinx.coroutines.delay(700)
+                runCatching { streams.resolve(id) }.fold({ "${it.client} ${it.bitrate / 1000}" }, { it.message.orEmpty().substringAfter("(").take(150) })
+            }
+            println("VISIT ${visit + 1}: $said")
+        }
+    }
+}
+
+/** How many of some well-known songs get timed lyrics; prints counts only, never the words. */
+class LiveLyricsTest {
+    @Before fun onlyWhenAsked() = assumeTrue("live tests are off", System.getProperty("vyse.live") == "true")
+
+    @Test fun `well-known songs have lyrics in time`() = runBlocking {
+        val http = OkHttpClient()
+        val catalog = Catalog(InnerTube(http))
+        val finder = LyricsFinder(http, catalog::lyrics, catalog::searchSongs, folder = null)
+        var timed = 0
+        for (name in listOf("kesariya arijit singh", "blinding lights weeknd", "tum hi ho", "shape of you", "after dark mr kitty slowed")) {
+            val song = catalog.searchSongs(name).first()
+            val started = System.nanoTime()
+            val found = finder.lookup(song)
+            val lyrics = found.lyrics
+            if (lyrics?.synced != null) timed++
+            println("LYRICS ${song.title.take(40)}: ${lyrics?.synced?.size ?: 0} lines, ends=${lyrics?.synced?.count { it.end != null }}, ${lyrics?.credit}, ${(System.nanoTime() - started) / 1_000_000} ms")
+        }
+        assertTrue(timed >= 4, "$timed timed")
+    }
+}

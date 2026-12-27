@@ -22,7 +22,7 @@ class PlaybackErrorPolicy(private val connectivity: Connectivity) : DefaultLoadE
     override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val error = info.exception
         val unavailable = error.causes().filterIsInstance<SongUnavailableException>().firstOrNull()
-        if (unavailable != null) return if (unavailable.unplayable || info.errorCount > 2) C.TIME_UNSET else 1_000L * info.errorCount
+        if (unavailable != null) return if (unavailable.unplayable || unavailable.refused || info.errorCount > 2) C.TIME_UNSET else 1_000L * info.errorCount
         if (error.isConnectionProblem()) {
             // offline: wait as long as it takes; online but YouTube unreachable: give up after a few tries
             if (!connectivity.isOnline) return minOf(1_000L * info.errorCount, 5_000L)

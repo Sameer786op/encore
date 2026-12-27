@@ -2,21 +2,27 @@ package app.encore.player
 
 import android.content.Context
 import androidx.core.content.edit
+import app.encore.player.core.Accent
+import app.encore.player.core.YouTubeQuality
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 enum class ThemeMode(val key: String) {
     /** follow the phone */
     System("system"),
-    /** Ember: dark */
-    Ember("dark"),
-    /** Moss: light */
-    Moss("light");
+    Dark("dark"),
+    Light("light");
 
     companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Ember
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: System
     }
 }
+
+/** how the lava lake is drawn: as well as the phone can, with less battery, or not at all */
+enum class LakeLevel { Full, Light, Off }
+
+/** how big the lyrics are */
+enum class LyricsSize(val points: Int) { Small(23), Medium(27), Large(32) }
 
 /**
  * The app's few settings. They're read before the first frame so the app opens in the right
@@ -28,13 +34,29 @@ class Settings(context: Context) {
     private val _theme = MutableStateFlow(ThemeMode.of(prefs.getString(THEME, null)))
     val theme: StateFlow<ThemeMode> = _theme
 
-    /** one of the accent names in the theme; Ember by default, as on the desktop */
-    private val _accent = MutableStateFlow(prefs.getString(ACCENT, null) ?: "ember")
-    val accent: StateFlow<String> = _accent
+    /** what colour the lava is */
+    private val _accent = MutableStateFlow(Accent.of(prefs.getString(ACCENT, null)))
+    val accent: StateFlow<Accent> = _accent
+
+    private val _lake = MutableStateFlow(LakeLevel.entries.firstOrNull { it.name == prefs.getString(LAKE, null) } ?: LakeLevel.Full)
+    val lake: StateFlow<LakeLevel> = _lake
+
+    /** what YouTube Music's songs are asked for at */
+    private val _youtubeQuality = MutableStateFlow(YouTubeQuality.entries.firstOrNull { it.name == prefs.getString(YOUTUBE_QUALITY, null) } ?: YouTubeQuality.Best)
+    val youtubeQuality: StateFlow<YouTubeQuality> = _youtubeQuality
+
+    /** the free sources beside YouTube Music that Search looks in */
+    private val _audius = MutableStateFlow(prefs.getBoolean(AUDIUS, true))
+    val audius: StateFlow<Boolean> = _audius
+    private val _radio = MutableStateFlow(prefs.getBoolean(RADIO, true))
+    val radio: StateFlow<Boolean> = _radio
 
     /** keep playing similar songs when the queue runs out */
     private val _autoplay = MutableStateFlow(prefs.getBoolean(AUTOPLAY, true))
     val autoplay: StateFlow<Boolean> = _autoplay
+
+    private val _lyricsSize = MutableStateFlow(LyricsSize.entries.firstOrNull { it.name == prefs.getString(LYRICS_SIZE, null) } ?: LyricsSize.Medium)
+    val lyricsSize: StateFlow<LyricsSize> = _lyricsSize
 
     /** what was searched lately, newest first */
     private val _recentSearches = MutableStateFlow(prefs.getString(RECENT_SEARCHES, null)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList())
@@ -45,15 +67,45 @@ class Settings(context: Context) {
         prefs.edit { putString(THEME, mode.key) }
     }
 
-    fun setAccent(name: String) {
-        _accent.value = name
-        prefs.edit { putString(ACCENT, name) }
+    fun setAccent(accent: Accent) {
+        _accent.value = accent
+        prefs.edit { putString(ACCENT, accent.name) }
+    }
+
+    fun setLake(level: LakeLevel) {
+        _lake.value = level
+        prefs.edit { putString(LAKE, level.name) }
+    }
+
+    fun setYouTubeQuality(quality: YouTubeQuality) {
+        _youtubeQuality.value = quality
+        prefs.edit { putString(YOUTUBE_QUALITY, quality.name) }
+    }
+
+    fun setAudius(on: Boolean) {
+        _audius.value = on
+        prefs.edit { putBoolean(AUDIUS, on) }
+    }
+
+    fun setRadio(on: Boolean) {
+        _radio.value = on
+        prefs.edit { putBoolean(RADIO, on) }
     }
 
     fun setAutoplay(on: Boolean) {
         _autoplay.value = on
         prefs.edit { putBoolean(AUTOPLAY, on) }
     }
+
+    fun setLyricsSize(size: LyricsSize) {
+        _lyricsSize.value = size
+        prefs.edit { putString(LYRICS_SIZE, size.name) }
+    }
+
+    /** how each list in the library is sorted, by the list's name */
+    fun sort(list: String): String? = prefs.getString("sort.$list", null)
+
+    fun setSort(list: String, value: String) = prefs.edit { putString("sort.$list", value) }
 
     fun rememberSearch(query: String) {
         val text = query.trim().replace('\n', ' ')
@@ -76,8 +128,13 @@ class Settings(context: Context) {
 
     private companion object {
         const val THEME = "theme"
-        const val ACCENT = "accent"
         const val AUTOPLAY = "autoplay"
+        const val LYRICS_SIZE = "lyricsSize"
+        const val ACCENT = "accent"
+        const val LAKE = "lake"
+        const val YOUTUBE_QUALITY = "youtubeQuality"
+        const val AUDIUS = "audius"
+        const val RADIO = "radio"
         const val RECENT_SEARCHES = "recentSearches"
         const val MAX_RECENT = 12
     }

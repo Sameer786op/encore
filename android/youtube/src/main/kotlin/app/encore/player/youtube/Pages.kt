@@ -8,6 +8,7 @@ import app.encore.player.core.ArtistRef
 import app.encore.player.core.ArtistSummary
 import app.encore.player.core.RemotePlaylist
 import app.encore.player.core.Track
+import app.encore.player.core.YouTubeQuality
 import kotlinx.serialization.json.JsonElement
 
 // Reading whole YouTube Music answers (search, album, artist, playlist, radio, home, player).
@@ -332,12 +333,15 @@ internal fun parsePlayer(root: JsonElement): PlayerAnswer {
     )
 }
 
-/** the best audio on offer: the highest bitrate, then the higher sample rate (streams.ts `pickAudioFormat`) */
-internal fun pickAudioFormat(formats: List<StreamFormat>): StreamFormat? =
-    formats
-        .filter { it.isAudioOnly && !it.isDrc && it.url != null }
-        .sortedWith(compareByDescending<StreamFormat> { it.bitrate }.thenByDescending { it.sampleRate })
-        .firstOrNull()
+/** the most that counts as "about 128 kbps" */
+private const val ABOUT_128 = 142_000
+
+/** the best audio on offer, or the best of what's light: the highest bitrate, then the higher sample rate (streams.ts `pickAudioFormat`) */
+internal fun pickAudioFormat(formats: List<StreamFormat>, quality: YouTubeQuality = YouTubeQuality.Best): StreamFormat? {
+    val all = formats.filter { it.isAudioOnly && !it.isDrc && it.url != null }
+    val light = if (quality == YouTubeQuality.Low) all.filter { it.bitrate <= ABOUT_128 } else emptyList()
+    return light.ifEmpty { all }.sortedWith(compareByDescending<StreamFormat> { it.bitrate }.thenByDescending { it.sampleRate }).firstOrNull()
+}
 
 /** e.g. AlbumSummary for a top card that names an album */
 internal fun TopCard.asAlbum(): AlbumSummary? =

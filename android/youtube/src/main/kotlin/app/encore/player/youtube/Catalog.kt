@@ -5,6 +5,7 @@ import app.encore.player.core.AlbumSummary
 import app.encore.player.core.ArtistDetails
 import app.encore.player.core.ArtistSummary
 import app.encore.player.core.HomeSection
+import app.encore.player.core.Lyrics
 import app.encore.player.core.RemotePlaylist
 import app.encore.player.core.RemotePlaylistDetails
 import app.encore.player.core.SearchResults
@@ -196,7 +197,7 @@ private fun suggestedItem(item: Item, line: String): SuggestedItem? = when (item
     is Item.OfPlaylist -> SuggestedItem.OfPlaylist(item.playlist, line.ifEmpty { "Playlist" })
 }
 
-class Catalog(private val api: InnerTube) {
+class Catalog(private val api: InnerTube) : MatchCatalog {
 
     private suspend fun searchPage(query: String, filter: SearchFilter? = null) =
         api.call("search", jsonOf("query" to query, "params" to filter?.params, "isAudioOnly" to true))
@@ -276,11 +277,11 @@ class Catalog(private val api: InnerTube) {
         parseFilteredSearch(searchPage(query, SearchFilter.Artists)).items.filterIsInstance<Item.OfArtist>().map { it.artist }.uniqueBy { it.id }
 
     /** songs only (no videos), for matching songs from other services */
-    suspend fun searchSongs(query: String): List<Track> =
+    override suspend fun searchSongs(query: String): List<Track> =
         parseFilteredSearch(searchPage(query, SearchFilter.Songs)).items.tracksOf().uniqueBy { it.id }
 
     /** music videos and uploads for a query, leaving out ones about a song (reactions, lessons, karaoke, compilations) */
-    suspend fun searchVideos(query: String): List<Track> =
+    override suspend fun searchVideos(query: String): List<Track> =
         parseFilteredSearch(searchPage(query, SearchFilter.Videos)).items.tracksOf().uniqueBy { it.id }.filter { !aboutTheSong(it.title, query) }
 
     suspend fun album(id: String): AlbumDetails = parseAlbum(id, api.call("browse", jsonOf("browseId" to id, "isAudioOnly" to true)))
@@ -331,6 +332,16 @@ class Catalog(private val api: InnerTube) {
         val panel = if (automix == null) parsePanel(first)
         else parsePanel(api.call("next", jsonOf("playlistId" to automix.first, "params" to automix.second, "videoId" to seed.sourceId, "isAudioOnly" to true)))
         return panel.tracks.uniqueBy { it.id }.filter { it.id != seed.id }
+    }
+
+    /** a song by its video id, for lists that only know that */
+    override suspend fun trackById(videoId: String): Track =
+        parsePanel(api.call("next", jsonOf("videoId" to videoId, "isAudioOnly" to true))).tracks.firstOrNull { it.sourceId == videoId } ?: throw YouTubeException("No details for $videoId")
+
+    /** the song's lyrics on YouTube Music, timed when it has the times, or null when it has none */
+    suspend fun lyrics(videoId: String): Lyrics? {
+        val page = lyricsPageId(api.call("next", jsonOf("videoId" to videoId, "isAudioOnly" to true))) ?: return null
+        return parseLyricsPage(api.call("browse", jsonOf("browseId" to page), ClientProfile.IosMusic))
     }
 
     /** YouTube Music's home (two pages) and Explore, as sections newest and most popular first */
