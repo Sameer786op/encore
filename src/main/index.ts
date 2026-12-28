@@ -40,7 +40,7 @@ import { GlobalKeys } from "./globalKeys";
 import { Thumbar } from "./thumbar";
 import { openDatabase } from "./db";
 import { getSetting, setSetting } from "./settings";
-import { openedAtLogin, setStartWithWindows, startupStatus } from "./startup";
+import { AT_LOGIN_ARG, openedAtLogin, setStartWithWindows, startupStatus } from "./startup";
 import { BackgroundTray } from "./tray";
 import { DiscordRpc } from "./discord/rpc";
 import { buildActivity, presenceKey } from "./discord/presence";
@@ -63,6 +63,7 @@ import { Audius, AUDIUS_ARTIST, isAudiusId } from "./sources/audius";
 import { countryName, isStationId, Stations } from "./sources/stations";
 import { Lastfm, ListenBrainz } from "./scrobble/clients";
 import { Scrobbler } from "./scrobble/scrobbler";
+import { keepTestsUnseen } from "./unseen";
 import { Updater } from "./updates/updater";
 import { electronVault } from "./scrobble/vault";
 import { album, artist, home, moodPlaylists, moodRadio, playlist, radio, remotePlaylist, search, searchArtists, searchKind, searchMore, searchSongs, searchVideos, songMoods, suggestions, trackById } from "./youtube/catalog";
@@ -83,6 +84,7 @@ else if (existsSync(join(app.getPath("appData"), "Encore"))) app.setPath("userDa
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
+keepTestsUnseen();
 
 let mainWindow: BrowserWindow | null = null;
 /** the picture saved last, the one "Show in folder" opens */
@@ -187,7 +189,10 @@ function sendToWindow(channel: string, value?: unknown): void {
   else waitingSends.push(send);
 }
 
-/** bring the main window to the front, for notification clicks and second launches */
+/**
+ * Bring the main window to the front. Only for something the person did to get here: opening the app, or clicking its
+ * tray icon, its mini player or a notification. Anything that ends by itself uses `callFor` instead
+ */
 function showMainWindow(): void {
   if (!mainWindow) {
     openWindow(true);
@@ -209,6 +214,13 @@ function showMainWindow(): void {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+/** something they started here is done: the taskbar button glows, and what they're doing now stays in front */
+function callFor(win: BrowserWindow | null): void {
+  if (!win || !win.isVisible() || win.isFocused()) return;
+  win.flashFrame(true);
+  win.once("focus", () => win.flashFrame(false));
 }
 
 function notifyReleases(releases: ReleaseItem[]): void {
@@ -769,8 +781,8 @@ function registerIpc(): void {
   handle(IPC.profileGet, () => login.status());
   handle(IPC.profileSignIn, async () => {
     const signedIn = await login.signIn();
-    // it finished in the browser: back to where they came from
-    if (signedIn && mainWindow?.isVisible()) mainWindow.focus();
+    // it finished in the browser, whose page says to come back here
+    if (signedIn) callFor(mainWindow);
     return signedIn;
   });
   handle(IPC.profileCancel, () => login.cancel());
@@ -780,8 +792,8 @@ function registerIpc(): void {
   handle(IPC.accountsList, () => accounts.list());
   handle(IPC.accountsConnect, async (service: unknown) => {
     const connected = await accounts.connect(serviceArg(service));
-    // the sign-in finished in the browser: back to where they came from
-    if (connected && mainWindow?.isVisible()) mainWindow.focus();
+    // the sign-in finished in the browser, or on their phone
+    if (connected) callFor(mainWindow);
     return connected;
   });
   handle(IPC.accountsCancelConnect, (service: unknown) => accounts.cancelConnect(serviceArg(service)));
@@ -999,7 +1011,10 @@ function registerIpc(): void {
   handle(IPC.windowGetState, () => (mainWindow ? windowState(mainWindow) : { maximized: false, fullScreen: false, focused: true, visible: true, inTray: false }));
 }
 
-app.on("second-instance", () => showMainWindow());
+// opened again by hand. Windows starting it at sign-in, when it's already open, isn't that
+app.on("second-instance", (_event, argv) => {
+  if (!argv.includes(AT_LOGIN_ARG)) showMainWindow();
+});
 app.on("before-quit", () => {
   quitting = true;
   tray.hide();

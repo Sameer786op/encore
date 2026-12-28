@@ -13,7 +13,9 @@ export const GLOBAL_COMMANDS: { id: GlobalCommand; label: string; keys: string }
   { id: "volumeDown", label: "Volume down", keys: "Ctrl+Alt+ArrowDown" },
   { id: "like", label: "Like the song that's playing", keys: "Ctrl+Alt+L" },
   { id: "mini", label: "Show or hide the mini player", keys: "Ctrl+Alt+Shift+M" },
-  { id: "show", label: "Bring Vyse Music to the front", keys: "Ctrl+Alt+E" },
+  // off until someone picks keys for it: on many keyboards the right Alt key is Ctrl+Alt, so with Ctrl+Alt+E
+  // typing é or € brought Vyse Music in front of what they were doing
+  { id: "show", label: "Bring Vyse Music to the front", keys: "" },
 ];
 
 export const isGlobalCommand = (id: unknown): id is GlobalCommand => GLOBAL_COMMANDS.some((c) => c.id === id);

@@ -33,4 +33,9 @@ describe("shortcut combinations", () => {
     expect(keys.mini).toBe("");
     expect(keys.playPause).toBe("Ctrl+Alt+P");
   });
+
+  it("has no keys for coming to the front until someone picks them", () => {
+    expect(globalKeysFor({ enabled: true, keys: {} }).show).toBe("");
+    expect(globalKeysFor({ enabled: true, keys: { show: "Ctrl+Alt+E" } }).show).toBe("Ctrl+Alt+E");
+  });
 });
