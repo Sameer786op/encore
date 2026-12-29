@@ -38,6 +38,7 @@ import app.encore.player.core.sizedArtwork
 import app.encore.player.core.uniqueBy
 import app.encore.player.core.withLength
 import app.encore.player.data.Library
+import app.encore.player.data.LocalFiles
 import app.encore.player.sources.Audius
 import app.encore.player.sources.Stations
 import app.encore.player.youtube.Catalog
@@ -92,6 +93,9 @@ class Playback(
     private val audius: Audius,
     private val stations: Stations,
     /** finds a song's audio ahead of its being played */
+    private val files: LocalFiles,
+    /** whether a connected YouTube Music account has Premium */
+    private val hasPremium: () -> Boolean,
     private val lookUp: suspend (Track) -> Unit,
 ) : OfficialPlayer.Events {
     private val scope = MainScope()
@@ -117,6 +121,8 @@ class Playback(
     private var applying = false
     /** where the song is while there's no player to ask */
     private var restingPositionMs = 0L
+    /** the song that was last started afresh because its sound became another file, and when */
+    private var restartedAfter: Pair<String, Long>? = null
     /** play was pressed before the player was ready */
     private var playWhenAttached = false
     /** the queue was changed before the saved one was read, so the saved one is dropped */
@@ -594,8 +600,16 @@ class Playback(
 
     private fun onFailed(error: PlaybackException) {
         val item = _queue.value.current ?: return
-        if (error.causes().any { it is SongUnavailableException && it.refused }) return playOnYouTube(item.track)
+        if (error.causes().any { it is SongChangedException } && restartedAfter?.let { it.first == item.uid && SystemClock.elapsedRealtime() - it.second < 20_000 } != true) {
+            // from where it was, now that the player reads the new one from its start
+            restartedAfter = item.uid to SystemClock.elapsedRealtime()
+            player?.prepare()
+            return
+        }
+        // with Premium, songs come through the account, and never in YouTube's own player
+        if (error.causes().any { it is SongUnavailableException && it.refused }) return if (hasPremium()) giveUpOn(item.track, "YouTube Music didn’t send it") else playOnYouTube(item.track)
         val why = when (item.track.source) {
+            TrackSource.Local -> error.causes().firstNotNullOfOrNull { (it as? SongUnavailableException)?.message } ?: "this phone can’t read the file"
             TrackSource.Audius -> audius.problemWith(item.track.sourceId)
             TrackSource.Station -> stations.problemWith(item.track.sourceId) ?: "it isn’t answering right now"
             else -> null
@@ -671,6 +685,9 @@ class Playback(
             hear(player?.currentMediaItem?.mediaId, isPlaying)
             if (isPlaying) {
                 failuresInARow = 0
+                val track = _queue.value.current?.track
+                val format = player?.audioFormat
+                if (track?.source == TrackSource.Local && format != null) files.learned(track.sourceId, format.sampleMimeType, format.sampleRate, format.bitrate, player?.duration ?: 0)
                 startTicking()
             } else if (!onYouTube) {
                 stopTicking()

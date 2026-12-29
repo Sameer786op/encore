@@ -8,6 +8,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -35,7 +36,12 @@ data class AudioStream(
     /** average bits per second */
     val bitrate: Long,
     val sampleRate: Int,
-)
+    /** Premium's 256 kbps, through your own account */
+    val premium: Boolean = false,
+) {
+    /** streamed through your account (AccountAudio.kt) rather than fetched from a file */
+    val throughAccount get() = url.startsWith(AccountAudio.SCHEME)
+}
 
 class StreamUnavailableException(
     message: String,
@@ -50,11 +56,11 @@ private class UnplayableException(message: String) : Exception(message)
 /** [wholeVisit] when it said so of this visit rather than of one song */
 private class RefusedException(message: String, val wholeVisit: Boolean) : Exception(message)
 
-private val CODECS = Regex("codecs=\"([^\"]+)\"")
-
 class Streams(
     private val api: InnerTube,
     private val http: OkHttpClient,
+    /** a connected YouTube Music account, which is asked first: with Premium it always has the song, and in its best quality */
+    private val account: AccountAudio? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     // Clients tried in order. VISIONOS serves whole files without a proof-of-origin token; the
@@ -98,9 +104,37 @@ class Streams(
         for (quality in YouTubeQuality.entries) cache.remove(key(videoId, quality))
     }
 
+    /** another account may get other songs, and better ones */
+    fun forgetAll() {
+        cache.clear()
+        brokeOff.clear()
+    }
+
     private fun refused(why: String) = StreamUnavailableException("YouTube keeps $why", unplayable = false, refused = true)
 
+    /** how often a song's sound broke off on its way through the account; after a second try it's fetched the usual way */
+    private val brokeOff = ConcurrentHashMap<String, Int>()
+
+    /** the account's stream of a song didn't come through */
+    fun accountFailed(videoId: String) {
+        brokeOff.merge(videoId, 1, Int::plus)
+        forget(videoId)
+    }
+
+    /** the connected account has Premium, so it's never YouTube's own player that plays a song */
+    val hasPremium get() = account?.hasPremium == true
+
     private suspend fun resolveFresh(videoId: String, quality: YouTubeQuality): AudioStream {
+        account?.takeIf { (brokeOff[videoId] ?: 0) < 2 }?.let { account ->
+            try {
+                // the first song after the app opens waits for YouTube's player script; with Premium that's worth a while
+                withTimeoutOrNull(if (account.hasPremium) PREMIUM_WAIT_MS else ACCOUNT_WAIT_MS) { account.resolve(videoId, quality) }?.let { return it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // whatever it was, the usual way is still there
+            }
+        }
         if (clock() < heldBackUntil) throw refused("this visit from having songs")
         val failures = mutableListOf<String>()
         var videoIsUnplayable = false
@@ -168,7 +202,7 @@ class Streams(
             loudnessDb = format.loudnessDb ?: answer.loudnessDb,
             client = client.name,
             userAgent = client.userAgent,
-            codec = CODECS.find(format.mimeType)?.groupValues?.get(1) ?: format.mimeType.substringBefore(";").trim(),
+            codec = format.codec,
             bitrate = format.averageBitrate ?: format.bitrate,
             sampleRate = format.sampleRate,
         )
@@ -199,5 +233,7 @@ class Streams(
         const val EXPIRY_MARGIN_MS = 10 * 60_000L
         /** how long a refused visit is left alone */
         const val HELD_BACK_MS = 30 * 60_000L
+        private const val PREMIUM_WAIT_MS = 25_000L
+        private const val ACCOUNT_WAIT_MS = 8_000L
     }
 }

@@ -4,7 +4,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { Copy, LoaderCircle, UserMinus } from "lucide-react";
 import { myJamId, useJam } from "@/jam/store";
 import { MAX_PEOPLE, type Person } from "@/jam/protocol";
-import { roomForTile } from "@/player/officialPlace";
 import { cn } from "@/lib/cn";
 import { toast } from "@/ui/toast";
 import { Toggle } from "./common";
@@ -255,7 +254,7 @@ function Panel({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }
   useLayoutEffect(() => {
     const place = () => {
       const rect = anchor.getBoundingClientRect();
-      const left = Math.min(window.innerWidth - WIDTH - MARGIN - roomForTile(), Math.max(MARGIN, rect.left + rect.width / 2 - WIDTH / 2));
+      const left = Math.min(window.innerWidth - WIDTH - MARGIN, Math.max(MARGIN, rect.left + rect.width / 2 - WIDTH / 2));
       setPos(rect.top < window.innerHeight / 2 ? { left, top: rect.bottom + 12 } : { left, bottom: window.innerHeight - rect.top + 12 });
     };
     place();

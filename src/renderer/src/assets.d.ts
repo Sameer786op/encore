@@ -3,6 +3,12 @@ declare module "*.png" {
   export default url;
 }
 
+/** a file's own text */
+declare module "*?raw" {
+  const text: string;
+  export default text;
+}
+
 /** an asset built into the script as a data: URL, which a canvas can draw without becoming unreadable */
 declare module "*?inline" {
   const url: string;

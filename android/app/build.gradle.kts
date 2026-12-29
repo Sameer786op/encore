@@ -107,6 +107,8 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 
+    // YouTube's player script, for Premium sound, runs in the sandbox Android has for that
+    implementation(libs.androidx.javascriptengine)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     implementation(libs.media3.datasource.okhttp)

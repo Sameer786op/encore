@@ -46,7 +46,7 @@ Vyse Music is a free, ad-free music player for Windows. Search millions of songs
 
 Bring the music you already have. Import your playlists, liked songs and history from Spotify, YouTube Music and Apple Music, and play the music files on your computer in the same library.
 
-Home is made for you. Daily mixes come from the artists you play most, new releases from the artists you follow show up as soon as they're out, and the latest trending songs and charts are kept fresh while you listen.
+Home is made for you. Playlists make themselves from the moods of your songs, new releases from the artists you follow show up as soon as they're out, and the latest trending songs and charts are kept fresh while you listen.
 
 Make it yours. Choose dark or light, an accent colour, a picture or GIF behind everything, and how see-through the glass is. Change the speed, add reverb, or try Slowed + reverb and Nightcore.
 
@@ -56,7 +56,7 @@ Everything stays on your computer. Vyse Music has no server and doesn't track yo
 - Search millions of songs, albums and artists, with no ads
 - Import playlists and history from Spotify, YouTube Music and Apple Music
 - Play the music files on your computer
-- Daily mixes and new-release alerts from the artists you love
+- Playlists by mood that make themselves, and new-release alerts from the artists you love
 - New and trending songs on Home, refreshed while you listen
 - Synced lyrics that follow along
 - Mini player that stays on top

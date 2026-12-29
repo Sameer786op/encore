@@ -185,5 +185,5 @@ private fun LoudnessTile(track: Track, status: PlayerStatus, modifier: Modifier)
 @Composable
 private fun StreamTile(track: Track, status: PlayerStatus, modifier: Modifier) {
     val quality = rememberQuality(track, status)
-    Reading(Icons.Radio, quality?.takeIf { it.kbps > 0 }?.let { "${it.kbps} kbps" } ?: "Checking…", quality?.let { listOfNotNull(it.codecName, it.kiloHertz).joinToString(", ") } ?: "stream", modifier)
+    Reading(Icons.Radio, quality?.short ?: "Checking…", quality?.let { if (it.lossless) it.described else listOfNotNull(it.codecName, it.kiloHertz).joinToString(", ") } ?: "stream", modifier)
 }

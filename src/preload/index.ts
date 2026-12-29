@@ -7,6 +7,7 @@ import type {
   HighlightSummary,
   HomeFeed,
   ImportJob,
+  LibraryMoods,
   LibrarySnapshot,
   LocalScanState,
   NowPlaying,
@@ -138,6 +139,8 @@ const api: EncoreApi = {
     onOpenAlbum: (listener) => subscribe<string>(IPC.feedOpenAlbum, listener),
     setNotifications: (on) => ipcRenderer.invoke(IPC.feedSetNotifications, on),
     moodMix: (mood, fresh) => ipcRenderer.invoke(IPC.feedMoodMix, mood, fresh),
+    libraryMoods: () => ipcRenderer.invoke(IPC.libraryMoodsGet),
+    onLibraryMoods: (listener) => subscribe<LibraryMoods>(IPC.libraryMoodsChanged, listener),
   },
   profile: {
     get: () => ipcRenderer.invoke(IPC.profileGet),
@@ -169,6 +172,9 @@ const api: EncoreApi = {
   },
   app: {
     openDataFolder: () => ipcRenderer.invoke(IPC.appOpenDataFolder),
+    about: () => ipcRenderer.invoke(IPC.appAbout),
+    openSoundSettings: () => ipcRenderer.invoke(IPC.appSoundSettings),
+    writeEmail: (way, subject, body) => ipcRenderer.invoke(IPC.appWriteEmail, way, subject, body),
     startup: () => ipcRenderer.invoke(IPC.appStartup),
     setStartup: (on) => ipcRenderer.invoke(IPC.appSetStartup, on),
     toggleFullScreen: () => ipcRenderer.invoke(IPC.appToggleFullScreen),

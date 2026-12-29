@@ -1,5 +1,7 @@
 // Data shapes shared by the main process and the UI.
 
+import type { AppAbout } from "./about";
+import type { MailResult, MailWay } from "./feedback";
 import type { MoodId } from "./moods";
 import type { GlobalCommand, GlobalKeysConfig, GlobalKeyState } from "./shortcuts";
 import type { StationKind, YouTubeQuality } from "./sources";
@@ -125,6 +127,8 @@ export interface StreamQuality {
   sampleRate: number;
   /** a file that lost nothing when it was made smaller */
   lossless?: boolean;
+  /** how finely a lossless file's loudness is written down: 16 on a CD, 24 for hi-res */
+  bits?: number;
   /** YouTube Premium's 256 kbps audio, through the person's own account */
   premium?: boolean;
 }
@@ -596,15 +600,23 @@ export interface DiscordConfig {
 
 // ---- the personal home feed ----
 
+/** a playlist made for you: songs of one mood, or songs new to you */
 export interface DailyMix {
   id: string;
   title: string;
-  /** e.g. "The Weeknd, Daft Punk and more" */
+  /** e.g. "Tum Hi Ho, Channa Mereya and 28 more" */
   description: string;
   artists: ArtistSummary[];
   tracks: Track[];
-  /** set on a mix started from the mood picker */
   mood?: MoodId;
+}
+
+/** your songs grouped by their mood, the biggest group first */
+export interface LibraryMoods {
+  groups: { mood: MoodId; tracks: Track[] }[];
+  /** how many of your songs have been looked at so far, out of all of them */
+  known: number;
+  total: number;
 }
 
 export interface ReleaseItem {
@@ -808,6 +820,9 @@ export interface EncoreApi {
     setNotifications(on: boolean): Promise<void>;
     /** today's mix for a mood from what you play, made now if there isn't one; `fresh` makes a different one */
     moodMix(mood: MoodId, fresh?: boolean): Promise<DailyMix>;
+    /** your own songs by mood; they fill in as songs are looked at */
+    libraryMoods(): Promise<LibraryMoods>;
+    onLibraryMoods(listener: (moods: LibraryMoods) => void): () => void;
   };
   /** signing in to Vyse Music itself */
   profile: {
@@ -850,6 +865,11 @@ export interface EncoreApi {
   };
   app: {
     openDataFolder(): Promise<void>;
+    about(): Promise<AppAbout>;
+    /** opens an email to whoever makes Vyse Music, ready to send; it's never sent from here */
+    writeEmail(way: MailWay, subject: string, body: string): Promise<MailResult>;
+    /** Windows' own sound settings, where the quality of the speakers or headphones is picked */
+    openSoundSettings(): Promise<void>;
     /** whether Vyse Music opens when Windows starts, and whether this run was opened that way */
     startup(): Promise<StartupStatus>;
     setStartup(on: boolean): Promise<StartupStatus>;

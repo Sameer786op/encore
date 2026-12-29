@@ -6,12 +6,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { parseFile } from "music-metadata";
 import type { LocalScanState, StreamQuality, Track } from "@shared/types";
 import { MEDIA_SCHEME, trackId } from "@shared/types";
+import { asWav } from "./asWav";
 
 // Music files on this computer. Folders are scanned for audio files, their
 // tags and cover art are read once, and the folders are watched so new
 // downloads show up on their own.
 
-/** what Chromium can decode */
+/** what Chromium can decode, and Apple Lossless (.m4a) and AIFF, which it's given as WAV (asWav.ts) */
 export const AUDIO_TYPES: Record<string, string> = {
   ".mp3": "audio/mpeg",
   ".flac": "audio/flac",
@@ -22,10 +23,13 @@ export const AUDIO_TYPES: Record<string, string> = {
   ".oga": "audio/ogg",
   ".opus": "audio/ogg",
   ".wav": "audio/wav",
+  ".aiff": "audio/wav",
+  ".aif": "audio/wav",
+  ".aifc": "audio/wav",
   ".webm": "audio/webm",
 };
 /** music files we recognise but can't play */
-const UNPLAYABLE = new Set([".wma", ".aiff", ".aif", ".ape", ".wv", ".dsf", ".dff", ".alac"]);
+const UNPLAYABLE = new Set([".wma", ".ape", ".wv", ".dsf", ".dff"]);
 const COVER_FILES = ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png", "album.jpg", "albumart.jpg"];
 const RESCAN_DELAY_MS = 2_500;
 const EMIT_EVERY_MS = 250;
@@ -52,9 +56,12 @@ export const localId = (path: string) => sha1(process.platform === "win32" ? pat
 export async function fileQuality(path: string): Promise<StreamQuality | null> {
   const { format } = await parseFile(path, { skipCovers: true });
   const name = `${format.codec ?? ""} ${format.container ?? ""}`.toLowerCase();
-  const codec = /flac/.test(name) ? "flac" : /opus/.test(name) ? "opus" : /vorbis/.test(name) ? "vorbis" : /aac|mp4a/.test(name) ? "mp4a.40.2" : /layer 3|mp3/.test(name) ? "mp3" : /pcm|wav/.test(name) ? "wav" : (format.codec ?? "").toLowerCase();
+  const codec = /flac/.test(name) ? "flac" : /alac/.test(name) ? "alac" : /aif/.test(name) ? "aiff" : /opus/.test(name) ? "opus" : /vorbis/.test(name) ? "vorbis" : /aac|mp4a/.test(name) ? "mp4a.40.2" : /layer 3|mp3/.test(name) ? "mp3" : /pcm|wav/.test(name) ? "wav" : (format.codec ?? "").toLowerCase();
   if (!codec && !format.bitrate) return null;
-  return { codec, kbps: Math.round((format.bitrate ?? 0) / 1000), sampleRate: format.sampleRate ?? 0, ...(format.lossless ? { lossless: true } : {}) };
+  // an MP4 has no room for a rate over 65 kHz where the tags are read from; Apple Lossless says it itself
+  const own = codec === "alac" ? await asWav(path) : null;
+  const bits = own?.bits ?? format.bitsPerSample;
+  return { codec, kbps: Math.round((format.bitrate ?? 0) / 1000), sampleRate: own?.sampleRate ?? format.sampleRate ?? 0, ...(format.lossless ? { lossless: true, ...(bits ? { bits } : {}) } : {}) };
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -254,9 +261,8 @@ export class LocalLibrary {
 
   private async readTrack(path: string): Promise<Track | null> {
     const meta = await parseFile(path, { duration: true, skipCovers: false });
-    const codec = (meta.format.codec ?? "").toUpperCase();
-    // Apple Lossless in .m4a looks playable but Chromium can't decode it
-    if (codec.includes("ALAC")) return null;
+    // a kind of Apple Lossless or AIFF that can't be read (surround sound, say)
+    if (/ALAC|AIF/i.test(`${meta.format.codec} ${meta.format.container}`) && !(await asWav(path))) return null;
     const { common } = meta;
     const id = localId(path);
     const artists = (common.artists?.length ? common.artists : common.artist ? [common.artist] : common.albumartist ? [common.albumartist] : [])

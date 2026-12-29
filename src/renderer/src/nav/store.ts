@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { MoodId } from "@shared/moods";
 
 export type Route =
   | { name: "home" }
@@ -17,10 +18,30 @@ export type Route =
   | { name: "import-job"; id: string }
   | { name: "listening" }
   | { name: "local" }
+  /** your songs grouped by mood, and one of the groups */
+  | { name: "moods" }
+  | { name: "mood-songs"; id: MoodId }
   /** the free sources beside YouTube Music */
   | { name: "audius" }
   | { name: "radio" }
-  | { name: "settings" };
+  /** without a section it opens on General */
+  | { name: "settings"; section?: SettingsSection };
+
+export type SettingsSection =
+  | "accounts"
+  | "appearance"
+  | "sources"
+  | "sound"
+  | "playback"
+  | "lyrics"
+  | "mini"
+  | "notifications"
+  | "shortcuts"
+  | "feedback"
+  | "privacy"
+  | "terms"
+  | "about"
+  | "contact";
 
 interface NavStore {
   stack: Route[];

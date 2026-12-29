@@ -37,6 +37,11 @@ class AccountTest {
 
     private fun song(tile: kotlinx.serialization.json.JsonElement, music: Boolean) = songFromTile(tile.at("tileRenderer")!!, music)
 
+    @Test fun `leaves how often a video was watched out of its artist's name`() {
+        val lines = listOf("TXM  846K  1mo ago", "TXM • 1.2M views • 3 weeks ago", "TXM\u2003846K views", "TXM - Topic", "Blink 182", "3 Days Ago")
+        assertEquals(listOf("TXM", "TXM", "TXM", "TXM", "Blink 182", "3 Days Ago"), lines.map(::madeBy))
+    }
+
     @Test fun `a song tile is ready to play`() {
         val song = song(tile("J7p4bzqLvCw", title = "Blinding Lights", lines = listOf("The Weeknd", "Song • 1.2B views"), badge = "3:22"), true)
         assertEquals(youtubeTrack("J7p4bzqLvCw", "Blinding Lights", listOf(ArtistRef(name = "The Weeknd")), durationMs = 202_000, artwork = "https://i.ytimg.com/vi/J7p4bzqLvCw/hqdefault.jpg"), song)

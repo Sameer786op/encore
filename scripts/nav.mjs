@@ -10,11 +10,10 @@ export async function skipWelcome(win) {
   return true;
 }
 
-/** YouTube cuts about half of all signed-out sessions off after the start of a song. Its own player takes over then, but that one notices the
- *  robot these tests drive the window with and stops too: nothing after that would say anything about Vyse Music, so the test ends here, to be
- *  run again with a new session */
+/** some days YouTube cuts signed-out sessions off after the start of a song: nothing after that would say anything about Vyse Music, so the
+ *  test ends here, to be run again with a new session */
 export async function stopIfRefused(win) {
-  const refused = await win.locator(`section[aria-label="YouTube's player"], [role="dialog"][aria-label="YouTube stopped this song"]`).count();
+  const refused = await win.locator('[role="dialog"][aria-label="YouTube stopped this song"]').count();
   if (refused) throw new Error("YouTube refused this session's songs: run it again");
 }
 
@@ -25,6 +24,12 @@ export async function goTo(win, label) {
   await place("Library").click();
   if (label === "Liked Songs") return win.locator("main").getByRole("button").filter({ hasText: "Liked Songs" }).first().click();
   await win.locator(`nav[aria-label="Yours"] button[aria-label="${label === "Import" ? "Bring in your music" : label}"]`).click();
+}
+
+/** a part of Settings, by its name in the list there */
+export async function goToSettings(win, part) {
+  await goTo(win, "Settings");
+  await win.locator('nav[aria-label="Parts of Settings"]').getByRole("button", { name: part, exact: true }).click();
 }
 
 export async function goToPlaylist(win, name) {

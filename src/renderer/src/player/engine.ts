@@ -2,7 +2,6 @@ import type { YouTubeQuality } from "@shared/sources";
 import { isLive, mediaUrl, type Track } from "@shared/types";
 import { BAND_Q, bandType, EQ_FREQUENCIES, type EqSettings } from "@/audio/eq";
 import { LiveMeter } from "./liveMeter";
-import { OfficialPlayer } from "./official";
 import { SpaceStage, type SpaceSettings } from "./spatial";
 import { dbToGain, fadeCurve } from "./transitions";
 import limiterWorklet from "./limiter.worklet.ts?worker&url";
@@ -26,9 +25,6 @@ import limiterWorklet from "./limiter.worklet.ts?worker&url";
 // levelling, reverb or speed change. Spatial sound stays on if it's on. Only the limiter stays, and it does
 // nothing unless a sample would clip.
 //
-// A song YouTube stops after its start plays in YouTube's own player instead (official.ts), which the decks step
-// aside for; everything that asks the engine to play, pause or seek reaches whichever of them has the song.
-//
 // A radio station has no length and can't be sought in or sped up. Paused, it's let go of, and Play tunes in afresh to what's
 // on by then; a station that breaks off is tuned in to again a few times before it's given up on.
 
@@ -43,8 +39,6 @@ export interface EngineEvents {
   worthAnotherTry(track: Track): Promise<boolean>;
   /** the stream failed for good */
   onFailed(track: Track): void;
-  /** YouTube's own player can't play it either */
-  onOfficialFailed(track: Track, why: number | "unreachable"): void;
   /** how loud a station has turned out to broadcast, in dB against YouTube's reference level */
   onStationLoudness(track: Track, db: number): void;
 }
@@ -218,8 +212,6 @@ export class AudioEngine {
   /** in a Jam as a guest: the host's speed, and how much faster or slower to play to keep up with it */
   private jam: { rate: number; keepPitch: boolean; nudge: number } | null = null;
   private reverbAmount = 0;
-  private readonly official: OfficialPlayer;
-  private readonly hidden = new Set<string>();
   /** listens to how loud the station that's on broadcasts, since nothing says it beforehand */
   private readonly meter: LiveMeter;
 
@@ -271,7 +263,6 @@ export class AudioEngine {
     this.analyser.connect(this.master).connect(ctx.destination);
     void this.loadLimiter();
 
-    this.official = new OfficialPlayer({ ...events, onFailed: (track, why) => events.onOfficialFailed(track, why) });
     this.decks = [new Deck(ctx, input), new Deck(ctx, input)];
     this.decks.forEach((deck) => this.listen(deck));
     this.meter = new LiveMeter(ctx);
@@ -318,7 +309,7 @@ export class AudioEngine {
 
   private listen(deck: Deck): void {
     const { audio } = deck;
-    const isActive = () => deck === this.activeDeck && !this.onYouTube;
+    const isActive = () => deck === this.activeDeck;
     // while a deck is still loading toward where it should start, its 0:00 isn't real: say nothing yet
     audio.addEventListener("timeupdate", () => isActive() && deck.seekOnLoad === null && this.events.onTime(audio.currentTime));
     audio.addEventListener("durationchange", () => isActive() && Number.isFinite(audio.duration) && this.events.onDuration(audio.duration));
@@ -330,8 +321,6 @@ export class AudioEngine {
     });
     audio.addEventListener("playing", () => {
       if (!isActive()) return;
-      // this song plays here, so YouTube's player can go
-      this.official.stop(true);
       const { track } = deck;
       if (track && isLive(track)) this.meter.listen(track.id, deck.source, (db) => this.events.onStationLoudness(track, db));
       else this.meter.stop();
@@ -394,41 +383,20 @@ export class AudioEngine {
     return true;
   }
 
+  get outputRate(): number {
+    return this.ctx.sampleRate;
+  }
+
   get currentTrack(): Track | null {
-    return this.official.track ?? this.activeDeck.track;
+    return this.activeDeck.track;
   }
 
   get isPaused(): boolean {
-    return this.onYouTube ? this.official.paused : this.activeDeck.audio.paused;
-  }
-
-  /** the current song is in YouTube's own player, where nothing about its sound can be changed */
-  get onYouTube(): boolean {
-    return this.official.track !== null;
-  }
-
-  /** plays the current song in YouTube's own player, from `startAt` seconds in */
-  playOnYouTube(track: Track, startAt: number): void {
-    this.settleCrossfade();
-    this.activeDeck.audio.pause();
-    this.official.play(track, startAt);
-  }
-
-  /** the frame YouTube's player is in, or null once it's gone */
-  attachOfficial(frame: HTMLIFrameElement | null): void {
-    this.official.attach(frame);
-  }
-
-  /** YouTube's player plays only while it can be seen; there can be more than one reason it can't */
-  hideOfficial(reason: string, hidden: boolean): void {
-    if (hidden) this.hidden.add(reason);
-    else this.hidden.delete(reason);
-    this.official.setAway(this.hidden.size > 0);
+    return this.activeDeck.audio.paused;
   }
 
   /** where the current song is, in seconds, to the millisecond */
   get currentTime(): number {
-    if (this.onYouTube) return this.official.currentTime;
     const deck = this.activeDeck;
     return deck.audio.readyState === 0 ? (deck.seekOnLoad ?? 0) : deck.audio.currentTime;
   }
@@ -481,7 +449,6 @@ export class AudioEngine {
 
   /** switch to a song right away, using the prepared deck when it holds that song */
   load(track: Track, options: { autoplay: boolean; startAt?: number }): void {
-    if (this.onYouTube) this.official.stop();
     this.settleCrossfade();
     const startAt = isLive(track) ? 0 : (options.startAt ?? 0);
     const current = this.activeDeck;
@@ -538,7 +505,6 @@ export class AudioEngine {
 
   /** fade the current song out while the next one fades in, from `startAt` seconds into it */
   crossfadeTo(track: Track, seconds: number, startAt = 0): void {
-    if (this.onYouTube) this.official.stop();
     this.settleCrossfade();
     const from = this.activeDeck;
     const to = this.idleDeck;
@@ -559,7 +525,6 @@ export class AudioEngine {
   }
 
   play(): void {
-    if (this.onYouTube) return this.official.resume();
     const deck = this.activeDeck;
     // a song that failed (no internet, say) loads afresh from where it was meant to be, and a station from what's on now
     if (deck.track && (deck.audio.error || deck.resting)) deck.open(deck.track, 0, this.currentTime);
@@ -568,11 +533,10 @@ export class AudioEngine {
 
   /** the current song failed to load and is waiting for play() to try again */
   get failed(): boolean {
-    return !this.onYouTube && !!this.activeDeck.track && this.activeDeck.audio.error !== null;
+    return !!this.activeDeck.track && this.activeDeck.audio.error !== null;
   }
 
   pause(): void {
-    if (this.onYouTube) return this.official.pause();
     this.settleCrossfade();
     const deck = this.activeDeck;
     if (isLive(deck.track) && (deck.audio.paused || deck.audio.ended)) {
@@ -584,7 +548,6 @@ export class AudioEngine {
   }
 
   seek(seconds: number): void {
-    if (this.onYouTube) return this.official.seek(seconds);
     this.settleCrossfade();
     const deck = this.activeDeck;
     if (isLive(deck.track)) return;
@@ -596,7 +559,6 @@ export class AudioEngine {
     // squared so the slider feels even to the ear
     const gain = muted ? 0 : Math.min(1, Math.max(0, volume)) ** 2;
     this.master.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.015);
-    this.official.setVolume(gain * 100);
   }
 
   /** YouTube's songs from the next one on; one that's got ready already is let go of, so it comes at this quality too */
@@ -653,7 +615,7 @@ export class AudioEngine {
 
   /** the speed songs actually play at */
   get speed(): number {
-    if (this.onYouTube || isLive(this.activeDeck.track)) return 1;
+    if (isLive(this.activeDeck.track)) return 1;
     if (this.jam) return this.jam.rate;
     return this.pure ? 1 : this.rate;
   }
@@ -836,7 +798,6 @@ export class AudioEngine {
   }
 
   unload(): void {
-    if (this.onYouTube) this.official.stop(true);
     this.settleCrossfade();
     this.meter.stop();
     this.decks.forEach((deck) => deck.clear());

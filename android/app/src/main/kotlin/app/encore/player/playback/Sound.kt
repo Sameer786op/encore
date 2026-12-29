@@ -16,8 +16,11 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import app.encore.player.core.ChainParameters
 import app.encore.player.core.KaraokeVoice
 import app.encore.player.core.LIKELY_DB
@@ -33,6 +36,7 @@ import app.encore.player.core.Track
 import app.encore.player.core.TrackSource
 import app.encore.player.core.levellingDb
 import app.encore.player.core.warmRooms
+import app.encore.player.data.LocalFiles
 import app.encore.player.sources.Audius
 import app.encore.player.sources.Stations
 import app.encore.player.youtube.AudioStream
@@ -61,7 +65,7 @@ import kotlin.math.roundToInt
  * audio thread through [controls], and what the music does comes back through the meter.
  */
 @UnstableApi
-class Sound(context: Context, private val streams: Streams, private val audius: Audius, private val stations: Stations) {
+class Sound(context: Context, private val streams: Streams, private val audius: Audius, private val stations: Stations, private val files: LocalFiles) {
     private val scope = MainScope()
     private val prefs = context.getSharedPreferences("sound", Context.MODE_PRIVATE)
     private val loudness = context.getSharedPreferences("loudness", Context.MODE_PRIVATE)
@@ -151,8 +155,12 @@ class Sound(context: Context, private val streams: Streams, private val audius: 
     fun qualityOf(track: Track): StreamQuality? = when (track.source) {
         TrackSource.Audius -> audius.quality(track.sourceId)
         TrackSource.Station -> stations.quality(track.sourceId)
-        else -> streamOf(track)?.let { StreamQuality(it.codec, (it.bitrate / 1000.0).roundToInt(), it.sampleRate) }
+        TrackSource.Local -> files.quality(track.sourceId)
+        TrackSource.YouTube -> streamOf(track)?.let { StreamQuality(it.codec, (it.bitrate / 1000.0).roundToInt(), it.sampleRate, premium = it.premium) }
     }
+
+    /** how many samples a second the phone sends to what's being listened on; it brings finer sound down to that */
+    val outputRate: Int get() = audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48_000
 
     /** how loud songs and stations were found to be by listening to them, by their ids, in dB against YouTube's level */
     private val found = ConcurrentHashMap<String, Float>().apply {
@@ -172,7 +180,7 @@ class Sound(context: Context, private val streams: Streams, private val audius: 
 
     /** listens to a song whose source doesn't say how loud it is; null when that's known */
     internal fun listenerFor(source: TrackSource, sourceId: String, sampleRate: Int): LoudnessListener? =
-        if (!source.isHeard || loudness.contains(sourceId)) null else LoudnessListener(sampleRate.toDouble(), isSong = source == TrackSource.Audius)
+        if (!source.isHeard || loudness.contains(sourceId)) null else LoudnessListener(sampleRate.toDouble(), isSong = source != TrackSource.Station)
 
     /** called on the audio thread: a better guess at how loud a song is */
     internal fun heard(sourceId: String, db: Double, keep: Boolean) {
@@ -185,7 +193,7 @@ class Sound(context: Context, private val streams: Streams, private val audius: 
     }
 
     /** a source that doesn't say how loud its songs are */
-    private val TrackSource.isHeard get() = this == TrackSource.Audius || this == TrackSource.Station
+    private val TrackSource.isHeard get() = this != TrackSource.YouTube
 
     private companion object {
         const val SETTINGS = "settings"
@@ -199,8 +207,17 @@ class Sound(context: Context, private val streams: Streams, private val audius: 
 /** the player's usual parts, with the sound shaped on its way out */
 @UnstableApi
 internal class SoundRenderers(context: Context, private val sound: Sound) : DefaultRenderersFactory(context) {
+    private val unpack = Unpack()
+
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-        DefaultAudioSink.Builder(context).setAudioProcessorChain(SoundProcessors(sound)).build()
+        HighResolutionSink(DefaultAudioSink.Builder(context).setAudioProcessorChain(SoundProcessors(sound, unpack)).build(), unpack)
+
+    override fun buildAudioRenderers(
+        context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean, audioSink: AudioSink, eventHandler: Handler,
+        eventListener: AudioRendererEventListener, out: ArrayList<Renderer>,
+    ) {
+        out += WholeAudioRenderer(context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, audioSink)
+    }
 }
 
 /**
@@ -208,11 +225,11 @@ internal class SoundRenderers(context: Context, private val sound: Sound) : Defa
  * the speed. Speed with the key kept is Media3's Sonic; like a record, it's [RecordSpeed].
  */
 @UnstableApi
-private class SoundProcessors(sound: Sound) : AudioProcessorChain {
+private class SoundProcessors(sound: Sound, private val unpack: Unpack) : AudioProcessorChain {
     private val keepsKey = SonicAudioProcessor()
     private val shaper = SoundProcessor(sound)
 
-    override fun getAudioProcessors(): Array<AudioProcessor> = arrayOf(keepsKey, shaper)
+    override fun getAudioProcessors(): Array<AudioProcessor> = arrayOf(unpack, keepsKey, shaper)
 
     override fun applyPlaybackParameters(parameters: PlaybackParameters): PlaybackParameters {
         val record = parameters.speed == parameters.pitch

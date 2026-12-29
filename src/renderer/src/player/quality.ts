@@ -36,14 +36,23 @@ function qualityOf(trackId: string): Promise<StreamQuality | null> {
   return pending;
 }
 
-const CODECS: Record<string, string> = { opus: "Opus", "mp4a.40.2": "AAC", "mp4a.40.5": "HE-AAC", mp3: "MP3", flac: "FLAC", vorbis: "Vorbis", wav: "WAV" };
+const CODECS: Record<string, string> = { opus: "Opus", "mp4a.40.2": "AAC", "mp4a.40.5": "HE-AAC", mp3: "MP3", flac: "FLAC", alac: "Apple Lossless", aiff: "AIFF", vorbis: "Vorbis", wav: "WAV" };
 
 /** "Opus", "AAC" */
 export const codecName = (q: StreamQuality): string => CODECS[q.codec] ?? q.codec.toUpperCase();
 
-/** "Opus · 141 kbps · 48 kHz", with "· Premium" for YouTube Premium audio */
+/** finer than a CD: more than 16 bits, or more than 48,000 samples a second */
+export const isHiRes = (q: StreamQuality): boolean => !!q.lossless && ((q.bits ?? 16) > 16 || q.sampleRate > 48_000);
+
+/** "Hi-res" or "Lossless", where there's little room */
+export const shortQuality = (q: StreamQuality): string => (isHiRes(q) ? "Hi-res" : "Lossless");
+
+/** "96 kHz" */
+export const inKHz = (rate: number): string => `${Number((rate / 1000).toFixed(1))} kHz`;
+
+/** "Opus · 141 kbps · 48 kHz", with "· Premium" for YouTube Premium audio; "FLAC · 24-bit · 96 kHz · hi-res lossless" */
 export function describeQuality(q: StreamQuality): string {
-  return [codecName(q), q.kbps > 0 && `${q.kbps} kbps`, q.sampleRate > 0 && `${Number((q.sampleRate / 1000).toFixed(1))} kHz`, q.premium && "Premium", q.lossless && "lossless"]
+  return [codecName(q), q.lossless && q.bits ? `${q.bits}-bit` : q.kbps > 0 && `${q.kbps} kbps`, q.sampleRate > 0 && inKHz(q.sampleRate), q.premium && "Premium", isHiRes(q) ? "hi-res lossless" : q.lossless && "lossless"]
     .filter(Boolean)
     .join(" · ");
 }

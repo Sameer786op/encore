@@ -13,6 +13,12 @@ import app.encore.player.core.SearchSuggestions
 import app.encore.player.core.SuggestedItem
 import app.encore.player.core.TopResult
 import app.encore.player.core.Track
+import app.encore.player.core.searchQueries
+import app.encore.player.core.rankCandidates
+import app.encore.player.core.classify
+import app.encore.player.core.TrackSource
+import app.encore.player.core.SourceTrack
+import app.encore.player.core.MatchStatus
 import app.encore.player.core.aboutTheSong
 import app.encore.player.core.matchesQuery
 import app.encore.player.core.normalize
@@ -327,11 +333,35 @@ class Catalog(private val api: InnerTube) : MatchCatalog {
 
     /** an endless "radio" of similar songs, seeded by a track: YouTube Music's own automix for it */
     suspend fun radio(seed: Track): List<Track> {
+        // one of your own files: songs like the same song here
+        if (seed.source == TrackSource.Local) return sameSong(seed)?.let { same -> radio(same) }.orEmpty()
         val first = api.call("next", jsonOf("videoId" to seed.sourceId, "racyCheckOk" to false, "contentCheckOk" to false, "isAudioOnly" to true))
         val automix = automixEndpoint(first)
         val panel = if (automix == null) parsePanel(first)
         else parsePanel(api.call("next", jsonOf("playlistId" to automix.first, "params" to automix.second, "videoId" to seed.sourceId, "isAudioOnly" to true)))
         return panel.tracks.uniqueBy { it.id }.filter { it.id != seed.id }
+    }
+
+    /** the song here that's surely the same as one of your own files, by its name, artist and length */
+    suspend fun sameSong(track: Track): Track? {
+        val source = SourceTrack(track.title, track.artists.map { it.name }, track.album?.title, track.durationMs.takeIf { it > 0 })
+        if (source.artists.isEmpty()) return null
+        val best = rankCandidates(source, searchSongs(searchQueries(source).first())).firstOrNull()
+        return best?.track?.takeIf { classify(source, best) == MatchStatus.Matched }
+    }
+
+    /** what YouTube Music tags a song with: moods, language, kind and decade */
+    suspend fun songTags(videoId: String): List<String> =
+        songTags(api.call("next", jsonOf("videoId" to videoId, "playlistId" to "RDAMVM$videoId", "isAudioOnly" to true)))
+
+    /** a song's radio tuned to a mood by YouTube Music, by the mood's [code] */
+    suspend fun moodRadio(videoId: String, code: String): List<Track> =
+        parsePanel(api.call("next", jsonOf("videoId" to videoId, "playlistId" to "RDAT$code$videoId", "isAudioOnly" to true))).tracks.uniqueBy { it.id }
+
+    /** YouTube Music's own playlists for a mood, from its Moods & moments page of that name */
+    suspend fun moodPlaylists(page: String): List<RemotePlaylist> {
+        val (id, params) = moodPage(api.call("browse", jsonOf("browseId" to "FEmusic_moods_and_genres")), page) ?: throw YouTubeException("YouTube Music has no $page page")
+        return playlistsOn(api.call("browse", jsonOf("browseId" to id, "params" to params)))
     }
 
     /** a song by its video id, for lists that only know that */

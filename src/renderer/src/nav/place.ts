@@ -6,7 +6,7 @@ export type PlaceName = "home" | "search" | "library" | "history" | "settings";
 
 const PLACES = new Set<Route["name"]>(["home", "search", "library", "history", "settings"]);
 /** what's yours is in the Library: your music, your numbers, your files and bringing music in */
-const YOURS = new Set<Route["name"]>(["liked", "playlist", "moments", "local", "listening", "import", "import-job"]);
+const YOURS = new Set<Route["name"]>(["liked", "playlist", "moments", "local", "listening", "moods", "mood-songs", "import", "import-job"]);
 
 /** the places are where you start from; anything further in has a way back */
 export const isPlace = (name: Route["name"]): name is PlaceName => PLACES.has(name);

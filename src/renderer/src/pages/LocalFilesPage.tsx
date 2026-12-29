@@ -103,14 +103,14 @@ export function LocalFilesPage() {
           </div>
         )}
         {state.unsupported > 0 && !state.scanning && (
-          <p className="mt-3 text-[12px] text-ink-3">{plural(state.unsupported, "file")} can't be played here (formats like WMA, AIFF and Apple Lossless).</p>
+          <p className="mt-3 text-[12px] text-ink-3">{plural(state.unsupported, "file")} can't be played here (formats like WMA, APE and DSD).</p>
         )}
 
         {state.folders.length === 0 ? (
           <EmptyState
             icon={<FolderPlus className="size-7" />}
             title="Add your music folder"
-            body="Vyse Music plays MP3, FLAC, AAC, Ogg, Opus and WAV files, reads their tags and cover art, and notices new files as you add them."
+            body="Vyse Music plays MP3, FLAC, Apple Lossless, WAV, AIFF, AAC, Ogg and Opus files, hi-res ones too. It reads their tags and cover art, and notices new files as you add them."
             action={
               <button onClick={addFolder} className="glass-control pressable rounded-full px-5 py-2.5 text-[13.5px] font-semibold text-ink hover:brightness-125">
                 Choose a folder

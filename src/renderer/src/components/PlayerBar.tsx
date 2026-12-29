@@ -28,9 +28,6 @@ import { JamPanel, useJamGuest } from "./JamPanel";
 import { formatSpeed, isNormalSound, SoundPanel } from "./SoundPanel";
 import { spaceLabel } from "./SpaceSound";
 import { trackMenu } from "./trackMenu";
-import { ServiceIcon } from "./ServiceIcon";
-import { openModal } from "@/ui/modal";
-import { useOfficial } from "@/player/official";
 
 // The player, along the bottom of the window on every page and under the lyrics: the song, the three buttons that
 // matter, the line it runs along, and Lyrics and Queue by name. Everything else is behind the dots, by name too.
@@ -161,17 +158,6 @@ function Cover() {
   );
 }
 
-/** YouTube's own player has the song: a small sign says so, and why, to whoever wonders */
-function OnYouTube({ track }: { track: Track }) {
-  const on = useOfficial((s) => s.track?.id === track.id);
-  if (!on) return null;
-  return (
-    <button onClick={() => openModal({ kind: "connect-youtube", song: track, official: true })} aria-label="Playing in YouTube's player. Why?" title="Playing in YouTube's player. Why?" className="pressable -my-1 mr-1.5 inline-grid shrink-0 place-items-center rounded-full py-1 align-middle">
-      <ServiceIcon service="youtube" className="size-[15px]" />
-    </button>
-  );
-}
-
 /** what a radio station is playing, on which station; a press looks the song up, to play it whole and keep it */
 function OnAir({ track, shown }: { track: Track; shown: Track }) {
   const known = shown !== track;
@@ -216,7 +202,6 @@ function Song() {
           {track.title}
         </button>
         <div className="flex items-center">
-          <OnYouTube track={track} />
           <ArtistLinks artists={track.artists} className="block min-w-0 text-[13.5px] font-medium leading-[1.4] text-ink-2" />
         </div>
       </div>

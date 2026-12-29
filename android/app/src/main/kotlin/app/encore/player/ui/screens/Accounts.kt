@@ -274,7 +274,7 @@ private fun YouTubeCard(status: AccountStatus, modifier: Modifier) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 when (phase) {
                     AccountPhase.SignedOut -> {
-                        Title("Bring your YouTube Music", "Your playlists and Liked Music come over to your library and stay up to date by themselves.")
+                        Title("Bring your YouTube Music", "Your playlists and Liked Music come over to your library and stay up to date by themselves. With Premium, songs play at about 256 kbps too.")
                         PillButton("Connect", ::connect, Modifier.fillMaxWidth())
                     }
                     AccountPhase.Starting -> {

@@ -195,8 +195,7 @@ internal fun QualityPill(track: Track, status: PlayerStatus, modifier: Modifier 
     val colors = Vyse.colors
     val official = rememberOfficial()
     val quality = rememberQuality(track, status)
-    val kbps = quality?.kbps ?: 0
-    if (kbps <= 0 && !official) return
+    val said = if (official) "YouTube" else quality?.short ?: return
     Box(
         modifier
             // it takes a finger more room than it shows
@@ -204,11 +203,11 @@ internal fun QualityPill(track: Track, status: PlayerStatus, modifier: Modifier 
                 val placeable = measurable.measure(Constraints())
                 layout(placeable.width, 18.dp.roundToPx()) { placeable.place(0, (18.dp.roundToPx() - placeable.height) / 2) }
             }
-            .pressable({ ui.sheets.show(SheetSpec.Quality) }, pressedScale = 0.92f, label = if (official) "Playing in YouTube’s own player" else "Sound quality: $kbps kbps")
+            .pressable({ ui.sheets.show(SheetSpec.Quality) }, pressedScale = 0.92f, label = if (official) "Playing in YouTube’s own player" else "Sound quality: $said")
             .padding(vertical = 10.dp)
             .drawBehind { drawRoundRect(colors.ink.copy(alpha = 0.1f), cornerRadius = CornerRadius(size.height / 2)) }
             .padding(horizontal = 11.dp, vertical = 3.5.dp),
-    ) { Txt(if (official) "YouTube" else "$kbps kbps", Vyse.type.small, color = colors.ink2, maxLines = 1) }
+    ) { Txt(said, Vyse.type.small, color = colors.ink2, maxLines = 1) }
 }
 
 /** the time over the finger while the song is dragged */

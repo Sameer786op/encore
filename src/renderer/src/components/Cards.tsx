@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { BellOff, BellRing, Check, ChevronLeft, ChevronRight, Heart, ListMusic, LoaderCircle, Play, Plus, RadioTower, Shuffle } from "lucide-react";
+import { BellOff, BellRing, BookmarkPlus, Check, ChevronLeft, ChevronRight, Heart, ListMusic, LoaderCircle, Play, Plus, RadioTower, Shuffle } from "lucide-react";
 import type { Mood } from "@shared/moods";
 import type { AlbumSummary, ArtistSummary, DailyMix, HomeSection, Playlist, RemotePlaylist, Station, Track } from "@shared/types";
 import { ACCOUNT_NAMES } from "@shared/types";
+import { keepMix } from "@/feed/keep";
 import { useLibrary } from "@/library/store";
 import { navigate } from "@/nav/store";
 import { usePlayer } from "@/player/store";
@@ -15,13 +16,13 @@ import { openMenu, type MenuEntry } from "@/ui/menu";
 import { toast } from "@/ui/toast";
 import { Artwork, Mosaic } from "./Artwork";
 import { GlowCover } from "./GlowCover";
-import { MixCover, MoodCover } from "./MixCover";
+import { LitCover, MixCover, MoodCover } from "./MixCover";
 import { useMoodMix } from "./MoodPicker";
 import { PlayingBars } from "./PlayingBars";
 import { LikeButton, SectionTitle } from "./common";
 import { ServiceIcon } from "./ServiceIcon";
 import { warmUp } from "./TrackList";
-import { trackMenu } from "./trackMenu";
+import { queueEntries, trackMenu } from "./trackMenu";
 import { playlistMenu } from "./playlistMenu";
 import { albumCache, remotePlaylistCache } from "@/pages/albumCache";
 
@@ -192,8 +193,9 @@ export function RemotePlaylistCard({ playlist }: { playlist: RemotePlaylist }) {
 
 export function MixCard({ mix }: { mix: DailyMix }) {
   const play = () => usePlayer.getState().playTracks(mix.tracks, 0, { kind: "mix", label: mix.title, id: mix.id });
+  const menu = (): MenuEntry[] => [{ label: "Save as a playlist", icon: BookmarkPlus, onSelect: () => keepMix(mix) }, ...queueEntries(mix.tracks, mix.title)];
   return (
-    <CardShell onClick={() => navigate({ name: "mix", id: mix.id })}>
+    <CardShell onClick={() => navigate({ name: "mix", id: mix.id })} onContextMenu={(e) => openMenu(e, menu())}>
       <div className={LIFT}>
         <MixCover mix={mix} className={ART} />
         <HoverPlay onClick={play} label={`Play ${mix.title}`} />
@@ -201,6 +203,33 @@ export function MixCard({ mix }: { mix: DailyMix }) {
       <div className={TITLE}>{mix.title}</div>
       <div className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-ink-2">{mix.description}</div>
     </CardShell>
+  );
+}
+
+/** your own songs of one mood */
+export function MoodSongsCard({ mood, tracks, art }: { mood: Mood; tracks: Track[]; art?: string }) {
+  const play = () => usePlayer.getState().playTracks(tracks, 0, { kind: "mix", label: `Your ${mood.name} songs`, id: `yours-${mood.id}` });
+  return (
+    <CardShell onClick={() => navigate({ name: "mood-songs", id: mood.id })}>
+      <div className={LIFT}>
+        <LitCover name={mood.name} colors={mood.colors} art={art} className={ART} />
+        <HoverPlay onClick={play} label={`Play your ${mood.name} songs`} />
+      </div>
+      <div className={TITLE}>{mood.name}</div>
+      <div className={LINE}>{plural(tracks.length, "song")}</div>
+    </CardShell>
+  );
+}
+
+/** a playlist made for you, offered among your own: one press keeps it */
+export function SuggestedCard({ mix }: { mix: DailyMix }) {
+  return (
+    <div>
+      <MixCard mix={mix} />
+      <button onClick={() => keepMix(mix)} aria-label={`Keep ${mix.title}`} className="glass-control pressable ml-1 mt-1.5 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-semibold hover:brightness-125">
+        <Plus className="size-3.5" strokeWidth={2.5} /> Keep
+      </button>
+    </div>
   );
 }
 

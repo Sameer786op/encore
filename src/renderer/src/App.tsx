@@ -6,7 +6,6 @@ import { FullscreenPlayer } from "@/components/FullscreenPlayer";
 import { RewindStory } from "@/rewind/RewindStory";
 import { connectHighlights } from "@/rewind/store";
 import { Modals } from "@/components/Modals";
-import { OfficialTile } from "@/components/OfficialTile";
 import { PlayerBar } from "@/components/PlayerBar";
 import { QueuePanel } from "@/components/QueuePanel";
 import { Page as PageFrame } from "@/components/Page";
@@ -20,7 +19,6 @@ import { useLibrary } from "@/library/store";
 import { navigate, useNav, type Route } from "@/nav/store";
 import { connectMediaSession } from "@/player/mediaSession";
 import { connectOutputWatch } from "@/player/outputWatch";
-import { setOfficialAway } from "@/player/store";
 import { connectPlayerSync } from "@/player/sync";
 import { connectWaveform } from "@/player/waveform";
 import { useView } from "@/ui/view";
@@ -48,6 +46,7 @@ import { LocalFilesPage } from "@/pages/LocalFilesPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { SearchPage } from "@/pages/SearchPage";
 import { AudiusPage } from "@/pages/AudiusPage";
+import { MoodSongsPage, MoodsPage } from "@/pages/MoodPages";
 import { RadioPage } from "@/pages/RadioPage";
 import { connectStations } from "@/stations/store";
 import { useImports, useLocal } from "@/imports/store";
@@ -84,12 +83,16 @@ function Page({ route }: { route: Route }) {
       return <ListeningPage />;
     case "local":
       return <LocalFilesPage />;
+    case "moods":
+      return <MoodsPage />;
+    case "mood-songs":
+      return <MoodSongsPage id={route.id} />;
     case "audius":
       return <AudiusPage />;
     case "radio":
       return <RadioPage />;
     case "settings":
-      return <SettingsPage />;
+      return <SettingsPage section={route.section} />;
   }
 }
 
@@ -164,7 +167,6 @@ export default function App() {
     const stopShortcuts = connectShortcuts();
     const stopGlobalKeys = connectGlobalKeys();
     const stopFlights = connectFlights();
-    const stopAway = window.encore.window.onState((s) => setOfficialAway("window", s.minimized || s.inTray));
     const stopMini = window.encore.mini.onVisible((miniOpen) => useView.setState({ miniOpen }));
     // a new-release notification was clicked
     const stopReleases = window.encore.feed.onOpenAlbum((albumId) => {
@@ -184,7 +186,6 @@ export default function App() {
       stopShortcuts();
       stopGlobalKeys();
       stopFlights();
-      stopAway();
       stopMini();
       stopReleases();
     };
@@ -205,7 +206,8 @@ export default function App() {
         {inside && (
           <>
             <div className={away}>
-              <PageFrame page={`${index}:${JSON.stringify(route)}`}>
+              {/* going from one part of Settings to the next changes only that part */}
+              <PageFrame page={route.name === "settings" ? "settings" : `${index}:${JSON.stringify(route)}`}>
                 <Page route={route} />
               </PageFrame>
               <TopNav />
@@ -213,7 +215,6 @@ export default function App() {
             </div>
             <FullscreenPlayer />
             <PlayerBar />
-            <OfficialTile />
           </>
         )}
         <AnimatePresence>{welcome && <FirstOpen key="welcome" />}</AnimatePresence>

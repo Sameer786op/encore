@@ -45,20 +45,34 @@ data class StreamQuality(
     val kbps: Int,
     /** 0 when it isn't known */
     val sampleRate: Int = 0,
+    /** bits a sample, for sound with nothing left out; 0 for the rest */
+    val bits: Int = 0,
+    /** nothing was left out to make it smaller: only your own files are */
+    val lossless: Boolean = false,
+    /** YouTube Music Premium's best, through your account */
+    val premium: Boolean = false,
 ) {
+    /** finer than a CD: more than 16 bits, or more than 48,000 samples a second */
+    val isHiRes get() = lossless && (bits > 16 || sampleRate > 48_000)
+
+    /** where there's little room: "Hi-res", "Lossless", "141 kbps"; null when there's nothing to say */
+    val short: String? get() = if (isHiRes) "Hi-res" else if (lossless) "Lossless" else if (kbps > 0) "$kbps kbps" else null
+
     /** "Opus", "AAC" */
     val codecName: String
         get() = when {
             codec.startsWith("opus") -> "Opus"
             codec == "mp4a.40.5" || codec == "mp4a.40.29" -> "HE-AAC"
             codec.startsWith("mp4a") || codec == "aac" -> "AAC"
+            codec == "alac" -> "Apple Lossless"
+            codec == "vorbis" -> "Vorbis"
             else -> codec.uppercase()
         }
 
     val kiloHertz: String? get() = if (sampleRate <= 0) null else (if (sampleRate % 1000 == 0) "${sampleRate / 1000}" else "%.1f".format(sampleRate / 1000.0)) + " kHz"
 
-    /** "Opus, 141 kbps, 48 kHz" */
-    val described: String get() = listOfNotNull(codecName, if (kbps > 0) "$kbps kbps" else null, kiloHertz).joinToString(", ")
+    /** "Opus, 141 kbps, 48 kHz", "FLAC, 24-bit, 96 kHz" */
+    val described: String get() = listOfNotNull(codecName, if (lossless && bits > 0) "$bits-bit" else if (kbps > 0) "$kbps kbps" else null, kiloHertz).joinToString(", ")
 }
 
 /** the song the station that's on says it's playing, and what it really broadcasts at */

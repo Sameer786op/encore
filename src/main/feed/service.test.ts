@@ -6,6 +6,7 @@ import { openDatabase } from "../db";
 import { ListeningHistory } from "../history/history";
 import { Library } from "../library/library";
 import { Matcher } from "../matching/matcher";
+import { SongMoods } from "../moods/songMoods";
 import { FeedService, type FeedCatalog } from "./service";
 
 let n = 0;
@@ -24,12 +25,15 @@ const ARTISTS: Record<string, { id: string; related: string[]; albums: AlbumSumm
   Coldplay: { id: "UCcoldplay", related: [], albums: [{ id: "MPREb_mos", title: "Moon Music", artists: [], year: "2026" }] },
 };
 
-/** the tuning chips YouTube Music offers for each song in the history below */
-const SONG_MOODS: Record<string, string[]> = {
+/** YouTube Music's tags for each song in the history below */
+const SONG_TAGS: Record<string, string[]> = {
   J7p4bzqLvCw: ["Party", "Upbeat", "2020s"],
-  "TUVcZfQe-Kw": ["Party", "Pump-up"],
-  yKNxeF4KMsY: ["Chill", "Romance", "2000s"],
+  "TUVcZfQe-Kw": ["Party", "Upbeat"],
+  yKNxeF4KMsY: ["Chill", "2000s"],
 };
+/** a tuned radio strays: every third song of it has another mood */
+const TUNED: Record<string, string[]> = { mXv: ["Chill"], mYv: ["Pump-up"], mav: ["Focus"], mev: ["Party", "Upbeat"], mdv: ["Romance"], mbv: ["Upbeat"], mcv: ["Downbeat"] };
+const tagsOf = (id: string) => SONG_TAGS[id] ?? (Number(id.split("-").at(-1)) % 3 === 2 ? ["Sleep"] : (TUNED[id.slice(0, 3)] ?? []));
 
 function fakeCatalog(): FeedCatalog & { releases: Record<string, AlbumSummary[]>; moodLookups: string[] } {
   const releases: Record<string, AlbumSummary[]> = Object.fromEntries(Object.values(ARTISTS).map((a) => [a.id, [...a.albums]]));
@@ -38,10 +42,6 @@ function fakeCatalog(): FeedCatalog & { releases: Record<string, AlbumSummary[]>
   return {
     releases,
     moodLookups,
-    async songMoods(videoId) {
-      moodLookups.push(videoId);
-      return SONG_MOODS[videoId] ?? [];
-    },
     // like YouTube Music's, a tuned radio opens with the song it started from
     async moodRadio(videoId, code) {
       return [song(videoId, `Seed ${videoId}`, "Seed artist"), ...Array.from({ length: 24 }, (_, i) => song(`${code}-${videoId}-${i}`, `${code} pick ${videoId} ${i}`, `Tuned artist ${i % 7}`))];
@@ -67,9 +67,6 @@ function fakeCatalog(): FeedCatalog & { releases: Record<string, AlbumSummary[]>
         related: entry.related.map((r) => ({ id: r, name: r })),
       };
     },
-    async radio(seed) {
-      return Array.from({ length: 10 }, (_, i) => yt(`Like ${seed.title} ${i}`, `Radio artist ${i}`, `UCradio${i}`));
-    },
   };
 }
 
@@ -79,6 +76,7 @@ describe("FeedService", () => {
   let catalog: ReturnType<typeof fakeCatalog>;
   let notify: Mock<(releases: ReleaseItem[]) => void>;
   let feed: FeedService;
+  let moods: SongMoods;
 
   beforeEach(() => {
     db = openDatabase(":memory:");
@@ -86,7 +84,14 @@ describe("FeedService", () => {
     catalog = fakeCatalog();
     notify = vi.fn();
     const matcher = new Matcher(db, { searchSongs: async () => [], trackById: async () => Promise.reject(new Error("no")) });
-    feed = new FeedService(db, library, matcher, catalog, notify);
+    moods = new SongMoods(db, {
+      tags: async (track) => {
+        catalog.moodLookups.push(track.sourceId);
+        return tagsOf(track.sourceId);
+      },
+      words: async () => null,
+    });
+    feed = new FeedService(db, library, matcher, catalog, notify, moods);
     const history = new ListeningHistory(db, matcher);
     const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
     // plenty of The Weeknd and Dua Lipa lately, Coldplay a while ago
@@ -102,22 +107,58 @@ describe("FeedService", () => {
     db.close();
   });
 
-  it("builds mixes, top artists, on-repeat and forgotten favourites from history", async () => {
+  /** enough songs of two moods for a playlist each */
+  const like = () => {
+    for (let i = 0; i < 5; i++) for (const [name, tags] of [["Calm", ["Chill"]], ["Loud", ["Party", "Upbeat"]]] as const) {
+      const track = yt(`${name} ${i}`, `${name} artist ${i}`, `UC${name}${i}`);
+      SONG_TAGS[track.sourceId] = [...tags];
+      library.setLiked(track, true);
+    }
+  };
+
+  it("makes playlists by mood, top artists, on-repeat and forgotten favourites from history", async () => {
+    like();
     await feed.refresh();
     const home = feed.get()!;
     expect(home.hasHistory).toBe(true);
-    expect(home.topArtists.map((a) => a.name)).toEqual(["The Weeknd", "Dua Lipa", "Coldplay"]);
-    // the two related artists share a mix; Coldplay gets its own
-    expect(home.mixes.map((m) => m.description)).toEqual(["The Weeknd and Dua Lipa", "Coldplay and similar artists"]);
-    const first = home.mixes[0].tracks;
-    expect(first.length).toBeGreaterThanOrEqual(20);
-    expect(first.some((t) => t.title === "Blinding Lights")).toBe(true);
-    expect(first.some((t) => t.title.startsWith("Like "))).toBe(true);
+    expect(home.topArtists.slice(0, 2).map((a) => a.name)).toEqual(["The Weeknd", "Dua Lipa"]);
+    expect(home.mixes.filter((m) => m.mood).map((m) => [m.id, m.title, m.mood])).toEqual([["made-party", "Party", "party"], ["made-chill", "Chill", "chill"]]);
+    const party = home.mixes[0].tracks;
+    // yours and new ones, about half and half
+    expect(party.some((t) => t.title === "Blinding Lights")).toBe(true);
+    expect(party.filter((t) => t.title.startsWith("mev pick")).length).toBeGreaterThanOrEqual(10);
+    // what the radio strayed to stays out, and so do your songs of other moods
+    expect(party.every((t) => tagsOf(t.sourceId).includes("Party"))).toBe(true);
+    expect(home.mixes[0].description).toMatch(/ and \d+ more$/);
     expect(home.onRepeat.map((t) => t.title)).toEqual(["Blinding Lights", "Levitating"]);
     expect(home.rediscover.map((t) => t.title)).toEqual(["Yellow"]);
   });
 
-  it("keeps a day's mixes the same when rebuilt", async () => {
+  it("has a playlist of songs you haven't played, and none of them twice", async () => {
+    like();
+    await feed.refresh();
+    const home = feed.get()!;
+    const fresh = home.mixes.find((m) => m.id === "made-new")!;
+    expect(fresh.tracks.length).toBeGreaterThanOrEqual(8);
+    expect(fresh.tracks.every((t) => / pick /.test(t.title))).toBe(true);
+    const others = new Set(home.mixes.filter((m) => m !== fresh).flatMap((m) => m.tracks.map((t) => t.id)));
+    expect(fresh.tracks.some((t) => others.has(t.id))).toBe(false);
+  });
+
+  it("shows the first playlist while the others are being made", async () => {
+    like();
+    const seen: HomeFeed[] = [];
+    feed.onChange((f) => seen.push(f));
+    await feed.refresh();
+    expect(seen.map((f) => f.mixes.length)).toEqual([0, 1, 2, 3]);
+    seen.length = 0;
+    // the next day yesterday's stay until all of today's are there
+    await feed.refresh();
+    expect(seen.map((f) => f.mixes.length)).toEqual([3]);
+  });
+
+  it("keeps a day's playlists the same when made again", async () => {
+    like();
     await feed.refresh();
     const once = feed.get()!.mixes[0].tracks.map((t) => t.title);
     await feed.refresh();
@@ -180,7 +221,7 @@ describe("FeedService", () => {
       expect(mix.description).toMatch(/^Chill songs like Yellow/);
       expect(mix.tracks.length).toBeGreaterThanOrEqual(20);
       expect(mix.tracks[0].title).toBe("Yellow");
-      expect(mix.tracks.filter((t) => t.title.startsWith("mXv pick")).length).toBeGreaterThan(15);
+      expect(mix.tracks.filter((t) => t.title.startsWith("mXv pick")).length).toBeGreaterThan(12);
       // your songs that don't suit it stay out, even when a radio started from them
       expect(mix.tracks.some((t) => ["Blinding Lights", "Levitating"].includes(t.title) || t.title.startsWith("Seed "))).toBe(false);
       expect(mix.artists.map((a) => a.name)).toContain("Coldplay");
@@ -190,7 +231,7 @@ describe("FeedService", () => {
       const liked = Array.from({ length: 8 }, (_, i) => yt(`Calm ${i}`, `Calm artist ${i}`, `UCcalm${i}`));
       for (const t of liked) {
         library.setLiked(t, true);
-        SONG_MOODS[t.sourceId] = ["Chill"];
+        SONG_TAGS[t.sourceId] = ["Chill"];
       }
       const first = await feed.moodMix("chill");
       expect((await feed.moodMix("chill")).tracks).toEqual(first.tracks);
@@ -203,16 +244,15 @@ describe("FeedService", () => {
       // none of the history is tagged Focus, so the radios start from your top songs
       const mix = await feed.moodMix("focus");
       expect(mix.description).toMatch(/^Focus music inspired by /);
-      expect(mix.tracks.filter((t) => t.title.startsWith("mav pick")).length).toBeGreaterThan(15);
+      expect(mix.tracks.filter((t) => t.title.startsWith("mav pick")).length).toBeGreaterThan(12);
     });
 
     it("looks up each song's moods once", async () => {
       await feed.moodMix("chill");
       const lookups = catalog.moodLookups.length;
-      expect(lookups).toBe(3);
-      await feed.moodMix("energize");
       await feed.moodMix("chill", true);
-      expect(catalog.moodLookups).toHaveLength(lookups);
+      expect(new Set(catalog.moodLookups).size).toBe(catalog.moodLookups.length);
+      expect(catalog.moodLookups.length).toBe(lookups);
     });
 
     it("uses YouTube Music's own playlists for the mood before anything is played", async () => {

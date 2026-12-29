@@ -6,6 +6,7 @@ import type { ExportSummary, HistorySource, ImportJob } from "@shared/types";
 import { EmptyState, PageTitle, SectionTitle } from "@/components/common";
 import { ORIGIN_COLOR, ORIGIN_LABEL, destinationLabel, guessService, yearRange } from "@/imports/labels";
 import { useImports } from "@/imports/store";
+import { openSettings } from "@/nav/settings";
 import { navigate } from "@/nav/store";
 import { cn } from "@/lib/cn";
 import { friendlyError } from "@/lib/errors";
@@ -476,8 +477,7 @@ export function ImportPage() {
       <PageTitle title="Bring in your music" />
       <p className="mt-2 max-w-2xl text-[15px] text-ink-2">
         Import playlists from a link, or everything you've listened to from your data export. To keep YouTube Music or Apple Music playlists up to date by themselves,{" "}
-        {/* Connected accounts is the first thing in Settings */}
-        <button onClick={() => navigate({ name: "settings" })} className="font-semibold text-accent-ink hover:underline">
+        <button onClick={() => openSettings("accounts")} className="font-semibold text-accent-ink hover:underline">
           connect your account
         </button>{" "}
         instead.

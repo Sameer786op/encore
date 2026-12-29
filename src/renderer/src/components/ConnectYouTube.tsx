@@ -18,7 +18,7 @@ const QR = 256;
 const DONE_MS = 1700;
 const pill = "pressable inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-[14px] font-bold";
 
-export function ConnectYouTube({ song, official, onNotNow, close }: { song?: Track; official?: boolean; onNotNow?: () => void; close: () => void }) {
+export function ConnectYouTube({ song, onNotNow, close }: { song?: Track; onNotNow?: () => void; close: () => void }) {
   const account = useAccount("youtube");
   const [step, setStep] = useState<"waiting" | "done" | "failed">("waiting");
   const [tries, setTries] = useState(0);
@@ -67,10 +67,10 @@ export function ConnectYouTube({ song, official, onNotNow, close }: { song?: Tra
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const title = step === "done" ? (firstName ? `You're connected, ${firstName}.` : "You're connected.") : official ? "This one plays on YouTube" : song ? "YouTube stopped this song" : "Connect YouTube Music";
+  const title = step === "done" ? (firstName ? `You're connected, ${firstName}.` : "You're connected.") : song ? "YouTube stopped this song" : "Connect YouTube Music";
   return (
     <motion.div
-      className="beside-tile fixed inset-0 z-40 grid place-items-center bg-black/55 moss:bg-black/25"
+      className="fixed inset-0 z-40 grid place-items-center bg-black/55 moss:bg-black/25"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -103,14 +103,12 @@ export function ConnectYouTube({ song, official, onNotNow, close }: { song?: Tra
           )}
           <h2 className="font-display text-[27px] font-bold leading-[1.12] tracking-[-0.04em]">{title}</h2>
           {step === "done" ? (
-            <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{song && !official ? "Trying the song again. Your playlists are on their way." : official ? "With Premium, songs play the usual way from the next one on. Your playlists are on their way." : "Your playlists are on their way."}</p>
+            <p className="mt-3 text-[15px] leading-relaxed text-ink-2">{song ? "Trying the song again. Your playlists are on their way." : "Your playlists are on their way."}</p>
           ) : (
             <>
               <p className="mt-3 text-[15px] leading-relaxed text-ink-2">
-                {official
-                  ? "YouTube doesn't always let other apps play whole songs for free. When it says no, the song plays in YouTube's own player instead. It's still free, but it can show ads, it plays only while it's on screen, and the equalizer and Spatial Audio can't reach it. It's often back to normal the next time you open Vyse Music. With YouTube Premium, songs play the usual way: scan the code to connect."
-                  : song
-                  ? "It often does that to listeners without YouTube Premium. Trying again can be enough. If you have Premium, point your phone's camera at the code, press Continue and pick that account."
+                {song
+                  ? "Some days YouTube won't hand whole songs to other apps for free. It's often fine again when you close Vyse Music and open it, or after half an hour; Audius and radio play meanwhile. With YouTube Premium it doesn't happen: point your phone's camera at the code and pick that account."
                   : "Your playlists come over, and with YouTube Premium songs play through your account. Point your phone's camera at the code, press Continue and pick your account. There's nothing to type."}
               </p>
               {step === "failed" && <p className="mt-3 text-[14px] font-semibold text-bad">{account?.error ?? "Google didn't let it through. Try again."}</p>}
@@ -121,13 +119,13 @@ export function ConnectYouTube({ song, official, onNotNow, close }: { song?: Tra
                   </button>
                 ) : (
                   <>
-                    {song && !official && (
+                    {song && (
                       <button onClick={playAgain} className={cn(pill, "molten")}>
                         <Play className="size-3.5" fill="currentColor" strokeWidth={0} />
                         Try the song again
                       </button>
                     )}
-                    <button onClick={() => void window.encore.accounts.reopenSignIn("youtube")} disabled={!link} title="Sign in on this computer instead of your phone" className={cn(pill, song && !official ? "glass-control font-semibold hover:brightness-125" : "molten", "disabled:opacity-40")}>
+                    <button onClick={() => void window.encore.accounts.reopenSignIn("youtube")} disabled={!link} title="Sign in on this computer instead of your phone" className={cn(pill, song ? "glass-control font-semibold hover:brightness-125" : "molten", "disabled:opacity-40")}>
                       <ExternalLink className="size-4" />
                       Use this computer
                     </button>

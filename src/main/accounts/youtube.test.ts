@@ -125,6 +125,13 @@ describe("YouTubeProvider (read like the TV app)", () => {
     expect(songs.map((s) => [s.title, s.artists])).toEqual([["Megalomaniac", ["KMFDM"]]]);
   });
 
+  it("leaves how often a video was watched out of its artist's name", async () => {
+    const bylines = ["TXM  846K  1mo ago", "TXM • 1.2M views • 3 weeks ago", "TXM\u2003846K views", "TXM - Topic", "Blink 182", "3 Days Ago"];
+    const { client } = fakeYouTube({ VLLM: page(bylines.map((line, i) => video(`uploaded00${i}`, "Slowed", line, "", "2:00"))) });
+    const songs = await new YouTubeProvider(client).songs({ remoteId: "LM", name: "Liked Music", liked: true });
+    expect(songs.map((s) => s.artists[0])).toEqual(["TXM", "TXM", "TXM", "TXM", "Blink 182", "3 Days Ago"]);
+  });
+
   it("doesn't read Liked Music's first page twice in one sync", async () => {
     const { client, calls } = fakeYouTube({ VLLM: liked, FEplaylist_aggregation: lists });
     const youtube = new YouTubeProvider(client);

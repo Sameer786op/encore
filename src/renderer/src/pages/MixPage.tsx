@@ -9,7 +9,7 @@ import { useTrackFinder } from "@/components/ListTools";
 import { TrackList } from "@/components/TrackList";
 import { addToPlaylistEntries, queueEntries } from "@/components/trackMenu";
 import { useFeed } from "@/feed/store";
-import { useLibrary } from "@/library/store";
+import { keepMix } from "@/feed/keep";
 import { navigate } from "@/nav/store";
 import { formatTotal, plural } from "@/lib/format";
 import { friendlyError } from "@/lib/errors";
@@ -25,7 +25,7 @@ export function MixPage({ id }: { id: string }) {
   const moodBuilding = useFeed((s) => s.moodBuilding);
   const mix = feed?.mixes.find((m) => m.id === id) ?? moodMixes.find((m) => m.id === id);
   const tracks = mix?.tracks ?? [];
-  const context = { kind: "mix" as const, label: mix?.title ?? "Daily mix", id };
+  const context = { kind: "mix" as const, label: mix?.title ?? "Made for you", id };
   const { play, shuffle, playing, loading } = usePlayCollection(tracks, context);
   const finder = useTrackFinder(tracks, "mix", "Mix order");
   const moodId = id.replace(/^mood-/, "");
@@ -48,12 +48,8 @@ export function MixPage({ id }: { id: string }) {
       <div className="px-8 pt-16">
         <EmptyState
           icon={<Sparkles className="size-7" />}
-          title="This mix has moved on"
-          body={
-            mood
-              ? "Mood mixes are made fresh every day from what you've been playing."
-              : "Daily mixes are made fresh every day from what you've been playing. Today's are on the home page."
-          }
+          title="This playlist has moved on"
+          body={mood ? "Mood mixes are made fresh every day from your songs." : "Playlists made for you are new every day. Today's are on the home page."}
           action={
             mood ? (
               <button
@@ -75,14 +71,9 @@ export function MixPage({ id }: { id: string }) {
     );
   }
 
-  const save = () => {
-    const day = new Date(feed?.builtAt ?? Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    void useLibrary.getState().createPlaylist(`${mix.title} (${day})`, tracks);
-  };
-
   return (
     <div className="relative">
-      <AmbientBackground src={mix.artists.find((a) => a.artwork)?.artwork ?? (mood ? tracks.find((t) => t.artwork)?.artwork : undefined)} />
+      <AmbientBackground src={tracks.find((t) => t.artwork)?.artwork} />
       <div className="relative px-9 pb-16 pt-[88px]">
         <CollectionHeader
           art={<MixCover mix={mix} className="size-full" live />}
@@ -112,7 +103,7 @@ export function MixPage({ id }: { id: string }) {
                   {remaking ? "Making…" : "New mix"}
                 </button>
               )}
-              <IconButton label="Save as a playlist" onClick={save}>
+              <IconButton label="Save as a playlist" onClick={() => keepMix(mix)}>
                 <BookmarkPlus className="size-6" />
               </IconButton>
               <IconButton label="Add to playlist" onClick={(e) => openMenu(e, addToPlaylistEntries(tracks))}>
@@ -134,8 +125,10 @@ export function MixPage({ id }: { id: string }) {
         )}
         <p className="mt-8 text-[12.5px] text-ink-3">
           {mood
-            ? `Your songs that suit the mood, with YouTube Music's radio tuned to ${mood.name.toLowerCase()}. A new one is made every day; press New mix for another, or save it as a playlist to keep this one.`
-            : "A new version of this mix is made every day. Save it as a playlist to keep this one."}
+            ? `Your songs of this mood, and new ones that feel the same. A new one is made every day; press New mix for another, or save it as a playlist to keep this one.`
+            : mix.mood
+              ? "About half are your own songs of this mood, and half are new ones that feel the same. It's made again every day: save it as a playlist to keep this one."
+              : "Songs you haven't played, in the moods you play most. It's made again every day: save it as a playlist to keep this one."}
         </p>
       </div>
     </div>

@@ -57,6 +57,13 @@ sealed interface Route {
     data object Liked : Route
     /** a playlist of your own */
     data class Mine(val id: String) : Route
+    /** a playlist made for you */
+    data class Made(val id: String) : Route
+    /** your songs grouped by mood, and one of the groups */
+    data object Moods : Route
+    data class MoodSongs(val mood: String) : Route
+    /** the music files on this phone */
+    data object Files : Route
     /** this month's minutes, top songs and hours */
     data object Listening : Route
     /** live radio stations, by kind */
@@ -80,6 +87,10 @@ sealed interface Route {
         is Playlist -> "playlist:$id"
         Liked -> "liked"
         is Mine -> "mine:$id"
+        is Made -> "made:$id"
+        Moods -> "moods"
+        Files -> "files"
+        is MoodSongs -> "mood:$mood"
         Listening -> "listening"
         Radio -> "radio"
         Audius -> "audius"
@@ -103,6 +114,10 @@ sealed interface Route {
                 "playlist" -> Playlist(id).takeIf { id.isNotEmpty() }
                 "liked" -> Liked
                 "mine" -> Mine(id).takeIf { id.isNotEmpty() }
+                "made" -> Made(id).takeIf { id.isNotEmpty() }
+                "moods" -> Moods
+                "files" -> Files
+                "mood" -> MoodSongs(id).takeIf { id.isNotEmpty() }
                 "listening" -> Listening
                 "radio" -> Radio
                 "audius" -> Audius

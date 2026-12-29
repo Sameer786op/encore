@@ -36,9 +36,7 @@ export function Page({ page, children }: { page: string; children: ReactNode }) 
     tops.set(here, top);
     setScrolled(top > 24);
     const under = home && top > heroHeight(window.innerHeight) - 90;
-    const touched = home && top > 24;
-    const before = useSea.getState();
-    if (before.under !== under || before.touched !== touched) useSea.setState({ under, touched });
+    if (useSea.getState().under !== under) useSea.setState({ under });
   };
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -77,7 +75,7 @@ export function Page({ page, children }: { page: string; children: ReactNode }) 
           animate={{ opacity: 1, y: 0 }}
           transition={{ opacity: { duration: 0.24, ease: "easeOut" }, y: { type: "spring", stiffness: 260, damping: 32, mass: 0.8 } }}
           // the queue lies over the right of the page, which makes room for it
-          className={cn("relative min-h-full", !home && "pb-[calc(24px+var(--tile-room,0px))] pr-[var(--queue-room)] transition-[padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]")}
+          className={cn("relative min-h-full", !home && "pb-6 pr-[var(--queue-room)] transition-[padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]")}
           style={{ "--queue-room": `${queueOpen ? QUEUE_SPACE - 12 : 0}px` } as CSSProperties}
         >
           {children}

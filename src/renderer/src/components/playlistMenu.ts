@@ -32,7 +32,7 @@ export function confirmStopSyncing(playlist: Playlist): void {
   openModal({
     kind: "confirm",
     title: "Stop syncing this playlist?",
-    message: `"${playlist.name}" will be removed from Your Library. It stays on ${service}, and you can switch it back on in Settings under Connected accounts.`,
+    message: `"${playlist.name}" will be removed from Your Library. It stays on ${service}, and you can switch it back on in Settings under Accounts.`,
     confirmLabel: "Stop syncing",
     onConfirm: () => {
       const route = useNav.getState().route;

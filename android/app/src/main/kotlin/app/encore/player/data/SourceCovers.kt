@@ -1,8 +1,13 @@
 package app.encore.player.data
 
+import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Size
 import androidx.core.net.toUri
 import app.encore.player.sources.Audius
 import app.encore.player.sources.COVER_SCHEME
@@ -44,7 +49,20 @@ class SourceCovers(private val audius: Audius, http: OkHttpClient) : Fetcher.Fac
     override fun create(data: coil3.Uri, options: Options, imageLoader: ImageLoader): Fetcher? =
         if (data.scheme != COVER_SCHEME) null else Fetcher { fetch(data.toString(), options, imageLoader) }
 
+    /** the picture in the files of an album on this phone, or one made of its name */
+    private fun album(uri: Uri, context: Context): Bitmap {
+        val id = uri.lastPathSegment?.toLongOrNull()
+        val own = id?.let {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 29) context.contentResolver.loadThumbnail(ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, it), Size(ALBUM_SIDE, ALBUM_SIDE), null)
+                else context.contentResolver.openInputStream("content://media/external/audio/albumart/$it".toUri())?.use(BitmapFactory::decodeStream)
+            }.getOrNull()
+        }
+        return own ?: stationCover(context, uri.getQueryParameter("n").orEmpty().ifBlank { "Music" }, null)
+    }
+
     private suspend fun fetch(address: String, options: Options, loader: ImageLoader): FetchResult = withContext(Dispatchers.IO) {
+        if (address.startsWith(LocalFiles.COVERS)) return@withContext ImageFetchResult(album(address.toUri(), options.context).asImage(), isSampled = false, dataSource = DataSource.DISK)
         val disk = loader.diskCache
         disk?.openSnapshot(address)?.let { return@withContext SourceFetchResult(ImageSource(it.data, disk.fileSystem, address, it), null, DataSource.DISK) }
         fun keep(bytes: ByteArray) {
@@ -91,6 +109,7 @@ class SourceCovers(private val audius: Audius, http: OkHttpClient) : Fetcher.Fac
     private fun Bitmap.asBytes(): ByteArray = ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
     private companion object {
+        const val ALBUM_SIDE = 720
         const val LOGO_MS = 8000L
         const val LOGO_WAIT_MS = 1800L
         const val LOGO_BYTES = 700_000

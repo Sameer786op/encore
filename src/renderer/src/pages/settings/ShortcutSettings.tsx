@@ -137,7 +137,7 @@ export function ShortcutSettings() {
 
   return (
     <Group
-      title="Keyboard shortcuts"
+      title="In Vyse Music"
       action={
         Object.keys(overrides).length > 0 && (
           <ResetButton
@@ -153,7 +153,7 @@ export function ShortcutSettings() {
         <p className="border-b border-white/[0.07] py-3 text-[12.5px] leading-relaxed text-ink-3">Click a shortcut, then press the keys you want. Esc cancels, Backspace turns it off.</p>
         {SHORTCUT_GROUPS.map((group) => (
           <div key={group} className="border-b border-white/[0.07] pb-1.5 last:border-b-0">
-            <h3 className="pb-0.5 pt-3.5 text-[12px] font-semibold text-ink-3">{group}</h3>
+            <h4 className="pb-0.5 pt-3.5 text-[12px] font-semibold text-ink-3">{group}</h4>
             {COMMANDS.filter((c) => c.group === group).map((command) => (
               <div key={command.id} className="flex min-h-[40px] items-center gap-6">
                 <div className="min-w-0 flex-1 text-[13.5px]">{command.label}</div>

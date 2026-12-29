@@ -5,11 +5,10 @@ import { openMenu } from "@/ui/menu";
 import { useView } from "@/ui/view";
 import { keepSpot } from "./store";
 
-// A place a page keeps free for the playing song's cover, which stands there on the lake behind it, or for the screen
-// it becomes while YouTube's own player has the song (components/OfficialTile.tsx stands in it).
+// A place a page keeps free for the playing song's cover, which stands there on the lake behind it.
 
 /** `at` is where it stands on the window, for a page that knows; without it the spot is found from the layout */
-export function SeaSpot({ track, size, width = size, at, pane, className, onPlay }: { track: Track; size: number; width?: number; at?: { x: number; y: number }; pane?: string; className?: string; onPlay?: () => void }) {
+export function SeaSpot({ track, size, at, pane, className, onPlay }: { track: Track; size: number; at?: { x: number; y: number }; pane?: string; className?: string; onPlay?: () => void }) {
   const box = useRef<HTMLButtonElement>(null);
   const spot = useRef<ReturnType<typeof keepSpot> | null>(null);
   const known = useRef(at);
@@ -57,7 +56,7 @@ export function SeaSpot({ track, size, width = size, at, pane, className, onPlay
       onContextMenu={(e) => openMenu(e, trackMenu(track))}
       aria-label={onPlay ? `Play ${track.title}` : fullscreen ? "Back to the app" : "Open the full-screen player"}
       className={`pointer-events-auto block shrink-0 rounded-[20px] ${className ?? ""}`}
-      style={{ width, height: size }}
+      style={{ width: size, height: size }}
     />
   );
 }

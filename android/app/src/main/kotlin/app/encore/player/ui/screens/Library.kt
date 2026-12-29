@@ -72,6 +72,7 @@ import app.encore.player.ui.ReorderGrip
 import app.encore.player.ui.SectionTitle
 import app.encore.player.ui.SheetSpec
 import app.encore.player.ui.StatusBarSpace
+import app.encore.player.ui.SuggestedCard
 import app.encore.player.ui.TrackRow
 import app.encore.player.ui.Txt
 import app.encore.player.ui.WaterButton
@@ -114,6 +115,7 @@ fun LibraryScreen() {
     val library = ui.library
     val kept by library.collections.collectAsState()
     val liked by library.liked.collectAsState()
+    val made by ui.graph.made.playlists.collectAsState()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.Playlists) }
     var find by rememberSaveable(tab) { mutableStateOf("") }
     val (playlistSort, setPlaylistSort) = rememberSort<PlaylistSort>(ui, "playlists")
@@ -131,7 +133,11 @@ fun LibraryScreen() {
                 StatusBarSpace()
                 BigTitle("Your library") { WaterButton("New playlist", { ui.sheets.show(SheetSpec.Name(open = true)) }, icon = Icons.Plus, height = 40.dp) }
                 Row(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 10.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Door(Icons.Smile, "Songs by mood", "Yours, sorted", Modifier.weight(1f)) { ui.open(Route.Moods) }
                     Door(Icons.Chart, "Your listening", "Stats, top songs", Modifier.weight(1f)) { ui.open(Route.Listening) }
+                }
+                Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Door(Icons.File, "Music files", "On this phone", Modifier.weight(1f)) { ui.open(Route.Files) }
                     Door(Icons.Import, "Bring in your music", "Spotify and more", Modifier.weight(1f)) { ui.open(Route.Imports) }
                 }
                 PillTabs(LibraryTab.entries, tab, { it.label }, { tab = it }, Modifier.padding(horizontal = 0.dp))
@@ -146,6 +152,17 @@ fun LibraryScreen() {
                 val shown: List<Playlist?> = (if (!searching || matchesFind(find, "Liked Songs")) listOf(null) else emptyList<Playlist?>()) + playlists
                 if (shown.isEmpty()) noMatches("playlists", find)
                 cards(shown, columns, { it?.id ?: "liked" }) { playlist, width -> if (playlist == null) LikedCard(liked.size, width) else MineCard(playlist, width) }
+                // today's playlists made for you that you haven't kept
+                val offered = if (searching) emptyList() else made.filter { one -> kept.playlists.none { it.name == one.title } }
+                if (offered.isNotEmpty()) {
+                    item(key = "suggested") {
+                        Column(Modifier.padding(top = 18.dp, bottom = 6.dp)) {
+                            SectionTitle("Suggested playlists")
+                            Txt("Made today from the moods of your songs. They change every day, so keep the ones you like.", Vyse.type.caption, color = Vyse.colors.ink2, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 4.dp))
+                        }
+                    }
+                    cards(offered, columns, { "suggested:${it.id}" }) { one, width -> SuggestedCard(one, width) }
+                }
             }
             LibraryTab.Albums -> {
                 if (kept.albums.isEmpty()) item(key = "none") { Message(Icons.Album, "No saved albums yet", "Open an album and tap + to keep it here.") }

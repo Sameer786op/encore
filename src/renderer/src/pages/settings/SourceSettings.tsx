@@ -2,7 +2,6 @@ import { Toggle, Segmented } from "@/components/common";
 import { YOUTUBE_CHOICES } from "@/components/Bitrate";
 import { useLocal } from "@/imports/store";
 import { describeQuality, useStreamQuality } from "@/player/quality";
-import { useOfficial } from "@/player/official";
 import { useCurrentTrack } from "@/player/store";
 import { useSettings } from "@/settings/store";
 import { useAsHeard } from "@/stations/store";
@@ -14,8 +13,7 @@ function PlayingNow() {
   const track = useCurrentTrack();
   const shown = useAsHeard(track);
   const quality = useStreamQuality(track);
-  const official = useOfficial((s) => s.track !== null && s.track.id === track?.id);
-  if (!track || !shown || official || !quality) return null;
+  if (!track || !shown || !quality) return null;
   return (
     <Row title="Playing now" body={shown.title}>
       <span className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-ink">{describeQuality(quality)}</span>
@@ -32,7 +30,7 @@ export function SourceSettings() {
   return (
     <Card>
       <PlayingNow />
-      <Row title="YouTube Music" body="Nearly every song there is. It sends 130 to 160 kbps, or about 256 kbps with a connected account that has Premium. 128 kbps uses less data.">
+      <Row title="YouTube Music" body="Nearly every song there is. It sends 130 to 160 kbps, or about 256 kbps with a connected account that has Premium, and has nothing lossless. 128 kbps uses less data.">
         <Segmented label="YouTube Music quality" value={quality} options={YOUTUBE_CHOICES} onChange={(youtubeQuality) => update({ youtubeQuality })} />
       </Row>
       <Row title="Audius" body="Songs their artists share for free: electronic, hip-hop, phonk, remixes and more. Every one plays at 320 kbps. Turned off, it stays out of Search.">
@@ -41,7 +39,7 @@ export function SourceSettings() {
       <Row title="Live radio" body="Stations from around the world, for free. Each one shows what it broadcasts at: most of them 128 kbps, the best 320. Turned off, it stays out of Search.">
         <Toggle checked={sources.radio} onChange={(radio) => update({ sources: { ...sources, radio } })} label="Live radio in Search" />
       </Row>
-      <Row title="Your own files" body="Played exactly as they are, up to lossless FLAC.">
+      <Row title="Your own files" body="The one source with lossless and hi-res sound: FLAC, Apple Lossless, WAV and AIFF play exactly as they are, up to 24-bit and 192 kHz.">
         <span className="whitespace-nowrap text-[13px] tabular-nums text-ink-2">{files > 0 ? plural(files, "song") : "None yet"}</span>
       </Row>
     </Card>

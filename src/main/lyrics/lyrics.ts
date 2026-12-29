@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseFile } from "music-metadata";
+import { countWords, type WordCounts } from "@shared/moodWords";
 import type { LyricLine, Lyrics, Track } from "@shared/types";
 import { cleanArtistName, coreTitle, fold, similarity, stripFeatures } from "../matching/text";
 import { INTERLUDE, isInstrumental, parseLrc } from "./lrc";
@@ -177,6 +178,8 @@ export function cleanLines(value: unknown): LyricLine[] | null {
 
 const INSTRUMENTAL_TITLE = /\binstrumental\b|\btype beat\b|\bbeat only\b/i;
 
+const textOf = (lyrics: Lyrics): string => lyrics.plain ?? lyrics.synced?.map((l) => l.text).join("\n") ?? "";
+
 export class LyricsService {
   private inFlight = new Map<string, Promise<Lyrics | null>>();
 
@@ -238,6 +241,23 @@ export class LyricsService {
 
   async get(track: Track): Promise<Lyrics | null> {
     return this.withTiming(track.id, await this.found(track));
+  }
+
+  /**
+   * How many telling words a song has, for its mood. Uses the lyrics if they're here already; otherwise LRCLIB is asked
+   * once, and only the counts are kept. Null when nobody has written its words down.
+   */
+  async wordCounts(track: Track): Promise<WordCounts | null> {
+    const here = this.cached(track.id)?.lyrics ?? (track.source === "local" ? await this.fromLocalFile(track).catch(() => null) : null);
+    if (here) return here.instrumental ? null : countWords(textOf(here));
+    const artist = cleanArtistName(track.artists[0]?.name ?? "");
+    if (!artist) return null;
+    const title = stripFeatures(track.title).replace(/\s*[([].*$/, "") || track.title;
+    const results = (await lrclib("search", { track_name: title, artist_name: artist })) as LrclibRecord[] | null;
+    // any recording of it will do: the words are the same
+    const best = pickBest({ ...track, durationMs: 0 }, Array.isArray(results) ? results : []);
+    const found = best && !best.instrumental ? (best.plainLyrics ?? best.syncedLyrics) : null;
+    return found ? countWords(found.replace(/\[[^\]]*\]/g, " ")) : null;
   }
 
   /** keep the times you tapped in for a song's lines; they win over any timing found */

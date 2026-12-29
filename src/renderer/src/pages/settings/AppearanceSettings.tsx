@@ -11,6 +11,7 @@ import { useSea } from "@/sea/store";
 import { ACCENTS } from "@/ui/colors";
 import { LiquidShape } from "@/visuals/liquid/Liquid";
 import { toast } from "@/ui/toast";
+import { Card, Group } from "./parts";
 
 // Settings → Appearance: dark or light, the colour of the lava, the app icon (white or
 // black), what fills the background, and how the glass looks.
@@ -422,19 +423,27 @@ function GlassSettings() {
 
 export function AppearanceSettings() {
   return (
-    <div className="fill-group rounded-[22px] px-5">
-      <Block title="Theme" body="Dark, light, or whichever Windows is using.">
-        <ThemePicker />
-      </Block>
-      <Block title="Lava" body="Its colour: the lake, the buttons, highlights and what you've heard of a song.">
-        <AccentPicker />
-      </Block>
-      <Block title="App icon" body="The logo in the app, and the icon on the taskbar, in the tray and on the Start menu and desktop shortcuts.">
-        <AppIconPicker />
-      </Block>
-      <SeaSettings />
-      <BackgroundSettings />
-      <GlassSettings />
-    </div>
+    <>
+      <Group title="Colours and icon">
+        <Card>
+          <Block title="Theme" body="Dark, light, or whichever Windows is using.">
+            <ThemePicker />
+          </Block>
+          <Block title="Lava" body="Its colour: the lake, the buttons, highlights and what you've heard of a song.">
+            <AccentPicker />
+          </Block>
+          <Block title="App icon" body="The logo in the app, and the icon on the taskbar, in the tray and on the Start menu and desktop shortcuts.">
+            <AppIconPicker />
+          </Block>
+        </Card>
+      </Group>
+      <Group title="Lake and glass">
+        <Card>
+          <SeaSettings />
+          <BackgroundSettings />
+          <GlassSettings />
+        </Card>
+      </Group>
+    </>
   );
 }

@@ -108,6 +108,8 @@ try {
 
   // equalizer: turning on a preset keeps the music going
   await win.keyboard.press("Control+,");
+  const part = (name) => win.locator('nav[aria-label="Parts of Settings"]').getByRole("button", { name, exact: true }).click();
+  await part("Sound");
   await win.waitForSelector("text=Equalizer");
   await win.getByRole("button", { name: "Bass boost" }).click();
   await sleep(2500);
@@ -153,6 +155,7 @@ try {
   check("spatial sound switches off again", (await space()).mode === "off");
 
   // crossfade: set 4 seconds, then let a song run into the next one
+  await part("Playback");
   await win.locator('input[aria-label="Crossfade length"]').fill("4");
   await sleep(300);
   const crossfade = await win.evaluate(() => JSON.parse(localStorage.getItem("encore.settings.v1") ?? "{}").crossfadeSeconds);

@@ -4,8 +4,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { describeQuality, useStreamQuality } from "@/player/quality";
 import { useCurrentTrack } from "@/player/store";
 import { useSettings, type Settings } from "@/settings/store";
-import { useOfficial } from "@/player/official";
-import { roomForTile } from "@/player/officialPlace";
 import { cn } from "@/lib/cn";
 import { PausedForPureSound } from "./PureSound";
 import { SpaceControl } from "./SpaceSound";
@@ -56,8 +54,7 @@ function QualityLine() {
   const track = useCurrentTrack();
   const quality = useStreamQuality(track);
   // YouTube's own player decides for itself, and doesn't say
-  const official = useOfficial((s) => s.track !== null && s.track.id === track?.id);
-  if (!quality || official) return null;
+  if (!quality) return null;
   return (
     <div className="flex items-baseline justify-between gap-3 border-t border-white/[0.08] pt-3 text-[12.5px]">
       <span className="font-medium text-ink">Quality</span>
@@ -81,7 +78,7 @@ function Panel({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }
   useLayoutEffect(() => {
     const place = () => {
       const rect = anchor.getBoundingClientRect();
-      const left = Math.min(window.innerWidth - WIDTH - MARGIN - roomForTile(), Math.max(MARGIN, rect.left + rect.width / 2 - WIDTH / 2));
+      const left = Math.min(window.innerWidth - WIDTH - MARGIN, Math.max(MARGIN, rect.left + rect.width / 2 - WIDTH / 2));
       setPos(rect.top < window.innerHeight / 2 ? { left, top: rect.bottom + 12 } : { left, bottom: window.innerHeight - rect.top + 12 });
     };
     place();

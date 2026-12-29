@@ -3,6 +3,7 @@ import { globalKeysFor } from "@shared/shortcuts";
 import type { MiniConfig, MiniCorner } from "@shared/types";
 import { Toggle } from "@/components/common";
 import { cn } from "@/lib/cn";
+import { openSettings } from "@/nav/settings";
 import { useSettings } from "@/settings/store";
 import { useGlobalKeyStates } from "@/ui/shortcuts";
 import { Card, Row } from "./parts";
@@ -92,7 +93,7 @@ export function MiniPlayerSettings() {
         }
       >
         <button
-          onClick={() => document.getElementById(GLOBAL_SHORTCUTS_ID)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          onClick={() => openSettings("shortcuts", GLOBAL_SHORTCUTS_ID)}
           aria-label="Change the keys that show the mini player"
           title="Change"
           className="pressable inline-flex min-h-[30px] items-center rounded-lg px-2 py-1 transition-colors hover:bg-white/[0.06]"

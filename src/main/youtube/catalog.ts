@@ -420,7 +420,8 @@ export function moodChips(raw: unknown): string[] {
   return [...new Set(labels)];
 }
 
-export async function songMoods(videoId: string): Promise<string[]> {
+/** YouTube Music's tags for a song: moods, language, kind and decade */
+export async function songTags(videoId: string): Promise<string[]> {
   const yt = await getYouTube();
   const next = (await yt.actions.execute("/next", { client: "YTMUSIC", videoId, playlistId: `RDAMVM${videoId}`, isAudioOnly: true })) as unknown as Loose;
   return moodChips(next.data);

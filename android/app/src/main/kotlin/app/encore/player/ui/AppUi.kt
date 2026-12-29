@@ -1,5 +1,8 @@
 package app.encore.player.ui
 
+import java.time.format.DateTimeFormatter
+import java.time.LocalDate
+import app.encore.player.core.MadePlaylist
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -457,6 +460,14 @@ class AppUi(
             ),
         )
     }
+
+    /** saves a playlist made for you among your own; with the day in its name when there's one called that already */
+    fun keepSongs(name: String, tracks: List<Track>) {
+        val taken = library.collections.value.playlists.any { it.name == name }
+        makePlaylist(if (taken) "$name (${LocalDate.now().format(DateTimeFormatter.ofPattern("d MMM"))})" else name, tracks)
+    }
+
+    fun keep(made: MadePlaylist) = keepSongs(made.title, made.tracks)
 
     fun askToDelete(playlist: Playlist, then: () -> Unit = {}) = sheets.show(
         SheetSpec.Confirm("Delete “${playlist.name}”?", "It goes from your library for good. The songs stay on YouTube Music.", "Delete playlist") {

@@ -130,6 +130,7 @@ fun SettingsScreen() {
     val lyricsSize by settings.lyricsSize.collectAsState()
     val sound by ui.graph.sound.settings.collectAsState()
     val account by ui.graph.youtube.status.collectAsState()
+    val premium by ui.graph.premium.collectAsState()
     val list = rememberLazyListState()
     val signsIn = ui.graph.google.available
     // asked for from the sheet that says what the playing song plays at
@@ -171,7 +172,7 @@ fun SettingsScreen() {
         item(key = "sources") {
             Group("Where songs come from") {
                 PlayingNow()
-                ChoiceRow("YouTube Music", "Nearly every song there is. It sends 130 to 160 kbps. 128 kbps uses less data.") {
+                ChoiceRow("YouTube Music", if (premium == true) "Nearly every song there is. With your Premium it sends about 256 kbps, the most it has. 128 kbps uses less data." else "Nearly every song there is. It sends 130 to 160 kbps, and about 256 with a Premium account connected. 128 kbps uses less data.") {
                     Segments(YouTubeQuality.entries, quality, { it.title }, "YouTube Music quality") { settings.setYouTubeQuality(it) }
                 }
                 Line()

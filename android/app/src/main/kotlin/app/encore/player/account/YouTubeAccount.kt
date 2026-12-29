@@ -84,7 +84,11 @@ private class TokenKeeper(private val secrets: Secrets, private val signIn: TvSi
     }
 }
 
-class YouTubeAccount(private val folder: File, secrets: Secrets, private val signIn: TvSignIn, api: InnerTube, private val catalog: Catalog, private val library: Library) {
+class YouTubeAccount(
+    private val folder: File, secrets: Secrets, private val signIn: TvSignIn, api: InnerTube, private val catalog: Catalog, private val library: Library,
+    /** another account was connected, or none is any more */
+    private val changed: () -> Unit = {},
+) {
     /** what's kept between runs, beside the sign-in itself */
     @Serializable
     private data class Kept(
@@ -107,7 +111,7 @@ class YouTubeAccount(private val folder: File, secrets: Secrets, private val sig
     private val keeper = TokenKeeper(secrets, signIn)
     private val reader = AccountLibrary(api) { keeper.token() }
     private val ready = CompletableDeferred<Unit>()
-    private var kept = Kept()
+    @Volatile private var kept = Kept()
 
     private val _status = MutableStateFlow(AccountStatus())
     val status: StateFlow<AccountStatus> = _status.asStateFlow()
@@ -123,6 +127,12 @@ class YouTubeAccount(private val folder: File, secrets: Secrets, private val sig
             show { it.copy(phase = if (kept.connected) AccountPhase.Connected else AccountPhase.SignedOut) }
             ready.complete(Unit)
         }
+    }
+
+    /** a fresh access token for playing songs through the account, or null when none is connected; from any thread */
+    suspend fun token(): String? {
+        ready.await()
+        return if (kept.connected) keeper.token() else null
     }
 
     private val connected get() = _status.value.phase == AccountPhase.Connected
@@ -190,6 +200,7 @@ class YouTubeAccount(private val folder: File, secrets: Secrets, private val sig
                     kept = kept.copy(connected = true, name = runCatching { reader.whoAmI() }.getOrNull())
                     save()
                     show { it.copy(phase = AccountPhase.Connected) }
+                    changed()
                     back()
                     sync()
                     return true
@@ -219,6 +230,7 @@ class YouTubeAccount(private val folder: File, secrets: Secrets, private val sig
         kept = Kept()
         save()
         _status.value = AccountStatus()
+        changed()
         scope.launch { keeper.set(null) }
     }
 
@@ -320,6 +332,7 @@ class YouTubeAccount(private val folder: File, secrets: Secrets, private val sig
             kept = kept.copy(connected = false)
             save()
             keeper.set(null)
+            changed()
             show { it.copy(phase = AccountPhase.SignedOut, problem = "Your YouTube Music sign-in has ended. Connect again to keep your playlists up to date.") }
         } catch (e: Exception) {
             Log.w(TAG, "reading the account: ${e.message?.lineSequence()?.firstOrNull()}")

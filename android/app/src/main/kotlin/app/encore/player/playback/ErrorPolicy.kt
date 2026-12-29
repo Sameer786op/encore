@@ -23,6 +23,7 @@ class PlaybackErrorPolicy(private val connectivity: Connectivity) : DefaultLoadE
         val error = info.exception
         val unavailable = error.causes().filterIsInstance<SongUnavailableException>().firstOrNull()
         if (unavailable != null) return if (unavailable.unplayable || unavailable.refused || info.errorCount > 2) C.TIME_UNSET else 1_000L * info.errorCount
+        if (error.causes().any { it is SongChangedException }) return C.TIME_UNSET
         if (error.isConnectionProblem()) {
             // offline: wait as long as it takes; online but YouTube unreachable: give up after a few tries
             if (!connectivity.isOnline) return minOf(1_000L * info.errorCount, 5_000L)

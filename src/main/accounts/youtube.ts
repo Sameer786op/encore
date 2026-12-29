@@ -63,6 +63,9 @@ export function splitArtists(line: string): string[] {
     .filter(Boolean);
 }
 
+/** YouTube's TV app has begun to put how often and how long ago a video was watched on the artist's own line: "TXM  846K  1mo ago" */
+const WATCHED = /[\s•·|\u2000-\u206f]+[\d.,]+\s?[KMB]?(?:\s?views?(?:[\s•·|\u2000-\u206f]+\d+\s?[a-z]+ ago)?|[\s•·|\u2000-\u206f]+\d+\s?[a-z]+ ago)$/i;
+
 /** a video tile as a song, ready to play; `music` when YouTube already counts it as music (everything in Liked Music) */
 export function songFromTile(tile: Loose, music = false): RemoteSong | null {
   const videoId = (tile.onSelectCommand?.watchEndpoint?.videoId ?? tile.contentId) as string | undefined;
@@ -70,7 +73,7 @@ export function songFromTile(tile: Loose, music = false): RemoteSong | null {
   let title = text(tile.metadata?.tileMetadataRenderer?.title).trim();
   if (!title) return null;
   const [byline = "", details = ""] = tileLines(tile);
-  let artists = splitArtists(byline.replace(/\s+-\s+Topic$/, ""));
+  let artists = splitArtists(byline.replace(WATCHED, "").replace(/\s+-\s+Topic$/, ""));
   // music uploaded by someone other than the artist is usually called "Artist - Title"; songs YouTube knows as music
   // already name the artist, and outside music a dash means anything ("Lecture 1 - …")
   const dash = /^(.+?)\s+[-–]\s+(.+)$/.exec(title);

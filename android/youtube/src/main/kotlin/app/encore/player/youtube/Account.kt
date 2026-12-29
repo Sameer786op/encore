@@ -209,13 +209,19 @@ private val SONG_LINE = Regex("^Song\\b")
 private val UPLOAD_TITLE = Regex("(.+?)\\s+[-–]\\s+(.+)")
 private val VIDEO = Regex("[\\w-]{11}")
 
+/** YouTube's TV app has begun to put how often and how long ago a video was watched on the artist's own line: "TXM  846K  1mo ago" */
+private val WATCHED = Regex("[\\s•·|\\u2000-\\u206f]+[\\d.,]+\\s?[KMB]?(?:\\s?views?(?:[\\s•·|\\u2000-\\u206f]+\\d+\\s?[a-z]+ ago)?|[\\s•·|\\u2000-\\u206f]+\\d+\\s?[a-z]+ ago)$", RegexOption.IGNORE_CASE)
+
+/** what a tile's line says of who made the video */
+internal fun madeBy(line: String): String = line.replace(WATCHED, "").replace(TV_TOPIC, "")
+
 /** a video tile as a song, ready to play; [music] when YouTube already counts it as music (everything in Liked Music) */
 internal fun songFromTile(tile: JsonElement, music: Boolean = false): Track? {
     if (tile.at("contentType").str() != "TILE_CONTENT_TYPE_VIDEO") return null
     val videoId = (tile.at("onSelectCommand", "watchEndpoint", "videoId").str() ?: tile.at("contentId").str())?.takeIf { VIDEO.matches(it) } ?: return null
     var title = tileTitle(tile).ifEmpty { return null }
     val lines = tileLines(tile)
-    var artists = tvArtists((lines.firstOrNull() ?: "").replace(TV_TOPIC, ""))
+    var artists = tvArtists(madeBy(lines.firstOrNull() ?: ""))
     // music uploaded by someone other than the artist is usually called "Artist - Title"; songs YouTube knows as
     // music already name the artist, and outside music a dash means anything ("Lecture 1 - …")
     if (music && !SONG_LINE.containsMatchIn(lines.getOrNull(1) ?: "")) UPLOAD_TITLE.matchEntire(title)?.let {

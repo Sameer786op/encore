@@ -4,24 +4,22 @@ import { trackId } from "@shared/types";
 import { MOODS, moodById, type Mood, type MoodId } from "@shared/moods";
 import type { Library } from "../library/library";
 import type { Matcher } from "../matching/matcher";
+import { fitsMood, moodsOfSong } from "@shared/moodOf";
 import { classify } from "../matching/score";
 import { fold, similarity } from "../matching/text";
+import type { SongMoods } from "../moods/songMoods";
 import { getSetting, mapLimit, setSetting } from "../settings";
-import { assembleMix, describeMix, groupArtists, type MixArtist } from "./mixes";
-import { assembleMoodMix, describeMood, pickSeeds, suits } from "./moods";
+import { belongs, describeMood, describePlaylist, groupByMood, inTurns, keyOf, pickSeeds, titleOf, weave, type MoodGroup, type MoodSong } from "./moods";
 import { diffReleases, releasesForFeed, type SeenRelease } from "./releases";
 import { buildTaste, forgottenFavourites, onRepeat, primaryArtist, seededRandom, shuffle, youtubeArtist, type Play, type SongTaste, type Taste } from "./taste";
 
-// Builds the personal home page once a day: daily mixes, new releases from
-// your artists, songs on repeat and forgotten favourites. Also watches your
-// artists for new releases in the background, and makes mood mixes when asked.
+// Builds the personal home page once a day: playlists by mood from your songs and new ones like them, new releases from
+// your artists, songs on repeat and forgotten favourites. Also watches your artists for new releases in the background,
+// and makes a mix for any mood when asked.
 
 export interface FeedCatalog {
   searchArtists(query: string): Promise<ArtistSummary[]>;
   artist(id: string): Promise<ArtistDetails>;
-  radio(seed: Track): Promise<Track[]>;
-  /** the moods YouTube Music says a song suits */
-  songMoods(videoId: string): Promise<string[]>;
   moodRadio(videoId: string, code: string): Promise<Track[]>;
   moodPlaylists(page: string): Promise<RemotePlaylist[]>;
   playlist(id: string, maxTracks?: number): Promise<{ name: string; tracks: Track[] }>;
@@ -39,14 +37,19 @@ const ARTIST_INFO_DAYS = 7;
 const RELEASE_CHECK_HOURS = 1;
 /** opening the app looks for new releases right away, unless that was done this recently */
 const OPEN_CHECK_GAP_MS = 10 * 60_000;
-const MIX_COUNT = 5;
-const MIX_ARTISTS = 14;
+const TOP_ARTISTS = 14;
 const WATCH_ARTISTS = 30;
 /** new searches allowed per build; everything found is cached for next time */
 const RESOLVE_BUDGET = 60;
-/** your top songs looked at for a mood mix */
-const MOOD_SONGS = 15;
-const SONG_MOODS_DAYS = 30;
+/** your most played songs looked at for their mood */
+const MOOD_SONGS = 80;
+const PLAYLISTS = 8;
+const PLAYLIST_LENGTH = 30;
+/** in each playlist: songs you haven't played, out of this many whose mood is looked at */
+const NEW_SONGS = 16;
+const LOOK_AT = 42;
+/** and a few more for the playlist of new songs only */
+const SPARE_SONGS = 5;
 
 const today = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 const ageDays = (iso: string) => (Date.now() - Date.parse(iso)) / 86_400_000;
@@ -68,6 +71,7 @@ export class FeedService {
     private readonly matcher: Matcher,
     private readonly catalog: FeedCatalog,
     private readonly notify: (releases: ReleaseItem[]) => void,
+    private readonly moods: SongMoods,
   ) {}
 
   onChange(listener: (feed: HomeFeed) => void): () => void {
@@ -261,12 +265,12 @@ export class FeedService {
     }
   }
 
-  private async topArtists(taste: Taste, count: number, budget: { left: number }): Promise<MixArtist[]> {
-    const out: MixArtist[] = [];
+  private async topArtists(taste: Taste, count: number, budget: { left: number }): Promise<ArtistSummary[]> {
+    const out: ArtistSummary[] = [];
     for (const a of taste.artists) {
       if (out.length >= count) break;
       const resolved = await this.resolveArtist(a.name, a.artistId, budget);
-      if (resolved && !out.some((o) => o.id === resolved.id)) out.push({ ...resolved, score: a.score });
+      if (resolved && !out.some((o) => o.id === resolved.id)) out.push(resolved);
     }
     return out;
   }
@@ -337,56 +341,88 @@ export class FeedService {
     const budget = { left: RESOLVE_BUDGET };
     const hasHistory = taste.songs.length > 0;
 
-    const artists = hasHistory ? await this.topArtists(taste, MIX_ARTISTS, budget) : [];
-    if (this.disposed) return;
-
-    this.setStatus({ building: true, step: "Making your daily mixes" });
-    const infos = new Map<string, ArtistDetails>();
-    await mapLimit(artists.slice(0, 12), 3, async (a) => {
-      const info = await this.artistInfo(a.id);
-      if (info) infos.set(a.id, info);
-    });
-    const related = new Map([...infos].map(([id, info]) => [id, new Set(info.related.map((r) => r.id))]));
-    const groups = groupArtists(artists.filter((a) => infos.has(a.id)), related, MIX_COUNT);
-
-    const mixes: DailyMix[] = [];
-    for (const [index, group] of groups.entries()) {
-      if (this.disposed) return;
-      const keys = new Set(group.map((a) => fold(a.name)));
-      const favouriteSongs = taste.songs.filter((s) => keys.has(fold(primaryArtist(s.artist)))).slice(0, 30);
-      const favourites = await this.playableList(favouriteSongs, budget, 20);
-      const popular = group.flatMap((a) => (infos.get(a.id)?.topTracks ?? []).slice(0, 8));
-      const seed = favourites.find((t) => t.source === "youtube") ?? popular[0];
-      const discoveries = seed ? (await this.catalog.radio(seed).catch(() => [] as Track[])).slice(0, 20) : [];
-      const tracks = assembleMix({ favourites, popular, discoveries }, seededRandom(`${day}:${index}`), 40);
-      if (tracks.length < 8) continue;
-      mixes.push({
-        id: `mix-${mixes.length + 1}`,
-        title: `Daily Mix ${mixes.length + 1}`,
-        description: describeMix(group),
-        artists: group.map(({ score: _score, ...a }) => a),
-        tracks,
-      });
-    }
-
-    this.setStatus({ building: true, step: "Finding your favourites" });
+    const artists = hasHistory ? await this.topArtists(taste, TOP_ARTISTS, budget) : [];
     const repeat = await this.playableList(onRepeat(taste), budget, 12);
     const rediscover = await this.playableList(forgottenFavourites(taste), budget, 12);
-
+    if (this.disposed) return;
     const feed: HomeFeed = {
       day,
       builtAt: new Date().toISOString(),
       hasHistory,
-      mixes,
+      mixes: [],
       newReleases: this.releasesForFeed(artists),
-      topArtists: artists.slice(0, 12).map(({ score: _score, ...a }) => a),
+      topArtists: artists.slice(0, 12),
       onRepeat: repeat,
       rediscover,
     };
+
+    if (hasHistory) {
+      this.setStatus({ building: true, step: "Finding the mood of your songs" });
+      // the first time there's nothing to show meanwhile, so each playlist comes up as it's made
+      const first = !cached || (JSON.parse(cached.data) as HomeFeed).mixes.length === 0;
+      if (first) this.save(feed);
+      const songs = await this.moodSongs(taste, budget);
+      this.setStatus({ building: true, step: "Making your playlists" });
+      feed.mixes = await this.makePlaylists(songs, taste, day, (mixes) => first && !this.disposed && this.save({ ...feed, mixes }));
+      if (this.disposed) return;
+    }
     this.save(feed);
   }
 
-  // ---- mood mixes ----
+  // ---- playlists by mood ----
+
+  /** your most played and liked songs, with what their mood is worked out from */
+  private async moodSongs(taste: Taste, budget: { left: number }): Promise<MoodSong[]> {
+    const songs = await mapLimit(taste.songs.slice(0, MOOD_SONGS), 3, async (song): Promise<MoodSong | null> => {
+      const track = await this.playable(song, budget);
+      return track && { track, signs: await this.moods.signs(track), score: song.score };
+    });
+    return songs.filter((s): s is MoodSong => !!s);
+  }
+
+  /** a playlist for each mood you play, half yours and half new to you, and one of new songs only */
+  private async makePlaylists(songs: MoodSong[], taste: Taste, day: string, onEach: (mixes: DailyMix[]) => void): Promise<DailyMix[]> {
+    const mixes: DailyMix[] = [];
+    const heard = new Set(taste.songs.map((s) => s.key));
+    const used = new Set<string>();
+    const spare: Track[] = [];
+    for (const group of groupByMood(songs).slice(0, PLAYLISTS)) {
+      if (this.disposed) return mixes;
+      const random = seededRandom(`${day}:${group.id}`);
+      // songs already in another playlist only when there are few others
+      const left = group.songs.filter((s) => !used.has(s.track.id));
+      const yours = left.length >= 6 ? left : group.songs;
+      const seeds = pickSeeds(yours.filter((s) => s.track.source === "youtube"), random);
+      const fresh = await this.newSongs(group, seeds, heard, NEW_SONGS + SPARE_SONGS);
+      for (const track of fresh) heard.add(keyOf(track));
+      spare.push(...fresh.slice(NEW_SONGS));
+      const tracks = weave(yours.slice(0, 24).map((s) => s.track), fresh.slice(0, NEW_SONGS), random, PLAYLIST_LENGTH);
+      for (const track of tracks) used.add(track.id);
+      if (tracks.length < 6) continue;
+      mixes.push({ id: `made-${group.id}`, title: titleOf(group), description: describePlaylist(tracks), artists: await this.seedArtists(seeds), tracks, mood: group.mood });
+      onEach([...mixes]);
+    }
+    if (spare.length >= 10) {
+      const tracks = weave([], shuffle(spare, seededRandom(`${day}:new`)), seededRandom(day), PLAYLIST_LENGTH);
+      mixes.splice(2, 0, { id: "made-new", title: "New to you", description: describePlaylist(tracks), artists: [], tracks });
+    }
+    return mixes;
+  }
+
+  /** songs you haven't played from radios tuned to the mood, each looked at to see that it really has it: a tuned radio
+   *  strays, above all from sad Hindi songs into love songs */
+  private async newSongs(group: Pick<MoodGroup, "mood" | "flavour">, seeds: Track[], heard: Set<string>, want: number): Promise<Track[]> {
+    const { code } = moodById(group.mood);
+    const radios = await Promise.all(seeds.map((s) => this.catalog.moodRadio(s.sourceId, code).catch(() => [] as Track[])));
+    const candidates = inTurns(radios, heard).slice(0, LOOK_AT);
+    const out: Track[] = [];
+    for (let i = 0; i < candidates.length && out.length < want && !this.disposed; i += 6) {
+      const some = await mapLimit(candidates.slice(i, i + 6), 3, async (track) => ({ track, signs: await this.moods.signs(track) }));
+      // one that can't be looked at now is taken on the radio's word
+      out.push(...some.filter(({ signs }) => !signs || belongs(signs, group)).map(({ track }) => track));
+    }
+    return out.slice(0, want);
+  }
 
   /** today's mix for a mood, made now if there isn't one yet; `fresh` makes a different one */
   moodMix(id: MoodId, fresh = false): Promise<DailyMix> {
@@ -406,29 +442,25 @@ export class FeedService {
     const version = cached?.day === day ? cached.version + 1 : 0;
     const random = seededRandom(`${day}:${id}:${version}`);
 
-    // your top songs, and the moods YouTube Music says each one suits
-    const top = this.taste().songs.slice(0, MOOD_SONGS);
-    const yours = (await this.playableList(top, { left: 5 }, MOOD_SONGS)).filter((t) => t.source === "youtube");
-    const tagged = await mapLimit(yours, 3, async (track) => ({ track, tags: await this.songMoods(track.sourceId) }));
-    const fitting = tagged.filter((s) => suits(s, mood)).map((s) => s.track);
-    const seeds = pickSeeds(tagged, mood, random);
-    const seedIds = new Set(seeds.map((s) => s.id));
+    // your songs of that mood, and with fewer than three your top songs too, since any song's radio can be tuned
+    const taste = this.taste();
+    const songs = (await this.moodSongs(taste, { left: 5 })).filter((s) => s.track.source === "youtube");
+    const fitting = songs.filter((s) => s.signs && fitsMood(s.signs, id));
+    const chosen = pickSeeds(fitting, random);
+    const seeds = [...chosen, ...pickSeeds(songs.filter((s) => !fitting.includes(s)), random, 3 - chosen.length)];
+    const yours = fitting.map((s) => s.track);
 
-    const [radios, artists] = await Promise.all([
-      // a tuned radio opens with its seed, which belongs in the mix only if it suits the mood
-      Promise.all(seeds.map((s) => this.catalog.moodRadio(s.sourceId, mood.code).then((r) => r.filter((t) => !seedIds.has(t.id)), () => [] as Track[]))),
-      this.seedArtists(seeds),
-    ]);
-    let tracks = radios.some((r) => r.length > 0) ? assembleMoodMix({ yours: fitting, radios }, random) : [];
+    const [found, artists] = await Promise.all([this.newSongs({ mood: id, flavour: null }, seeds, new Set(taste.songs.map((s) => s.key)), 24), this.seedArtists(seeds)]);
+    let tracks = found.length > 0 ? weave(yours, found, random, 40) : [];
     // nothing played yet, or the radios didn't answer: YouTube Music's own playlists for the mood
-    const fromYouTubeMusic = tracks.length < 15;
+    const fromYouTubeMusic = tracks.length < 12;
     if (fromYouTubeMusic) tracks = await this.moodFromYouTubeMusic(mood, random);
     if (tracks.length < 8) throw new Error(`Couldn't make a ${mood.name} mix right now. Check your connection and try again.`);
 
     const mix: DailyMix = {
       id: `mood-${id}`,
       title: `${mood.name} Mix`,
-      description: describeMood(mood, fromYouTubeMusic ? [] : seeds, (t) => fitting.includes(t)),
+      description: describeMood(mood, fromYouTubeMusic ? [] : seeds, (t) => yours.includes(t)),
       artists: fromYouTubeMusic ? [] : artists,
       tracks,
       mood: id,
@@ -441,28 +473,17 @@ export class FeedService {
 
   /** which moods these songs suit, weighted by how often each was played: biggest first, each with its share */
   async moodsOf(songs: { track: Track; plays: number }[]): Promise<{ id: MoodId; share: number }[]> {
-    const tagged = await mapLimit(songs, 3, async (song) => ({ ...song, tags: await this.songMoods(song.track.sourceId) }));
-    const known = tagged.filter((s) => s.tags.length > 0);
+    const looked = await mapLimit(songs, 3, async (song) => {
+      const signs = await this.moods.signs(song.track);
+      return { plays: song.plays, moods: signs ? moodsOfSong(signs) : [] };
+    });
+    const known = looked.filter((s) => s.moods.length > 0);
     const total = known.reduce((sum, s) => sum + s.plays, 0);
     if (total === 0) return [];
-    return MOODS.map((mood) => ({ id: mood.id, share: known.filter((s) => suits(s, mood)).reduce((sum, s) => sum + s.plays, 0) / total }))
+    return MOODS.map((mood) => ({ id: mood.id, share: known.filter((s) => s.moods.includes(mood.id)).reduce((sum, s) => sum + s.plays, 0) / total }))
       .filter((m) => m.share > 0)
       .sort((a, b) => b.share - a.share)
       .slice(0, 3);
-  }
-
-  /** the tuning chips for a song, kept for a month since a song's moods don't change */
-  private async songMoods(videoId: string): Promise<string[]> {
-    const key = `song-moods:${videoId}`;
-    const row = this.db.prepare("SELECT data, built_at FROM feed_cache WHERE key = ?").get(key) as { data: string; built_at: string } | undefined;
-    if (row && ageDays(row.built_at) < SONG_MOODS_DAYS) return JSON.parse(row.data) as string[];
-    try {
-      const tags = await this.catalog.songMoods(videoId);
-      this.put(key, tags);
-      return tags;
-    } catch {
-      return row ? (JSON.parse(row.data) as string[]) : [];
-    }
   }
 
   private async seedArtists(seeds: Track[]): Promise<ArtistSummary[]> {
@@ -481,7 +502,7 @@ export class FeedService {
     const playlists = await this.catalog.moodPlaylists(mood.page).catch(() => [] as RemotePlaylist[]);
     const picks = shuffle(playlists.slice(0, 8), random).slice(0, 2);
     const lists = await Promise.all(picks.map((p) => this.catalog.playlist(p.id, 60).then((l) => shuffle(l.tracks, random), () => [] as Track[])));
-    return assembleMoodMix({ yours: [], radios: lists }, random);
+    return weave([], inTurns(lists, new Set()), random, 40);
   }
 
   // ---- new releases ----

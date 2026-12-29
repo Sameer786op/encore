@@ -1,4 +1,4 @@
-// End-to-end test of Phase 4: the home feed and daily mixes built from
+// End-to-end test of Phase 4: the home feed and playlists by mood built from
 // imported history, following an artist and a new-release alert, and
 // scrobbling to stand-ins for Last.fm and ListenBrainz running on this
 // computer (nothing is sent to the real services).
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { crc32 } from "node:zlib";
-import { goTo as go, openCard, row, skipWelcome } from "./nav.mjs";
+import { goTo as go, goToSettings, openCard, row, skipWelcome } from "./nav.mjs";
 
 const shots = process.env.SMOKE_SHOTS;
 const work = mkdtempSync(join(tmpdir(), "encore-smoke-feed-"));
@@ -228,9 +228,9 @@ try {
     return f?.hasHistory && f.mixes.length > 0 && !status.building ? f : null;
   }, 300000, 3000);
   check(
-    "imported history turns into daily mixes",
-    !!feed && feed.mixes.length >= 2 && feed.mixes.every((m) => m.tracks.length >= 8),
-    feed ? `${feed.mixes.length} mixes in ${Math.round((Date.now() - built) / 1000)}s: ${feed.mixes.map((m) => `${m.description} (${m.tracks.length})`).join("; ")}` : "no feed",
+    "imported history turns into playlists by mood",
+    !!feed && feed.mixes.length >= 1 && feed.mixes.some((m) => m.mood) && feed.mixes.every((m) => m.tracks.length >= 6),
+    feed ? `${feed.mixes.length} playlists in ${Math.round((Date.now() - built) / 1000)}s: ${feed.mixes.map((m) => `${m.title} (${m.tracks.length})`).join("; ")}` : "no feed",
   );
   if (!feed) throw new Error("the feed never finished building");
   const top = feed.topArtists.map((a) => a.name);
@@ -250,13 +250,13 @@ try {
   check("the home page shows mixes, on repeat and top artists", /Made for you/.test(home) && /On repeat/.test(home) && /Your top artists/.test(home), "");
 
   // 4. a mix page plays, opened from its cover
-  await openCard(win, "Made for you", "Daily Mix 1");
+  await openCard(win, "Made for you", firstMix.title);
   await win.waitForSelector('[role="row"]', { timeout: 15000 });
   await win.waitForTimeout(1800);
   await shot("p4-02-mix");
   const rows = await win.locator('[role="row"]').count();
   check("a mix opens as a list of songs", rows === firstMix.tracks.length, `${rows} songs`);
-  await win.locator("main").getByRole("button", { name: "Play Daily Mix 1" }).click();
+  await win.locator("main").getByRole("button", { name: `Play ${firstMix.title}` }).click();
   const playing = await waitFor(() => win.evaluate(() => (document.querySelector('footer button[aria-label="Pause"]') ? navigator.mediaSession.metadata?.title : null)), 30000, 1000);
   check("the mix starts playing", !!playing, playing ?? "nothing");
   await win.evaluate(() => {
@@ -300,7 +300,7 @@ try {
   await shot("p4-05-home-releases");
 
   // 6. scrobbling: connect both services in Settings
-  await goTo("Settings");
+  await goToSettings(win, "Accounts");
   await win.getByText("Scrobbling", { exact: true }).scrollIntoViewIfNeeded();
   await win.waitForTimeout(500);
   await shot("p4-04a-scrobbling-setup");

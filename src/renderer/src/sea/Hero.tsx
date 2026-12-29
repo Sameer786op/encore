@@ -11,7 +11,6 @@ import { artAt } from "@/lib/art";
 import { cn } from "@/lib/cn";
 import { artistNames, greeting } from "@/lib/format";
 import { navigate } from "@/nav/store";
-import { SCREEN, useOfficial } from "@/player/official";
 import { useCurrentTrack, usePlayer } from "@/player/store";
 import { findSong, useAsHeard } from "@/stations/store";
 import { openMenu } from "@/ui/menu";
@@ -29,8 +28,6 @@ import { heroHeight, useAtSea, useSea } from "./store";
 /** from the top of the window to the cover, under the strip */
 const TOP = 78;
 const SIDE = 38;
-/** what the song's name and its buttons need beside a screen; with less than that it goes to the corner instead */
-const NAME = 340;
 
 /** the cover where there's no lake: the same clear water round it, warm at its foot */
 function FramedCover({ track, size, left = SIDE, onPlay }: { track: Track; size: number; left?: number; onPlay?: () => void }) {
@@ -54,7 +51,7 @@ const WATER = `${PILL} hover:brightness-110`;
 /** keeps words readable over the lake's brighter spots */
 const OVER = "[filter:drop-shadow(0_1px_3px_rgb(var(--backdrop-tint)/0.55))_drop-shadow(0_2px_18px_rgb(var(--backdrop-tint)/0.8))]";
 
-function Playing({ track: on, size, width }: { track: Track; size: number; width: number }) {
+function Playing({ track: on, size }: { track: Track; size: number }) {
   const playing = usePlayer((s) => s.status === "playing" || s.status === "loading");
   const track = useAsHeard(on) ?? on;
   const live = isLive(on);
@@ -66,7 +63,7 @@ function Playing({ track: on, size, width }: { track: Track; size: number; width
       animate={{ opacity: 1, x: 0 }}
       transition={{ type: "spring", stiffness: 240, damping: 28, opacity: { duration: 0.3 } }}
       className="pointer-events-auto absolute flex flex-col justify-center pr-10 transition-[left] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
-      style={{ left: SIDE + width + (width > size ? 42 : 54), right: "var(--queue-room)", top: TOP, height: size - 8 }}
+      style={{ left: SIDE + size + 54, right: "var(--queue-room)", top: TOP, height: size - 8 }}
     >
       <div className={OVER}>
       {/* its padding leaves room for the marks over and under letters, which the two-line limit would cut off */}
@@ -164,12 +161,6 @@ export function Hero({ isNew, offer }: { isNew: boolean; offer: { track: Track; 
   // its foot stands clear of where the lake fades into the rows
   const size = tall - TOP - 38;
   const queue = usePlayer((s) => s.queueOpen) ? QUEUE_SPACE : 0;
-  // while YouTube's own player has the song, the cover is a screen; once the rows come up to it that goes to the corner,
-  // and the cover is back
-  const opened = useOfficial((s) => s.opened !== null);
-  const touched = useSea((s) => s.touched);
-  const screen = opened && !touched && width - queue - SIDE - size * SCREEN >= NAME;
-  const wide = screen ? Math.round(size * SCREEN) : size;
   return (
     <section aria-label={track ? "Playing now" : "Start here"} className="pointer-events-none sticky top-0 z-0 overflow-hidden" style={{ height: tall }}>
       {track && !atSea && (
@@ -181,20 +172,18 @@ export function Hero({ isNew, offer }: { isNew: boolean; offer: { track: Track; 
           </div>
           {/* the glow of a lake that isn't drawn */}
           <div aria-hidden className="absolute inset-0 bg-[radial-gradient(80%_70%_at_30%_118%,color-mix(in_srgb,var(--lava-3)_62%,transparent),transparent_72%)]" />
-          {!screen && (
-            <div className="pointer-events-auto">
-              <FramedCover key={track.id} track={track} size={size} />
-            </div>
-          )}
+          <div className="pointer-events-auto">
+            <FramedCover key={track.id} track={track} size={size} />
+          </div>
         </>
       )}
-      {track && (atSea || screen) && !under && (
+      {track && atSea && !under && (
         // the water round the cover is wider than the cover, and needs its room
         <div className="absolute" style={{ left: SIDE, top: TOP }}>
-          <SeaSpot track={track} size={size} width={wide} at={{ x: SIDE, y: TOP }} pane="cover" />
+          <SeaSpot track={track} size={size} at={{ x: SIDE, y: TOP }} pane="cover" />
         </div>
       )}
-      {track ? <Playing track={track} size={size} width={wide} /> : <Start isNew={isNew} />}
+      {track ? <Playing track={track} size={size} /> : <Start isNew={isNew} />}
       {!track && offer && width - queue >= 1180 && <Offer {...offer} size={size} left={width - queue - size - 64} />}
     </section>
   );

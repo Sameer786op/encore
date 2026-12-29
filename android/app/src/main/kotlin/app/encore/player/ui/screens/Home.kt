@@ -70,12 +70,14 @@ import app.encore.player.core.Playlist
 import app.encore.player.core.PlaylistSort
 import app.encore.player.core.Track
 import app.encore.player.core.findPlaylists
+import app.encore.player.core.forNow
 import app.encore.player.core.onRepeat
 import app.encore.player.data.Load
 import app.encore.player.playback.OfficialShape
 import app.encore.player.playback.PlayerStatus
 import app.encore.player.ui.AlbumCard
 import app.encore.player.ui.ArtistCard
+import app.encore.player.ui.CardPlaceholders
 import app.encore.player.ui.Carousel
 import app.encore.player.ui.CarouselPlaceholder
 import app.encore.player.ui.FilledIcons
@@ -86,6 +88,7 @@ import app.encore.player.ui.LitText
 import app.encore.player.ui.LocalAppUi
 import app.encore.player.ui.LocalChrome
 import app.encore.player.ui.Message
+import app.encore.player.ui.MadeCard
 import app.encore.player.ui.MineCard
 import app.encore.player.ui.OFFICIAL_EDGE
 import app.encore.player.ui.OFFICIAL_LEAST
@@ -116,6 +119,7 @@ import app.encore.player.ui.rememberCoverLook
 import app.encore.player.ui.rememberIsNew
 import app.encore.player.ui.rememberOfficialShape
 import app.encore.player.ui.theme.Vyse
+import java.time.LocalDateTime
 import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -185,6 +189,12 @@ fun HomeScreen() {
     }
     val playlists = remember(kept.playlists) { findPlaylists(kept.playlists, "", PlaylistSort.Recent) }
 
+    val allMade by ui.graph.made.playlists.collectAsState()
+    val making by ui.graph.made.making.collectAsState()
+    val rediscover by ui.graph.made.rediscover.collectAsState()
+    // the ones that suit the time of day come first
+    val made = remember(allMade) { forNow(allMade, LocalDateTime.now()) }
+
     var pulled by remember { mutableStateOf(false) }
     LaunchedEffect(refreshing) {
         if (pulled && !refreshing) {
@@ -226,6 +236,7 @@ fun HomeScreen() {
         onRefresh = {
             pulled = true
             home.refresh()
+            ui.graph.made.again()
         },
         state = pull,
         indicator = { PullDrop(pull, pulled && refreshing) },
@@ -239,10 +250,30 @@ fun HomeScreen() {
                     }
                 }
             }
+            if (made.isNotEmpty()) {
+                item(key = "made") {
+                    Carousel("Made for you", made, key = { it.id }, Modifier.padding(top = if (recent.size > 2) ROWS else 10.dp)) { MadeCard(it) }
+                }
+            } else if (making) {
+                item(key = "making") {
+                    Column(Modifier.padding(top = ROWS)) {
+                        SectionTitle("Made for you")
+                        Spacer(Modifier.height(12.dp))
+                        CardPlaceholders()
+                    }
+                }
+            }
             if (repeated.size > 2) {
                 item(key = "repeat") {
                     Carousel("On repeat", repeated, key = { it.id }, Modifier.padding(top = ROWS)) { track ->
                         TrackCard(track, { ui.play(repeated, repeated.indexOfFirst { it.id == track.id }, PlayContext("home", "On repeat")) })
+                    }
+                }
+            }
+            if (rediscover.size > 2) {
+                item(key = "rediscover") {
+                    Carousel("Forgotten favourites", rediscover, key = { it.id }, Modifier.padding(top = ROWS)) { track ->
+                        TrackCard(track, { ui.play(rediscover, rediscover.indexOfFirst { it.id == track.id }, PlayContext("home", "Forgotten favourites")) })
                     }
                 }
             }

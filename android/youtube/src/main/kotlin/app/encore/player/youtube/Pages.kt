@@ -9,6 +9,7 @@ import app.encore.player.core.ArtistSummary
 import app.encore.player.core.RemotePlaylist
 import app.encore.player.core.Track
 import app.encore.player.core.YouTubeQuality
+import app.encore.player.core.uniqueBy
 import kotlinx.serialization.json.JsonElement
 
 // Reading whole YouTube Music answers (search, album, artist, playlist, radio, home, player).
@@ -250,6 +251,24 @@ internal fun parsePanel(root: JsonElement): Panel {
     return Panel(tracks, token)
 }
 
+// ---- moods ----
+
+/** the chips a song's radio offers for tuning it: moods, language, kind and decade ("Romance", "Hindi", "2010s"…) */
+internal fun songTags(root: JsonElement): List<String> = root.findAll("chipCloudChipRenderer").mapNotNull { chip ->
+    val list = chip.at("navigationEndpoint", "queueUpdateCommand", "fetchContentsCommand", "watchEndpoint", "playlistId").str()
+    // "All" plays the plain radio; the tuned ones start with RDAT
+    if (list?.startsWith("RDAT") == true) textOf(chip.at("text")).trim().ifEmpty { null } else null
+}.distinct()
+
+/** where the page called [name] is, among the buttons of Moods & genres: its id and params */
+internal fun moodPage(root: JsonElement, name: String): Pair<String, String?>? = root.findAll("musicNavigationButtonRenderer")
+    .firstOrNull { textOf(it.at("buttonText")).trim().equals(name, ignoreCase = true) }?.at("clickCommand", "browseEndpoint")
+    ?.let { to -> to.at("browseId").str()?.let { it to to.at("params").str() } }
+
+/** every playlist on a page, once */
+internal fun playlistsOn(root: JsonElement): List<RemotePlaylist> =
+    root.findAll("musicTwoRowItemRenderer").mapNotNull { (twoRowItem(it) as? Item.OfPlaylist)?.playlist }.uniqueBy { it.id }
+
 // ---- home ----
 
 /** a row of cards on YouTube Music's home or Explore pages */
@@ -285,8 +304,19 @@ internal data class StreamFormat(
     val contentLength: Long?,
     val loudnessDb: Double?,
     val isDrc: Boolean,
+    /** what streaming through an account names a format by (Sabr.kt) */
+    val lastModified: Long = 0,
+    val xtags: String? = null,
+    val channels: Int = 2,
+    val audioTrackId: String? = null,
 ) {
     val isAudioOnly get() = mimeType.startsWith("audio/")
+    /** "opus" or "mp4a.40.2" */
+    val codec: String get() = CODECS.find(mimeType)?.groupValues?.get(1) ?: mimeType.substringBefore(";").trim()
+
+    private companion object {
+        val CODECS = Regex("codecs=\"([^\"]+)\"")
+    }
 }
 
 internal data class PlayerAnswer(
@@ -316,6 +346,10 @@ internal fun parsePlayer(root: JsonElement): PlayerAnswer {
             contentLength = format.at("contentLength").num()?.toLong(),
             loudnessDb = format.at("loudnessDb").num(),
             isDrc = format.at("isDrc").bool() == true,
+            lastModified = format.at("lastModified").num()?.toLong() ?: 0,
+            xtags = format.at("xtags").str(),
+            channels = format.at("audioChannels").num()?.toInt() ?: 2,
+            audioTrackId = format.at("audioTrack", "id").str(),
         )
     }
     val details = root.at("videoDetails")
@@ -337,8 +371,8 @@ internal fun parsePlayer(root: JsonElement): PlayerAnswer {
 private const val ABOUT_128 = 142_000
 
 /** the best audio on offer, or the best of what's light: the highest bitrate, then the higher sample rate (streams.ts `pickAudioFormat`) */
-internal fun pickAudioFormat(formats: List<StreamFormat>, quality: YouTubeQuality = YouTubeQuality.Best): StreamFormat? {
-    val all = formats.filter { it.isAudioOnly && !it.isDrc && it.url != null }
+internal fun pickAudioFormat(formats: List<StreamFormat>, quality: YouTubeQuality = YouTubeQuality.Best, /** only those with a file to fetch */ linked: Boolean = true): StreamFormat? {
+    val all = formats.filter { it.isAudioOnly && !it.isDrc && (it.url != null || !linked) }
     val light = if (quality == YouTubeQuality.Low) all.filter { it.bitrate <= ABOUT_128 } else emptyList()
     return light.ifEmpty { all }.sortedWith(compareByDescending<StreamFormat> { it.bitrate }.thenByDescending { it.sampleRate }).firstOrNull()
 }

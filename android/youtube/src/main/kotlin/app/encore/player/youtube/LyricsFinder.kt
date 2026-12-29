@@ -7,8 +7,10 @@ import app.encore.player.core.SongEdit
 import app.encore.player.core.TitleReading
 import app.encore.player.core.Track
 import app.encore.player.core.TrackSource
+import app.encore.player.core.WordCounts
 import app.encore.player.core.cleanArtistName
 import app.encore.player.core.coreTitle
+import app.encore.player.core.countWords
 import app.encore.player.core.editOf
 import app.encore.player.core.editRatio
 import app.encore.player.core.fold
@@ -110,6 +112,26 @@ class LyricsFinder(
             }
         }
         return job.await()
+    }
+
+    /**
+     * How many telling words a song has, for its mood. Uses the lyrics if they're here already; otherwise LRCLIB is asked
+     * once, and only the counts are kept. Null when nobody has written its words down; throws when it couldn't be asked.
+     */
+    suspend fun wordCounts(track: Track): WordCounts? {
+        val here = memory[track.id] ?: withContext(Dispatchers.IO) { read(track.id) }
+        here?.lyrics?.let { lyrics ->
+            val words = lyrics.plain ?: lyrics.synced?.map { it.text }?.filter { it != INTERLUDE }?.joinToString("\n")
+            return words?.takeIf { it.isNotBlank() }?.let(::countWords)
+        }
+        val artists = track.artists.map { cleanArtistName(it.name) }.filter { it.isNotEmpty() }
+        if (artists.isEmpty()) return null
+        val title = stripFeatures(track.title).replace(ASIDE, "").ifEmpty { track.title }
+        val records = search("track_name" to title, "artist_name" to artists[0]) ?: emptyList()
+        // any recording of it will do: the words are the same
+        val best = pickBest(title, artists, 0, records)?.takeIf { it.instrumental != true } ?: return null
+        val words = best.plainLyrics ?: best.syncedLyrics?.replace(TIMES, " ")
+        return words?.takeIf { it.isNotBlank() }?.let(::countWords)
     }
 
     /** forgets what's known about the song, to look again */
@@ -263,6 +285,8 @@ class LyricsFinder(
         const val NOT_FOUND_DAYS = 3.0
         const val USER_AGENT = "VyseMusic (free Android music player)"
         private val INSTRUMENTAL_TITLE = Regex("\\binstrumental\\b|\\btype beat\\b|\\bbeat only\\b", RegexOption.IGNORE_CASE)
+        private val ASIDE = Regex("\\s*[(\\[].*$")
+        private val TIMES = Regex("\\[[^\\]]*\\]")
         private val READS_LIKE_A_VIDEO = Regex("\\s[-–—|｜]\\s")
 
         /** timed lyrics that can belong to this recording: some words, none after the song is over */

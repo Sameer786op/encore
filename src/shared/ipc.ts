@@ -108,6 +108,8 @@ export const IPC = {
   feedOpenAlbum: "feed:open-album",
   feedSetNotifications: "feed:set-notifications",
   feedMoodMix: "feed:mood-mix",
+  libraryMoodsGet: "library-moods:get",
+  libraryMoodsChanged: "library-moods:changed",
 
   profileGet: "profile:get",
   profileChanged: "profile:changed",
@@ -135,6 +137,9 @@ export const IPC = {
   scrobbleDisconnect: "scrobble:disconnect",
 
   appOpenDataFolder: "app:open-data-folder",
+  appAbout: "app:about",
+  appWriteEmail: "app:write-email",
+  appSoundSettings: "app:sound-settings",
   appStartup: "app:startup",
   appSetStartup: "app:set-startup",
   appToggleFullScreen: "app:toggle-full-screen",

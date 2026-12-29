@@ -55,7 +55,7 @@ export class ImportService {
     if (contents.tracks.length === 0) {
       throw new LinkError(
         origin === "youtube"
-          ? "That playlist looks empty, or it's private. Set it to Public or Unlisted on YouTube, or connect YouTube Music in Settings → Connected accounts to bring over your own playlists."
+          ? "That playlist looks empty, or it's private. Set it to Public or Unlisted on YouTube, or connect YouTube Music in Settings → Accounts to bring over your own playlists."
           : "That playlist looks empty, or it isn't public.",
       );
     }
@@ -73,7 +73,7 @@ export class ImportService {
       throw new LinkError("That's a mix YouTube Music makes as you listen, so it has no fixed list of songs. Save the songs you want to a playlist, then import that.");
     }
     if (link.kind === "liked") {
-      throw new LinkError("Liked songs only show to you. Connect YouTube Music in Settings → Connected accounts and they come over by themselves.");
+      throw new LinkError("Liked songs only show to you. Connect YouTube Music in Settings → Accounts and they come over by themselves.");
     }
     try {
       if (link.kind === "playlist") {

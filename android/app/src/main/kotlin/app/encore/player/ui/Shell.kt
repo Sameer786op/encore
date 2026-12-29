@@ -87,7 +87,11 @@ import app.encore.player.ui.screens.ImportScreen
 import app.encore.player.ui.screens.LibraryScreen
 import app.encore.player.ui.screens.LikedScreen
 import app.encore.player.ui.screens.ListeningScreen
+import app.encore.player.ui.screens.FilesScreen
+import app.encore.player.ui.screens.MadeScreen
 import app.encore.player.ui.screens.MineScreen
+import app.encore.player.ui.screens.MoodSongsScreen
+import app.encore.player.ui.screens.MoodsScreen
 import app.encore.player.ui.screens.PlaylistScreen
 import app.encore.player.ui.screens.RadioScreen
 import app.encore.player.ui.screens.RecentScreen
@@ -136,6 +140,10 @@ private fun Screen(entry: Entry) {
         Route.Imports -> ImportScreen()
         is Route.Review -> ReviewScreen(route.id)
         is Route.Mine -> MineScreen(route.id)
+        is Route.Made -> MadeScreen(route.id)
+        Route.Moods -> MoodsScreen()
+        Route.Files -> FilesScreen()
+        is Route.MoodSongs -> MoodSongsScreen(route.mood)
         is Route.Album -> AlbumScreen(route.id)
         is Route.Artist -> ArtistScreen(route.id)
         is Route.Playlist -> PlaylistScreen(route.id)

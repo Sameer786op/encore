@@ -6,6 +6,7 @@ import { protocol } from "electron";
 import type { YouTubeQuality } from "@shared/sources";
 import { MEDIA_SCHEME } from "@shared/types";
 import { readOrStall } from "./deadline";
+import { asWav } from "./local/asWav";
 import { AUDIO_TYPES } from "./local/local";
 import { isAudiusId, type Audius } from "./sources/audius";
 import { isStationId, type Stations } from "./sources/stations";
@@ -256,15 +257,17 @@ async function proxyImage(target: string, signal: AbortSignal): Promise<Response
 
 /** serve part of a file on disk, honouring the Range header */
 async function serveFile(request: Request, path: string, contentType: string): Promise<Response> {
-  const { size } = await stat(path);
+  // Apple Lossless and AIFF are made into a WAV as they're read
+  const wav = await asWav(path);
+  const size = wav?.size ?? (await stat(path)).size;
   const range = parseRange(request.headers.get("range"), size);
   if (!range) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
   const partial = request.headers.has("range");
-  const body = Readable.toWeb(createReadStream(path, { start: range.start, end: range.end })) as ReadableStream;
+  const body = wav ? wav.read(range.start, range.end) : (Readable.toWeb(createReadStream(path, { start: range.start, end: range.end })) as ReadableStream);
   return new Response(body, {
     status: partial ? 206 : 200,
     headers: {
-      "content-type": contentType,
+      "content-type": wav ? "audio/wav" : contentType,
       "content-length": String(range.end - range.start + 1),
       ...(partial ? { "content-range": `bytes ${range.start}-${range.end}/${size}` } : {}),
       "accept-ranges": "bytes",

@@ -1,5 +1,6 @@
 package app.encore.player.playback
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.C
@@ -16,14 +17,18 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import app.encore.player.core.Track
 import app.encore.player.core.TrackSource
 import app.encore.player.core.YouTubeQuality
+import app.encore.player.data.LocalFiles
 import app.encore.player.sources.Audius
 import app.encore.player.sources.AudiusException
 import app.encore.player.sources.StationException
 import app.encore.player.sources.Stations
+import app.encore.player.youtube.AccountAudio
+import app.encore.player.youtube.AudioStream
 import app.encore.player.youtube.StreamUnavailableException
 import app.encore.player.youtube.Streams
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InterruptedIOException
 
@@ -52,6 +57,7 @@ fun Track.playUri(quality: YouTubeQuality = YouTubeQuality.Best): Uri {
 
 /** which source an address belongs to, and the song's id there */
 internal fun Uri.source(): Pair<TrackSource, String>? {
+    if (scheme == ContentResolver.SCHEME_CONTENT) return TrackSource.Local to toString()
     if (scheme != SCHEME) return null
     val source = when (host) {
         YOUTUBE_HOST -> TrackSource.YouTube
@@ -66,32 +72,41 @@ internal fun Uri.source(): Pair<TrackSource, String>? {
 class SongUnavailableException(message: String?, val unplayable: Boolean, /** YouTube only plays it in its own player */ val refused: Boolean = false) : IOException(message)
 
 @UnstableApi
-class AudioDataSourceFactory(context: Context, private val streams: Streams, private val audius: Audius, private val stations: Stations, private val connectivity: Connectivity, http: OkHttpClient) : DataSource.Factory {
+class AudioDataSourceFactory(
+    context: Context, private val streams: Streams, account: AccountAudio, private val audius: Audius, private val stations: Stations, private val files: LocalFiles, private val connectivity: Connectivity, http: OkHttpClient,
+) : DataSource.Factory {
     private val app = context.applicationContext
     private val upstream = OkHttpDataSource.Factory(http)
+    private val songs = AccountSongs(account, streams::accountFailed)
 
     override fun createDataSource(): DataSource = RoutingDataSource(
         mapOf(
-            YOUTUBE_HOST to YouTubeDataSource(streams, upstream),
+            YOUTUBE_HOST to YouTubeDataSource(streams, songs, upstream),
             AUDIUS_HOST to AudiusDataSource(audius, upstream),
             STATION_HOST to StationDataSource(stations, connectivity),
         ),
+        LocalDataSource(files),
         DefaultDataSource.Factory(app, upstream).createDataSource(),
     )
 }
 
-/** each source's songs its own way, anything else (files on the phone, later) the usual way */
+/** each source's songs its own way, and your own files theirs */
 @UnstableApi
-private class RoutingDataSource(private val own: Map<String, DataSource>, private val other: DataSource) : DataSource {
+private class RoutingDataSource(private val own: Map<String, DataSource>, private val files: DataSource, private val other: DataSource) : DataSource {
     private var active: DataSource? = null
 
     override fun addTransferListener(transferListener: TransferListener) {
         own.values.forEach { it.addTransferListener(transferListener) }
+        files.addTransferListener(transferListener)
         other.addTransferListener(transferListener)
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        val source = (if (dataSpec.uri.scheme == SCHEME) own[dataSpec.uri.host] else null) ?: other
+        val source = when (dataSpec.uri.scheme) {
+            SCHEME -> own[dataSpec.uri.host]
+            ContentResolver.SCHEME_CONTENT -> files
+            else -> null
+        } ?: other
         active = source
         return source.open(dataSpec)
     }
@@ -221,7 +236,7 @@ private abstract class FileDataSource(private val upstreamFactory: OkHttpDataSou
                 val fresh = find(uri, fresh = true)
                 if (fresh.contentLength != current.contentLength || fresh.mimeType != current.mimeType) {
                     // a different file than the one being played; starting over is the only way
-                    if (position > 0) throw SongUnavailableException("The song's audio changed while it played", unplayable = false)
+                    if (position > 0) throw SongChangedException()
                     end = fresh.contentLength
                 }
                 found = fresh
@@ -252,13 +267,100 @@ private fun <T> waitFor(look: suspend () -> T): T = try {
     throw InterruptedIOException("Stopped looking up the song")
 }
 
+private fun Streams.find(uri: Uri, fresh: Boolean): AudioStream = try {
+    val quality = if (uri.getQueryParameter(QUALITY) == LOW) YouTubeQuality.Low else YouTubeQuality.Best
+    waitFor { resolve(uri.lastPathSegment!!, quality, fresh) }
+} catch (e: StreamUnavailableException) {
+    throw SongUnavailableException(e.message, e.unplayable, e.refused)
+}
+
+/** the song's sound is now another file than the one that was playing: the player has to start it afresh from where it was */
+class SongChangedException : IOException("The song's audio changed while it played")
+
+/** a YouTube song: a file that's fetched, or a stream through your own account */
 @UnstableApi
-private class YouTubeDataSource(private val streams: Streams, upstream: OkHttpDataSource.Factory) : FileDataSource(upstream) {
-    override fun find(uri: Uri, fresh: Boolean): Found = try {
-        val quality = if (uri.getQueryParameter(QUALITY) == LOW) YouTubeQuality.Low else YouTubeQuality.Best
-        waitFor { streams.resolve(uri.lastPathSegment!!, quality, fresh) }.let { Found(it.url, it.contentLength, it.mimeType, it.userAgent) }
-    } catch (e: StreamUnavailableException) {
-        throw SongUnavailableException(e.message, e.unplayable, e.refused)
+private class YouTubeDataSource(private val streams: Streams, songs: AccountSongs, upstream: OkHttpDataSource.Factory) : DataSource {
+    private val linked = YouTubeFileDataSource(streams, upstream)
+    private val account = AccountDataSource(songs)
+    private var active: DataSource? = null
+    /** which file this has been reading */
+    private var file: String? = null
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        linked.addTransferListener(transferListener)
+        account.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        val stream = streams.find(dataSpec.uri, fresh = false)
+        val now = "${stream.mimeType} ${stream.contentLength}"
+        if (dataSpec.position > 0 && file != null && file != now) throw SongChangedException()
+        file = now
+        active = if (stream.throughAccount) account else linked
+        return if (stream.throughAccount) account.open(dataSpec, stream) else linked.open(dataSpec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = active!!.read(buffer, offset, length)
+    override fun getUri(): Uri? = active?.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = active?.responseHeaders ?: emptyMap()
+
+    override fun close() {
+        val open = active
+        active = null
+        open?.close()
+    }
+}
+
+@UnstableApi
+private class YouTubeFileDataSource(private val streams: Streams, upstream: OkHttpDataSource.Factory) : FileDataSource(upstream) {
+    override fun find(uri: Uri, fresh: Boolean): Found =
+        streams.find(uri, fresh).let { if (it.throughAccount) throw SongChangedException() else Found(it.url, it.contentLength, it.mimeType, it.userAgent) }
+}
+
+/** one of your own files, as it is or, for the kinds phones can't play, as a WAV made of it */
+@UnstableApi
+private class LocalDataSource(private val files: LocalFiles) : BaseDataSource(/* isNetwork = */ false) {
+    private var spec: DataSpec? = null
+    private var file: LocalFiles.Opened? = null
+    private var position = 0L
+    private var end = 0L
+
+    override fun open(dataSpec: DataSpec): Long {
+        transferInitializing(dataSpec)
+        val opened = try {
+            files.open(dataSpec.uri.toString())
+        } catch (e: FileNotFoundException) {
+            throw SongUnavailableException("the file isn’t on this phone any more", unplayable = true)
+        } catch (e: SecurityException) {
+            throw SongUnavailableException("Vyse Music isn’t allowed to read your music any more", unplayable = true)
+        }
+        spec = dataSpec
+        file = opened
+        if (dataSpec.position > opened.length) throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
+        position = dataSpec.position
+        end = if (dataSpec.length != C.LENGTH_UNSET.toLong()) minOf(opened.length, position + dataSpec.length) else opened.length
+        transferStarted(dataSpec)
+        return end - position
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (position >= end) return C.RESULT_END_OF_INPUT
+        val count = file!!.read(position, buffer, offset, minOf(length.toLong(), end - position).toInt())
+        if (count <= 0) return C.RESULT_END_OF_INPUT
+        position += count
+        bytesTransferred(count)
+        return count
+    }
+
+    override fun getUri(): Uri? = spec?.uri
+
+    override fun close() {
+        spec = null
+        val open = file ?: return
+        file = null
+        open.close()
+        transferEnded()
     }
 }
 

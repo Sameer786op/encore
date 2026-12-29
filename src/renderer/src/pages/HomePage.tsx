@@ -1,7 +1,7 @@
 import { Fragment, startTransition, useEffect, useMemo, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { LoaderCircle, RefreshCw } from "lucide-react";
-import { MOODS } from "@shared/moods";
+import { forNow, MOODS } from "@shared/moods";
 import type { Track } from "@shared/types";
 import { AlbumCard, ArtistCard, CardRow, CardSkeletonRow, LikedSongsCard, MixCard, MoodCard, PlaylistCard, TrackCard, WorldRow } from "@/components/Cards";
 import { SectionTitle } from "@/components/common";
@@ -37,8 +37,8 @@ function FeedAction() {
     );
   }
   return (
-    <button onClick={() => void refresh()} title="Make today's mixes again" className="pressable inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold text-accent-ink hover:bg-accent/10">
-      <RefreshCw className="size-3.5" /> New mixes
+    <button onClick={() => void refresh()} title="Make today's playlists again" className="pressable inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold text-accent-ink hover:bg-accent/10">
+      <RefreshCw className="size-3.5" /> Make them again
     </button>
   );
 }
@@ -67,10 +67,11 @@ export function HomePage() {
   const recent = useRecent(24);
 
   const isNew = loaded && snapshot.history.length === 0 && snapshot.liked.length === 0 && snapshot.playlists.length === 0 && !feed?.hasHistory;
-  // mood mixes you started today come first, and moods that could still become one last. Before there's anything to go by,
-  // the moods have a row of their own and play YouTube Music's own playlists for them
-  const mixes = [...moodMixes, ...(feed?.mixes ?? [])];
-  const moods = MOODS.filter((mood) => !moodMixes.some((mix) => mix.mood === mood.id));
+  // mood mixes you started today come first, then the playlists made for you, those that suit the time of day ahead, and
+  // last the moods that could still become one. Before there's anything to go by, the moods have a row of their own and
+  // play YouTube Music's own playlists for them
+  const mixes = [...moodMixes, ...forNow(feed?.mixes ?? [], new Date())];
+  const moods = MOODS.filter((mood) => !mixes.some((mix) => mix.mood === mood.id));
   const knowsYou = mixes.length > 0 || snapshot.history.length > 0;
 
   // the rows out of sight are built just after the ones in sight, so Home is there at once
@@ -84,7 +85,7 @@ export function HomePage() {
   return (
     <>
       <Hero isNew={isNew} offer={offer} />
-      <div className="ground relative z-10 min-h-[60vh] pb-[calc(36px+var(--tile-room,0px))] pl-9 pr-[calc(36px+var(--queue-room))] pt-4 transition-[padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]">
+      <div className="ground relative z-10 min-h-[60vh] pb-9 pl-9 pr-[calc(36px+var(--queue-room))] pt-4 transition-[padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]">
         <HighlightsCard />
 
         {recent.length > 0 && (

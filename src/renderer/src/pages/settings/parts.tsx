@@ -12,12 +12,12 @@ export function Row({ title, body, children }: { title: string; body?: ReactNode
   );
 }
 
-/** a titled group of settings: a small label over a tile of rows */
+/** a subheading in a part of Settings, over a tile of rows */
 export function Group({ id, title, action, children }: { id?: string; title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} className="mt-9 scroll-mt-20">
+    <section id={id} className="mt-8 scroll-mt-24 first:mt-5">
       <div className="mb-2.5 flex items-center justify-between px-5">
-        <h2 className="text-[12.5px] font-semibold text-ink-2">{title}</h2>
+        <h3 className="text-[13.5px] font-semibold text-ink-2">{title}</h3>
         {action}
       </div>
       {children}

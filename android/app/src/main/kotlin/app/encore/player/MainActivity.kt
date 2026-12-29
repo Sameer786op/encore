@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         if (windows++ == 0) {
             graph().youtube.appShown()
+            graph().made.onVisible()
             graph().playback.shown(true)
         }
         // an import the app was closed on goes on by itself, once the opening is over
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         if (--windows == 0) {
             graph().youtube.appHidden()
+            graph().made.onHidden()
             graph().playback.shown(false)
         }
         controller?.let { MediaController.releaseFuture(it) }

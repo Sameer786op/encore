@@ -10,14 +10,12 @@ interface SeaStore {
   on: boolean;
   /** Home's rows have slid up over it */
   under: boolean;
-  /** they've begun to: YouTube's player, which may have nothing on top of it, goes to the corner */
-  touched: boolean;
   /** a song that stands there while nothing plays, to start with */
   offer: Track | null;
   spots: { token: number; spot: Spot }[];
 }
 
-export const useSea = create<SeaStore>(() => ({ on: true, under: false, touched: false, offer: null, spots: [] }));
+export const useSea = create<SeaStore>(() => ({ on: true, under: false, offer: null, spots: [] }));
 
 /** whether the lake is there: this computer can draw it, and it isn't switched off */
 export function useAtSea(): boolean {

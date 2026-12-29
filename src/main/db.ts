@@ -224,6 +224,17 @@ const MIGRATIONS: Record<number, string> = {
       saved_at TEXT NOT NULL
     );
   `,
+  10: `
+    -- what a song's mood is worked out from: YouTube Music's tags for it, and how many sad, loving, dancing and
+    -- fighting words it has (only the counts; NULL when its words aren't known)
+    CREATE TABLE song_moods (
+      track_id TEXT PRIMARY KEY,
+      tags TEXT NOT NULL,
+      words TEXT,
+      checked_at TEXT NOT NULL
+    );
+    DELETE FROM feed_cache WHERE key LIKE 'song-moods:%' OR key LIKE 'mood:%' OR key = 'home';
+  `,
 };
 
 export const SCHEMA_VERSION = Math.max(...Object.keys(MIGRATIONS).map(Number));

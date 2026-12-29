@@ -82,6 +82,13 @@ export class Matcher {
     return this.lookup(source)?.candidates ?? null;
   }
 
+  /** the YouTube Music id of a song from somewhere else, when it's surely the same one */
+  async surely(track: Pick<Track, "title" | "artists" | "durationMs">): Promise<string | null> {
+    const source = { title: track.title, artists: track.artists.map((a) => a.name), ...(track.durationMs > 0 ? { durationMs: track.durationMs } : {}) };
+    const [best] = await this.candidates(source);
+    return best && classify(source, best) === "matched" ? best.track.sourceId : null;
+  }
+
   async candidates(source: SourceTrack): Promise<MatchCandidate[]> {
     const hit = this.lookup(source);
     if (hit?.settled) return hit.candidates;

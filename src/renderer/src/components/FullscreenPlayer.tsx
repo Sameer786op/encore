@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronDown, Ellipsis, Expand, Info, MicVocal, SunMedium } from "lucide-react";
 import { isLive, type Track } from "@shared/types";
-import { SCREEN, useOfficial } from "@/player/official";
 import { useCurrentTrack, usePlayer } from "@/player/store";
 import { KaraokeStage } from "@/lyrics/Karaoke";
 import { LyricsView } from "@/lyrics/LyricsView";
@@ -175,10 +174,7 @@ function Fullscreen() {
   const room = inner - (showSide ? side + GAP : 0);
   const tall = height - TOP - bottom - SONG_H - GAP - (details ? READINGS_H + GAP : 0);
   const size = clamp(200, Math.min(tall, showLyrics ? Math.min(room * 0.56, room - 340 - GAP) : room), 900);
-  // while YouTube's own player has the song, the cover is a screen: as wide as there's room for
-  const screen = useOfficial((s) => s.opened !== null);
-  const across = screen ? clamp(372, Math.min(tall * SCREEN, showLyrics ? Math.min(room * 0.56, room - 340 - GAP) : room * 0.86), 1200) : size;
-  const lyricsWidth = Math.max(300, room - across - GAP);
+  const lyricsWidth = Math.max(300, room - size - GAP);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -225,19 +221,19 @@ function Fullscreen() {
       ) : track ? (
         <div className="absolute z-[1] flex" style={{ inset: `${TOP}px ${GAP}px ${bottom}px` }}>
           <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-center" style={{ gap: GAP }}>
-            {atSea || screen ? (
+            {atSea ? (
               // the water round the cover is wider than the cover, and needs its room
-              <div className="grid shrink-0 place-items-center" style={{ width: across, height: screen ? Math.round(across / SCREEN) : size }}>
-                <SeaSpot track={track} size={Math.round((screen ? across / SCREEN : size) * (screen ? 0.96 : 0.91))} width={Math.round(across * (screen ? 0.96 : 0.91))} />
+              <div className="grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+                <SeaSpot track={track} size={Math.round(size * 0.91)} />
               </div>
             ) : (
               <StageCover track={track} size={size} />
             )}
-            <motion.div {...rise} transition={{ ...SPRING, delay: 0.03 }} style={{ width: across }}>
+            <motion.div {...rise} transition={{ ...SPRING, delay: 0.03 }} style={{ width: size }}>
               <SongName track={track} />
             </motion.div>
             {details && (
-              <motion.div {...rise} transition={{ ...SPRING, delay: 0.06 }} style={{ width: across }}>
+              <motion.div {...rise} transition={{ ...SPRING, delay: 0.06 }} style={{ width: size }}>
                 <Readings track={track} />
               </motion.div>
             )}

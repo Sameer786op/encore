@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ChartColumnBig, Disc3, Ellipsis, HardDrive, Heart, History, Import, ListMusic, MicVocal, Plus, Sparkles, Trash2, type LucideIcon } from "lucide-react";
+import { ChartColumnBig, Disc3, Ellipsis, HardDrive, Heart, History, Import, ListMusic, MicVocal, Plus, Smile, Sparkles, Trash2, type LucideIcon } from "lucide-react";
 import type { HistoryEntry } from "@shared/types";
 import { ACCOUNT_NAMES } from "@shared/types";
 import { Mosaic } from "@/components/Artwork";
 import { AmbientBackground } from "@/components/AmbientBackground";
-import { AlbumCard, ArtistCard, CardGrid, LikedSongsCard, PlaylistCard } from "@/components/Cards";
+import { AlbumCard, ArtistCard, CardGrid, LikedSongsCard, PlaylistCard, SuggestedCard } from "@/components/Cards";
 import { CollectionHeader, Dot } from "@/components/CollectionHeader";
 import { GlowCover } from "@/components/GlowCover";
 import { BigPlayButton, EmptyState, IconButton, PageTitle, PillButton, SectionTitle, Segmented, ShuffleButton } from "@/components/common";
@@ -14,6 +14,7 @@ import { ServiceIcon } from "@/components/ServiceIcon";
 import { TrackList } from "@/components/TrackList";
 import { playlistMenu } from "@/components/playlistMenu";
 import { useAccounts } from "@/accounts/store";
+import { useFeed } from "@/feed/store";
 import { isWaiting, useImports, useLocal } from "@/imports/store";
 import { useLibrary } from "@/library/store";
 import { navigate, type Route } from "@/nav/store";
@@ -137,12 +138,32 @@ function ArtistsTab({ query, sort }: { query: string; sort: ArtistSort }) {
   );
 }
 
+/** today's playlists made for you that you haven't kept */
+function Suggested() {
+  const mixes = useFeed((s) => s.feed?.mixes);
+  const playlists = useLibrary((s) => s.snapshot.playlists);
+  const offered = mixes?.filter((mix) => !playlists.some((p) => p.name === mix.title)) ?? [];
+  if (offered.length === 0) return null;
+  return (
+    <section aria-label="Suggested playlists" className="mt-10">
+      <SectionTitle>Suggested playlists</SectionTitle>
+      <p className="-mt-2 mb-4 text-[13.5px] text-ink-3">Made today from the moods of your songs. They change every day, so keep the ones you like.</p>
+      <CardGrid>
+        {offered.map((mix) => (
+          <SuggestedCard key={mix.id} mix={mix} />
+        ))}
+      </CardGrid>
+    </section>
+  );
+}
+
 /** the rest of what's yours, each by its name: your numbers, your files and bringing music in */
 function Yours() {
   const moments = useLibrary((s) => s.snapshot.moments.length);
   const files = useLocal((s) => s.state.tracks);
   const waiting = useImports((s) => s.jobs.filter(isWaiting).length);
   const places: { name: string; line: string; icon: LucideIcon; to: Route; news?: boolean }[] = [
+    { name: "Songs by mood", line: "Your songs, sorted", icon: Smile, to: { name: "moods" } },
     { name: "Your listening", line: "Stats and stories", icon: ChartColumnBig, to: { name: "listening" } },
     { name: "Moments", line: moments ? `${moments} marked` : "Best parts of songs", icon: Sparkles, to: { name: "moments" } },
     { name: "Local files", line: files ? plural(files, "song") : "Music on this PC", icon: HardDrive, to: { name: "local" } },
@@ -208,7 +229,10 @@ export function LibraryPage() {
           className="mt-6"
         >
           {tab === "playlists" ? (
-            <PlaylistsTab query={query} sort={playlistSort} />
+            <>
+              <PlaylistsTab query={query} sort={playlistSort} />
+              {!query.trim() && <Suggested />}
+            </>
           ) : tab === "albums" ? (
             <AlbumsTab query={query} sort={albumSort} />
           ) : (

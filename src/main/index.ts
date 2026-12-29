@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { release } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, net, Notification, powerMonitor, session, shell, type IpcMainInvokeEvent } from "electron";
 import type {
@@ -22,6 +23,8 @@ import type {
 } from "@shared/types";
 import { ACCOUNT_SERVICES, isLive, MINI_CORNERS, MOMENT_MAX_S, MOMENT_MIN_S, type AccountService, type MiniConfig, type MiniCorner, type SpotifyAppInfo } from "@shared/types";
 import { IPC } from "@shared/ipc";
+import { windowsName } from "@shared/about";
+import { LONGEST_MESSAGE, mailTo, type MailResult } from "@shared/feedback";
 import { isMoodId } from "@shared/moods";
 import { AUDIUS_GENRES, isStationKind } from "@shared/sources";
 import { shouldScrobble } from "@shared/scrobbleRules";
@@ -64,9 +67,11 @@ import { countryName, isStationId, Stations } from "./sources/stations";
 import { Lastfm, ListenBrainz } from "./scrobble/clients";
 import { Scrobbler } from "./scrobble/scrobbler";
 import { keepTestsUnseen } from "./unseen";
+import { LibraryMoodsService } from "./moods/libraryMoods";
+import { SongMoods } from "./moods/songMoods";
 import { Updater } from "./updates/updater";
 import { electronVault } from "./scrobble/vault";
-import { album, artist, home, moodPlaylists, moodRadio, playlist, radio, remotePlaylist, search, searchArtists, searchKind, searchMore, searchSongs, searchVideos, songMoods, suggestions, trackById } from "./youtube/catalog";
+import { album, artist, home, moodPlaylists, moodRadio, playlist, radio, remotePlaylist, search, searchArtists, searchKind, searchMore, searchSongs, searchVideos, songTags, suggestions, trackById } from "./youtube/catalog";
 import { youtubeLyrics } from "./youtube/timedLyrics";
 import { configureYouTube, createYouTube } from "./youtube/client";
 import { usePremiumAccount } from "./youtube/premium";
@@ -114,6 +119,8 @@ let local: LocalLibrary;
 let lyrics: LyricsService;
 let mini: MiniPlayer;
 let feed: FeedService;
+let songMoods: SongMoods;
+let libraryMoods: LibraryMoodsService;
 let scrobbler: Scrobbler;
 let updates: Updater;
 let appearance: Appearance;
@@ -280,16 +287,6 @@ function scheduleHighlights(): void {
     void highlights.check();
     scheduleHighlights();
   }, next.getTime() - at.getTime());
-}
-
-/** who we are to YouTube's own player, the way it asks of desktop apps: the app's ID as an address */
-const OFFICIAL_PLAYER = "https://www.youtube-nocookie.com";
-const APP_ADDRESS = "https://app.encore.player";
-
-/** YouTube's own player says no (error 153) to an app that doesn't say which one it is; and all it may ask of the computer is full screen */
-function introduceToYouTube(): void {
-  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${OFFICIAL_PLAYER}/embed/*`] }, (details, answer) => answer({ requestHeaders: { ...details.requestHeaders, Referer: APP_ADDRESS } }));
-  session.defaultSession.setPermissionRequestHandler((_page, permission, answer, details) => answer(details.isMainFrame || permission === "fullscreen"));
 }
 
 function createWindow(show: boolean): BrowserWindow {
@@ -969,6 +966,7 @@ function registerIpc(): void {
     library.refresh();
   });
   handle(IPC.feedSetNotifications, (on: unknown) => feed.setNotifications(on === true));
+  handle(IPC.libraryMoodsGet, () => libraryMoods.get());
   handle(IPC.feedMoodMix, (mood: unknown, fresh: unknown) => {
     if (!isMoodId(mood)) throw new Error("Unknown mood");
     return feed.moodMix(mood, fresh === true);
@@ -985,6 +983,16 @@ function registerIpc(): void {
   });
 
   handle(IPC.appOpenDataFolder, () => void shell.openPath(app.getPath("userData")));
+  handle(IPC.appAbout, () => ({ version: app.getVersion(), system: windowsName(release()) }));
+  handle(IPC.appSoundSettings, () => void (process.env.ENCORE_NO_BROWSER || shell.openExternal("ms-settings:sound")));
+  // the page only says what's in it: who it goes to is set in shared/about.ts
+  handle(IPC.appWriteEmail, async (way: unknown, subject: unknown, body: unknown): Promise<MailResult> => {
+    const words = stringArg(body, "message").slice(0, LONGEST_MESSAGE + 200);
+    const { url, paste } = mailTo(way === "app" ? "app" : "gmail", stringArg(subject, "subject").slice(0, 120), words);
+    if (paste) clipboard.writeText(words);
+    if (!process.env.ENCORE_NO_BROWSER) await shell.openExternal(url);
+    return paste ? "copied" : "opened";
+  });
   handle(IPC.appStartup, () => startupStatus());
   handle(IPC.appSetStartup, (on: unknown) => setStartWithWindows(on));
   handle(IPC.appConfigure, (config: unknown) => {
@@ -1063,7 +1071,16 @@ app.whenReady().then(() => {
     },
     localPath: (id) => local.pathOf(id),
   });
-  feed = new FeedService(db, library, matcher, { searchArtists, artist, radio, songMoods, moodRadio, moodPlaylists, playlist }, notifyReleases);
+  songMoods = new SongMoods(db, {
+    // a file of yours has the tags of the same song on YouTube Music, when it's surely there
+    tags: async (track) => {
+      const id = track.source === "youtube" ? track.sourceId : track.source === "local" ? await matcher.surely(track) : null;
+      return id ? songTags(id) : [];
+    },
+    words: (track) => lyrics.wordCounts(track),
+  });
+  libraryMoods = new LibraryMoodsService(db, library, songMoods);
+  feed = new FeedService(db, library, matcher, { searchArtists, artist, moodRadio, moodPlaylists, playlist }, notifyReleases, songMoods);
   accounts = new AccountSync({ db, library, matcher, ...accountConnections(), follow: (artists, lookups) => feed.followFromAccount(artists, lookups) });
   scrobbler = new Scrobbler(db, { lastfm: new Lastfm(), listenbrainz: new ListenBrainz() }, electronVault, (url) => void shell.openExternal(url));
   // only installed copies update themselves, and not ones from the Microsoft Store, which does it;
@@ -1088,11 +1105,13 @@ app.whenReady().then(() => {
   discord.onStatus((status) => send(IPC.discordStatusChanged, status));
   feed.onChange((value) => send(IPC.feedChanged, value));
   feed.onStatus((status) => send(IPC.feedStatusChanged, status));
+  libraryMoods.onChange((moods) => send(IPC.libraryMoodsChanged, moods));
   scrobbler.onStatus((status) => send(IPC.scrobbleStatusChanged, status));
   updates.onStatus((status) => send(IPC.updateStatusChanged, status));
   accounts.onChange((list) => send(IPC.accountsChanged, list));
   login = createLogin((status) => send(IPC.profileChanged, status));
-  introduceToYouTube();
+  // only the app's own page may ask anything of the computer, and there are no others
+  session.defaultSession.setPermissionRequestHandler((_page, _permission, answer, details) => answer(details.isMainFrame));
   highlights = new Highlights(db, {
     now,
     months: () => history.rewindMonths().map(({ year, month }) => ({ year, month })),
@@ -1136,6 +1155,7 @@ app.whenReady().then(() => {
   imports.resume();
   local.start();
   feed.start();
+  libraryMoods.start();
   scrobbler.start();
   updates.start();
   accounts.start();
@@ -1144,6 +1164,8 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
   discord.disconnect();
   feed?.dispose();
+  libraryMoods?.dispose();
+  songMoods?.dispose();
   accounts?.dispose();
   scrobbler?.dispose();
   updates?.dispose();

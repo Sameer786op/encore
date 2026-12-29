@@ -1,7 +1,6 @@
 import type { MouseEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import { create } from "zustand";
-import { roomForTile } from "@/player/officialPlace";
 
 export interface MenuItem {
   label: string;
@@ -38,7 +37,6 @@ export function openMenu(event: MouseEvent, entries: MenuEntry[]): void {
     x = rect.right;
     up = rect.bottom > window.innerHeight - 100;
     y = up ? rect.top - 12 : rect.bottom + 4;
-    if (up) x = Math.min(x, window.innerWidth - roomForTile());
   }
   useMenu.setState({ menu: { x, y, up, entries: tidy(entries) } });
 }
