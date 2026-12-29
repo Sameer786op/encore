@@ -70,6 +70,30 @@ class LinksTest {
         assertFailsWith<LinkException> { spotifyFromEmbed("<html></html>", SpotifyKind.Playlist) }
     }
 
+    @Test fun `why a Spotify playlist shows nothing is said, with what to do`() {
+        fun said(html: String, kind: SpotifyKind = SpotifyKind.Playlist) = assertFailsWith<LinkException> { spotifyFromEmbed(html, kind) }.message!!
+        // what Spotify answered on 2026-12-29 for private and deleted playlists, and for someone's Your Top Songs
+        val gone = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"status":404,"title":"Page not found"}}}</script>"""
+        assertTrue("private" in said(gone) && "Make public" in said(gone))
+        assertTrue("doesn’t have that one" in said(gone, SpotifyKind.Album))
+        val own = said(embed("""{"name":"Your Top Songs 2026","uri":"spotify:playlist:37i9dQZEVXgvuLLK4005a0","trackList":[]}"""))
+        assertTrue("“Your Top Songs 2026” for one listener" in own && "new playlist" in own)
+        assertEquals("“New” has no songs in it yet.", said(embed("""{"name":"New","uri":"spotify:playlist:3cEYpjA9oz9GiPac4AsH4n","trackList":[]}""")))
+        assertTrue("Try again" in said("<html></html>"))
+    }
+
+    @Test fun `songs copied out of the Spotify app are a list`() {
+        val (a, b, c) = listOf("4rzfv0JLZfVhOhbSQ8o5jZ", "0VjIjW4GlUZAMYd2vXMi3b", "4cOdK2wGLETKBW3PvgPWqT")
+        val lines = "https://open.spotify.com/track/$a\nhttps://open.spotify.com/track/$b?si=1\r\nspotify:track:$c\nhttps://open.spotify.com/intl-de/track/$a"
+        assertEquals(listOf(a, b, c), copiedSongs(lines))
+        // a field of one line drops the line ends
+        assertEquals(listOf(a, b, c), copiedSongs(lines.replace(Regex("\\s+"), "")))
+        assertTrue(copiedSongs("https://open.spotify.com/track/$a").isEmpty() && copiedSongs("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M").isEmpty())
+        val song = SourceTrack("One", listOf("X"))
+        assertEquals(LinkContents("Songs from Spotify", listOf(song)), songsFromCopies(listOf(song), 1))
+        assertEquals("1 of the 2 songs couldn’t be read. Only the first 2 songs were taken. Paste the rest separately.", songsFromCopies(listOf(song, null), 5).note)
+    }
+
     @Test fun `an Apple Music page is read, and a cut-off list noticed`() {
         val page = """<script type="application/json" id="serialized-server-data">{"data":[{"intent":{},"data":{"sections":[
             {"itemKind":"containerDetailHeaderLockup","items":[{"title":"Today's Hits"}]},

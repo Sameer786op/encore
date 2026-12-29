@@ -1,11 +1,16 @@
 package app.encore.player
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import app.encore.player.core.Accent
+import app.encore.player.core.EdgeLightSettings
+import app.encore.player.core.Transitions
 import app.encore.player.core.YouTubeQuality
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
 
 enum class ThemeMode(val key: String) {
     /** follow the phone */
@@ -23,6 +28,19 @@ enum class LakeLevel { Full, Light, Off }
 
 /** how big the lyrics are */
 enum class LyricsSize(val points: Int) { Small(23), Medium(27), Large(32) }
+
+/** one setting: read as a flow, changed with [set], which keeps it */
+class Kept<T>(first: T, private val prefs: SharedPreferences, private val keep: SharedPreferences.Editor.(T) -> Unit) {
+    private val state = MutableStateFlow(first)
+    val flow: StateFlow<T> = state
+    val value: T get() = state.value
+
+    fun set(value: T) {
+        if (value == state.value) return
+        state.value = value
+        prefs.edit { keep(value) }
+    }
+}
 
 /**
  * The app's few settings. They're read before the first frame so the app opens in the right
@@ -57,6 +75,24 @@ class Settings(context: Context) {
 
     private val _lyricsSize = MutableStateFlow(LyricsSize.entries.firstOrNull { it.name == prefs.getString(LYRICS_SIZE, null) } ?: LyricsSize.Medium)
     val lyricsSize: StateFlow<LyricsSize> = _lyricsSize
+
+    /** from one song to the next: crossfade, albums and smart transitions */
+    val transitions = json("transitions", Transitions(), Transitions.serializer())
+    val edgeLight = json("edgeLight", EdgeLightSettings(), EdgeLightSettings.serializer())
+    /** music that was playing when the app closed carries on when it's opened */
+    val continueOnOpen = switch("continueOnOpen", true)
+    /** whether it was playing, for that */
+    val wasPlaying = switch("wasPlaying", false)
+    /** swiping the app away leaves the music on */
+    val keepPlaying = switch("keepPlaying", true)
+    val pauseOnUnplug = switch("pauseOnUnplug", true)
+    /** notifications when your artists put out something new; Android asks before it shows any, so it's off until it's wanted */
+    val releaseAlerts = switch("releaseAlerts", false)
+
+    private fun switch(key: String, usual: Boolean) = Kept(prefs.getBoolean(key, usual), prefs) { putBoolean(key, it) }
+
+    private fun <T> json(key: String, usual: T, serializer: KSerializer<T>) =
+        Kept(prefs.getString(key, null)?.let { text -> runCatching { READER.decodeFromString(serializer, text) }.getOrNull() } ?: usual, prefs) { putString(key, READER.encodeToString(serializer, it)) }
 
     /** what was searched lately, newest first */
     private val _recentSearches = MutableStateFlow(prefs.getString(RECENT_SEARCHES, null)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList())
@@ -127,6 +163,7 @@ class Settings(context: Context) {
     }
 
     private companion object {
+        val READER = Json { ignoreUnknownKeys = true; coerceInputValues = true }
         const val THEME = "theme"
         const val AUTOPLAY = "autoplay"
         const val LYRICS_SIZE = "lyricsSize"

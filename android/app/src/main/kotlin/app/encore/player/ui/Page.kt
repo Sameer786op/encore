@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -91,6 +92,8 @@ fun Page(
     titleTop: () -> Float = titleBottom,
     actions: @Composable RowScope.() -> Unit = {},
     overlay: @Composable BoxScope.() -> Unit = {},
+    /** a page to write on keeps the keyboard while it scrolls, and makes room for it */
+    writes: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val chrome = LocalChrome.current
@@ -103,12 +106,13 @@ fun Page(
     }
     // scrolling puts the keyboard away
     val focus = LocalFocusManager.current
-    LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) focus.clearFocus() }
+    LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress && !writes) focus.clearFocus() }
+    val keyboard = if (writes) with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() } else 0.dp
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = chrome.bottom + 24.dp),
+            contentPadding = PaddingValues(bottom = maxOf(chrome.bottom, keyboard) + 24.dp),
             content = content,
         )
         TopBar(title, progress, onBack, actions)

@@ -13,6 +13,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
@@ -105,8 +106,32 @@ internal class Unpack : BaseAudioProcessor() {
 
 /** the phone's decoders, with FLAC's asked for all its bits (16 is what they give otherwise) */
 @UnstableApi
-internal class WholeAudioRenderer(context: Context, adapter: MediaCodecAdapter.Factory, selector: MediaCodecSelector, fallback: Boolean, handler: Handler, listener: AudioRendererEventListener, sink: AudioSink) :
-    MediaCodecAudioRenderer(context, adapter, selector, fallback, handler, listener, sink) {
+internal class WholeAudioRenderer(
+    context: Context, adapter: MediaCodecAdapter.Factory, selector: MediaCodecSelector, fallback: Boolean, handler: Handler, listener: AudioRendererEventListener, sink: AudioSink, private val sound: Sound,
+) : MediaCodecAudioRenderer(context, adapter, selector, fallback, handler, listener, sink) {
+    /** the moment the last of the sound read so far belongs to */
+    private var lastRead = 0L
+
+    override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
+        super.onQueueInputBuffer(buffer)
+        lastRead = buffer.timeUs
+    }
+
+    /**
+     * The player hands over the next song only once this one is within ten seconds of its end, and for a long crossfade it's
+     * needed sooner: with the whole song read and its end held back, it's told for a moment that it's that far already.
+     */
+    override fun getPositionUs(): Long {
+        val at = super.getPositionUs()
+        val early = sound.holding && hasReadStreamToEnd() && lastRead - at > HANDED_OVER_US
+        sound.hurrying = early
+        return if (early) lastRead - HANDED_OVER_US else at
+    }
+
+    private companion object {
+        const val HANDED_OVER_US = 8_500_000L
+    }
+
     override fun getMediaFormat(format: Format, codecMimeType: String, codecMaxInputSize: Int, codecOperatingRate: Float): MediaFormat =
         super.getMediaFormat(format, codecMimeType, codecMaxInputSize, codecOperatingRate).also {
             if (format.sampleMimeType == MimeTypes.AUDIO_FLAC && format.channelCount <= 2) it.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)

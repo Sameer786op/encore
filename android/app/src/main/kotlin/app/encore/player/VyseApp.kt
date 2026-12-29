@@ -17,11 +17,13 @@ import app.encore.player.data.Library
 import app.encore.player.data.LocalFiles
 import app.encore.player.data.LyricsStore
 import app.encore.player.data.MadeForYou
+import app.encore.player.data.NewReleases
 import app.encore.player.data.PageStore
 import app.encore.player.data.SavedStations
 import app.encore.player.data.SearchModel
 import app.encore.player.data.SongMoods
 import app.encore.player.data.SourceCovers
+import app.encore.player.data.Updates
 import app.encore.player.playback.AudioDataSourceFactory
 import app.encore.player.playback.Connectivity
 import app.encore.player.playback.Playback
@@ -29,6 +31,10 @@ import app.encore.player.playback.PlayerScriptEngine
 import app.encore.player.playback.QueueStore
 import app.encore.player.playback.Sound
 import app.encore.player.sources.Audius
+import app.encore.player.sources.Lastfm
+import app.encore.player.sources.ListenBrainz
+import app.encore.player.sources.ScrobbleVault
+import app.encore.player.sources.Scrobbler
 import app.encore.player.sources.Stations
 import app.encore.player.youtube.AccountAudio
 import app.encore.player.youtube.Catalog
@@ -46,6 +52,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -90,7 +97,7 @@ class AppGraph(context: Context) {
         }
     }, words = lyricsFinder::wordCounts)
     val made = MadeForYou(File(context.filesDir, "feed/made.json"), library, songMoods, catalog, connectivity)
-    val playback = Playback(QueueStore(File(context.filesDir, "queue.json")), catalog, settings, connectivity, library, audius, stations, files, hasPremium = { streams.hasPremium }) {
+    val playback = Playback(QueueStore(File(context.filesDir, "queue.json")), catalog, settings, connectivity, library, audius, stations, files, sound, hasPremium = { streams.hasPremium }) {
         when (it.source) {
             TrackSource.YouTube -> streams.resolve(it.sourceId, settings.youtubeQuality.value)
             TrackSource.Audius -> audius.file(it.sourceId)
@@ -100,11 +107,30 @@ class AppGraph(context: Context) {
 
     init {
         // the player pauses by itself when headphones come out, and YouTube's has to be told
-        MainScope().launch { sound.headphones.drop(1).collect { on -> if (!on && playback.official.track != null) playback.pause() } }
+        MainScope().launch { sound.headphones.drop(1).collect { on -> if (!on && playback.official.track != null && settings.pauseOnUnplug.value) playback.pause() } }
     }
 
     private val secrets = Secrets(context)
     val google = GoogleLogin(context, secrets)
+
+    /** a record of what's played, on ListenBrainz and Last.fm, when they're connected */
+    val scrobbler = Scrobbler(
+        File(context.filesDir, "scrobbles.json"),
+        object : ScrobbleVault {
+            override fun read() = secrets.read("scrobbling")
+            override fun write(value: String?) = secrets.write("scrobbling", value)
+        },
+        ListenBrainz(http, BuildConfig.VERSION_NAME), Lastfm(http),
+    )
+    val updates = Updates(context, http, connectivity)
+    val releases = NewReleases(context, File(context.filesDir, "feed/releases.json"), library, catalog, settings, connectivity)
+
+    init {
+        library.onStarted = scrobbler::nowPlaying
+        library.onHeard = scrobbler::played
+        MainScope().launch { connectivity.online.filter { it }.collect { scrobbler.tryAgain() } }
+    }
+
     val youtube: YouTubeAccount = YouTubeAccount(File(context.filesDir, "account"), secrets, TvSignIn(http), innerTube, catalog, library) {
         premiumKept.keep(null)
         accountAudio.signedInChanged()

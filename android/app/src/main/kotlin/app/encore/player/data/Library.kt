@@ -21,6 +21,7 @@ import app.encore.player.core.setFollowing
 import app.encore.player.core.setSaved
 import app.encore.player.core.uniqueBy
 import app.encore.player.core.withLength
+import app.encore.player.sources.scrobbleAfter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -187,9 +188,16 @@ class Library(private val folder: File) {
 
     // ---- listening, told by the player ----
 
+    /** told about a song that starts, and about one that has been heard long enough to count as a play elsewhere, with when it started */
+    var onStarted: (Track) -> Unit = {}
+    var onHeard: (Track, Long) -> Unit = { _, _ -> }
+    private var told = false
+
     /** a song has started to sound */
     fun started(track: Track) = change {
         finish()
+        told = false
+        onStarted(track)
         _recent.value = (listOf(track) + _recent.value.filter { it.id != track.id }).take(MOST_RECENT)
         files.saveRecent(_recent.value)
         _plays.value += PlayRecord(track, System.currentTimeMillis(), 0.0)
@@ -200,6 +208,13 @@ class Library(private val folder: File) {
     fun listened(seconds: Double) {
         if (!playing || seconds <= 0) return
         unsaved += seconds
+        if (!told) _plays.value.last().let { play ->
+            val enough = scrobbleAfter(play.track.durationMs)
+            if (enough != null && (play.seconds + unsaved) * 1000 >= enough) {
+                told = true
+                onHeard(play.track, play.at)
+            }
+        }
         if (unsaved >= SAVE_EVERY) flush()
     }
 

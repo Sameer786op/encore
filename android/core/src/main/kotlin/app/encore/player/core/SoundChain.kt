@@ -405,6 +405,9 @@ class SoundChain(val sampleRate: Double, channels: Int, private val controls: So
         if (songStarts) level.hurry(0.008) else if (slowly) level.hurry(1.6)
     }
 
+    /** what levelling does to a song that's moved by so many dB, as things are now */
+    fun gainOf(songLevelDb: Double): Double = if (applied.levelling) dbToGain(songLevelDb) else 1.0
+
     /** the parameters the chain is working to right now */
     private var applied = controls.parameters
     private var shapingBands: List<Double>? = null

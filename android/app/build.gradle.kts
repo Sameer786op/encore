@@ -84,6 +84,25 @@ android {
     }
 }
 
+/** the privacy policy and the terms go into the app as they are in the project, so there's one text of each */
+abstract class PolicyTexts : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val texts: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val folder: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = folder.get().asFile
+        for (text in texts) text.copyTo(File(out, text.name), overwrite = true)
+    }
+}
+
+val policyTexts = tasks.register<PolicyTexts>("policyTexts") { texts.from(rootProject.file("../PRIVACY.md"), rootProject.file("../TERMS.md")) }
+androidComponents.onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(policyTexts, PolicyTexts::folder) }
+
 dependencies {
     implementation(project(":youtube"))
     implementation(project(":sources"))

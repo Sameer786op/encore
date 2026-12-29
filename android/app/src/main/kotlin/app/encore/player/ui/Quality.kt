@@ -20,7 +20,7 @@ import app.encore.player.core.Track
 import app.encore.player.core.TrackSource
 import app.encore.player.core.YouTubeQuality
 import app.encore.player.playback.PlayerStatus
-import app.encore.player.ui.nav.Tab
+import app.encore.player.ui.nav.SettingsPart
 import app.encore.player.ui.theme.Vyse
 
 // What the song that's playing really plays at, in kbps, and the sheet that says why, where the song comes from, and what
@@ -94,8 +94,7 @@ fun QualitySheet() {
         Spacer(Modifier.height(18.dp))
         PillButton("What each source plays at", {
             ui.sheets.dismiss()
-            ui.goTo(Tab.Settings)
-            ui.showSources++
+            ui.openSettings(SettingsPart.Sources)
         }, Modifier.fillMaxWidth(), quiet = true)
     }
 }

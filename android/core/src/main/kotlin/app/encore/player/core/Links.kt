@@ -142,12 +142,26 @@ private fun commaNames(text: String?): List<String> = text?.split(',')?.map { it
 
 private val NEXT_DATA = Regex("<script id=\"__NEXT_DATA__\"[^>]*>([\\s\\S]*?)</script>")
 const val SPOTIFY_EMBED_LIMIT = 100
+/** the ids of the playlists Spotify makes itself */
+private const val SPOTIFYS_OWN = "playlist:37i9dQZ"
+private const val COPY_INSTEAD = "Its songs, copied in Spotify’s computer app (Ctrl+A, then Ctrl+C), can be pasted here too."
 
 fun spotifyFromEmbed(html: String, kind: SpotifyKind): LinkContents {
-    val entity = NEXT_DATA.find(html)?.let { runCatching { loose.parseToJsonElement(it.groupValues[1]) }.getOrNull() }
-        .dig("props", "pageProps", "state", "data", "entity") as? JsonObject
-        ?: throw LinkException("Spotify didn’t share this one. Make sure the playlist is public.")
+    val page = NEXT_DATA.find(html)?.let { runCatching { loose.parseToJsonElement(it.groupValues[1]) }.getOrNull() }.dig("props", "pageProps")
+    val entity = page.dig("state", "data", "entity") as? JsonObject ?: throw LinkException(
+        when {
+            page.dig("status").millis() != 404L -> "Spotify didn’t answer as it should. Try again in a minute."
+            // it says "Page not found" for a private playlist and for one that's gone alike
+            kind == SpotifyKind.Playlist -> "Spotify only shows this playlist to its owner: it’s private, or it was deleted. In Spotify, open it, tap the three dots and choose Make public, then paste the link again. $COPY_INSTEAD"
+            else -> "Spotify doesn’t have that one anymore. Check that the link is copied whole."
+        },
+    )
     val name = entity["name"].words() ?: entity["title"].words() ?: "Spotify playlist"
+    if (kind == SpotifyKind.Playlist && entity["trackList"].list().isEmpty()) throw LinkException(
+        // Your Top Songs, Discover Weekly, a Daily Mix: made for one person, and empty for everyone else
+        if (SPOTIFYS_OWN in entity["uri"].words().orEmpty()) "Spotify makes “$name” for one listener, and its link shows no songs to anyone else. In Spotify, add its songs to a new playlist and paste that one’s link. $COPY_INSTEAD"
+        else "“$name” has no songs in it yet.",
+    )
     if (kind == SpotifyKind.Track) {
         // a song's page names its artists on their own instead of in the subtitle
         val artists = entity["artists"].list().mapNotNull { it.dig("name").words() }.ifEmpty { splitArtists(entity["subtitle"].words() ?: "") }
@@ -158,9 +172,31 @@ fun spotifyFromEmbed(html: String, kind: SpotifyKind): LinkContents {
         SourceTrack(title, commaNames(item.dig("subtitle").words()), name.takeIf { kind == SpotifyKind.Album }, item.dig("duration").millis(), externalId = item.dig("uri").words())
     }
     val note = if (kind == SpotifyKind.Playlist && tracks.size >= SPOTIFY_EMBED_LIMIT) {
-        "Spotify only shares the first 100 songs of a playlist without signing in. For the whole thing, open your Spotify data export or an Exportify CSV."
+        "Spotify only shares the first 100 songs of a playlist this way. For the whole thing, open your Spotify data export or an Exportify CSV, or paste its songs copied in Spotify’s computer app (Ctrl+A, then Ctrl+C)."
     } else null
     return LinkContents(name, tracks, note)
+}
+
+// ---- songs copied out of Spotify: its computer app gives a link for each ----
+
+private val SPOTIFY_SONG = Regex("(?:open\\.spotify\\.com/(?:[\\w-]+/)?track/|spotify:track:)([A-Za-z0-9]{22})")
+/** more than this at once would keep Spotify's pages busy for minutes */
+const val MOST_COPIED = 1000
+
+/**
+ * The songs in a paste that holds a link for each, in order and each once. That's how a playlist nobody else may see, one that
+ * Spotify made, or one of more than a hundred songs comes over whole, for anyone. A single link isn't a list.
+ */
+fun copiedSongs(raw: String): List<String> = SPOTIFY_SONG.findAll(raw).map { it.groupValues[1] }.toList().let { if (it.size > 1) it.distinct() else emptyList() }
+
+/** what came of [asked] copied songs: [found] holds each one's page as read, or null for one that couldn't be */
+fun songsFromCopies(found: List<SourceTrack?>, asked: Int): LinkContents {
+    val missed = found.count { it == null }
+    val note = listOfNotNull(
+        if (missed > 0) "$missed of the ${found.size} songs couldn’t be read." else null,
+        if (asked > found.size) "Only the first ${found.size} songs were taken. Paste the rest separately." else null,
+    ).joinToString(" ")
+    return LinkContents("Songs from Spotify", found.filterNotNull(), note.ifEmpty { null })
 }
 
 // ---- Apple Music: the web page carries the tracklist as JSON ----

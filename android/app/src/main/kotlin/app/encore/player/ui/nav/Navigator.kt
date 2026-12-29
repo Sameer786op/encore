@@ -72,6 +72,10 @@ sealed interface Route {
     data object Audius : Route
     /** connecting YouTube Music */
     data object Accounts : Route
+    /** one part of Settings */
+    data class Part(val part: SettingsPart) : Route
+    /** what your artists put out lately */
+    data object Releases : Route
     /** bringing music over from other services */
     data object Imports : Route
     data class Review(val id: String) : Route
@@ -95,6 +99,8 @@ sealed interface Route {
         Radio -> "radio"
         Audius -> "audius"
         Accounts -> "accounts"
+        Releases -> "releases"
+        is Part -> "part:${part.name}"
         Imports -> "imports"
         is Review -> "review:$id"
     }
@@ -122,12 +128,33 @@ sealed interface Route {
                 "radio" -> Radio
                 "audius" -> Audius
                 "accounts" -> Accounts
+                "releases" -> Releases
+                "part" -> SettingsPart.entries.firstOrNull { it.name == id }?.let(::Part)
                 "imports" -> Imports
                 "review" -> Review(id).takeIf { id.isNotEmpty() }
                 else -> null
             }
         }
     }
+}
+
+/** the parts of Settings, as on the desktop: what can be set, then who makes the app and how to reach them */
+enum class SettingsPart(val title: String) {
+    General("General"),
+    Accounts("Accounts"),
+    Appearance("Appearance"),
+    Sources("Songs and quality"),
+    Sound("Sound"),
+    Playback("Playback"),
+    Lyrics("Lyrics"),
+    Notifications("Notifications"),
+    Feedback("Feedback"),
+    Privacy("Privacy Policy"),
+    Terms("Terms and Conditions"),
+    About("About us"),
+    Contact("Contact us");
+
+    val isInformation get() = this >= Feedback
 }
 
 enum class Tab(val label: String, val root: Route) {

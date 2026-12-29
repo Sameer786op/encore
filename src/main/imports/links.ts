@@ -117,13 +117,25 @@ interface SpotifyEntity {
 }
 
 export const SPOTIFY_EMBED_LIMIT = 100;
+/** the ids of the playlists Spotify makes itself */
+const SPOTIFYS_OWN = /playlist:37i9dQZ/;
+const COPY_INSTEAD = "Or open it in the Spotify app on this computer, press Ctrl+A and Ctrl+C, and paste here.";
 
 export function spotifyFromEmbed(html: string, kind: "playlist" | "album" | "track"): LinkContents {
   const json = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1];
-  if (!json) throw new LinkError("Spotify didn't share this one. Make sure the playlist is public.");
-  const entity = (JSON.parse(json) as { props?: { pageProps?: { state?: { data?: { entity?: SpotifyEntity } } } } }).props?.pageProps?.state?.data?.entity;
-  if (!entity) throw new LinkError("Spotify didn't share this one. Make sure the playlist is public.");
+  const page = json ? (JSON.parse(json) as { props?: { pageProps?: { status?: number; state?: { data?: { entity?: SpotifyEntity } } } } }).props?.pageProps : undefined;
+  const entity = page?.state?.data?.entity;
+  if (!entity) {
+    // it says "Page not found" for a private playlist and for one that's gone alike
+    if (page?.status === 404 && kind === "playlist") throw new LinkError(`Spotify only shows this playlist to its owner: it's private, or it was deleted. In Spotify, open it, press ··· and choose Make public, then paste the link again. ${COPY_INSTEAD}`);
+    throw new LinkError(page?.status === 404 ? "Spotify doesn't have that one anymore. Check that the link is copied whole." : "Spotify didn't answer as it should. Try again in a minute.");
+  }
   const name = entity.name ?? entity.title ?? "Spotify playlist";
+  if (kind === "playlist" && !entity.trackList?.length) {
+    // Your Top Songs, Discover Weekly, a Daily Mix: made for one person, and empty for everyone else
+    if (SPOTIFYS_OWN.test(entity.uri ?? "")) throw new LinkError(`Spotify makes “${name}” for one listener, and its link shows no songs to anyone else. In Spotify, add its songs to a new playlist and paste that one's link. ${COPY_INSTEAD}`);
+    throw new LinkError(`“${name}” has no songs in it yet.`);
+  }
 
   if (kind === "track") {
     const artists = (entity.artists ?? []).map((a) => a.name?.trim() ?? "").filter(Boolean);
@@ -141,13 +153,59 @@ export function spotifyFromEmbed(html: string, kind: "playlist" | "album" | "tra
     }));
   const note =
     kind === "playlist" && tracks.length >= SPOTIFY_EMBED_LIMIT
-      ? "Spotify only shares the first 100 songs of a playlist without signing in. For the whole thing, import your Spotify data export or an Exportify CSV."
+      ? "Spotify only shares the first 100 songs of a playlist this way. For the whole thing, open it in the Spotify app, press Ctrl+A and Ctrl+C, and paste that on the Import page. Your Spotify data export and an Exportify CSV work too."
       : undefined;
   return { name, tracks, note };
 }
 
 export async function readSpotify(link: Extract<ParsedLink, { service: "spotify" }>): Promise<LinkContents> {
   return spotifyFromEmbed(await fetchPage(`https://open.spotify.com/embed/${link.kind}/${link.id}`), link.kind);
+}
+
+// ---- songs copied out of Spotify: its computer app gives a link for each ----
+
+/** more than this at once would keep Spotify's pages busy for minutes */
+export const MOST_COPIED = 1000;
+/** how many songs' pages are asked for at the same time */
+const AT_ONCE = 4;
+
+/**
+ * The songs in a paste that holds a link for each, in order and each once. That's how a playlist nobody else may see, one that
+ * Spotify made, or one of more than a hundred songs comes over whole, for anyone. A single link isn't a list.
+ */
+export function copiedSongs(raw: string): string[] {
+  const ids = [...raw.matchAll(/(?:open\.spotify\.com\/(?:[\w-]+\/)?track\/|spotify:track:)([A-Za-z0-9]{22})/g)].map((m) => m[1]);
+  return ids.length > 1 ? [...new Set(ids)] : [];
+}
+
+export async function readCopiedSongs(ids: string[], read: (url: string) => Promise<string> = fetchPage, rest = 1500): Promise<LinkContents> {
+  const wanted = ids.slice(0, MOST_COPIED);
+  const found = new Array<SourceTrack | undefined>(wanted.length);
+  let next = 0;
+  let refused: unknown;
+  await Promise.all(
+    Array.from({ length: AT_ONCE }, async () => {
+      while (next < wanted.length) {
+        const at = next++;
+        const page = `https://open.spotify.com/embed/track/${wanted[at]}`;
+        try {
+          // one that doesn't come gets a second go
+          const html = await read(page).catch(() => new Promise((r) => setTimeout(r, rest)).then(() => read(page)));
+          found[at] = spotifyFromEmbed(html, "track").tracks[0];
+        } catch (error) {
+          refused = error;
+        }
+      }
+    }),
+  );
+  const tracks = found.filter((t): t is SourceTrack => t !== undefined);
+  if (tracks.length === 0) throw refused instanceof LinkError ? refused : new LinkError("Couldn't read those songs. Check your connection and try again.");
+  const missed = wanted.length - tracks.length;
+  const notes = [
+    missed > 0 && `${missed} of the ${wanted.length} songs couldn't be read.`,
+    ids.length > wanted.length && `Only the first ${MOST_COPIED} songs were taken. Paste the rest separately.`,
+  ].filter(Boolean);
+  return { name: "Songs from Spotify", tracks, note: notes.join(" ") || undefined };
 }
 
 // ---- Apple Music: the web page carries the tracklist as JSON ----

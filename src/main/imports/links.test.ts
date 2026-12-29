@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appleFromPage, expandShortLink, findLink, parseLink, spotifyFromEmbed } from "./links";
+import { appleFromPage, copiedSongs, expandShortLink, findLink, parseLink, readCopiedSongs, spotifyFromEmbed } from "./links";
 
 describe("parseLink", () => {
   it("understands Spotify links and URIs", () => {
@@ -59,6 +59,43 @@ describe("page readers", () => {
     expect(contents.name).toBe("Big playlist");
     expect(contents.tracks[0]).toEqual({ title: "Song 0", artists: ["Daft Punk", "Pharrell Williams"], album: undefined, durationMs: 200000, externalId: "spotify:track:0" });
     expect(contents.note).toContain("first 100 songs");
+  });
+
+  it("says why a Spotify playlist shows nothing, and what to do", () => {
+    const page = (pageProps: unknown) => `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps } })}</script>`;
+    // what Spotify answered on 2026-12-29 for private and deleted playlists, and for someone's Your Top Songs
+    expect(() => spotifyFromEmbed(page({ status: 404, title: "Page not found" }), "playlist")).toThrow(/private.*Make public.*Ctrl\+C/);
+    const own = (entity: object) => page({ state: { data: { entity } } });
+    expect(() => spotifyFromEmbed(own({ name: "Your Top Songs 2026", uri: "spotify:playlist:37i9dQZEVXgvuLLK4005a0", trackList: [] }), "playlist")).toThrow(/“Your Top Songs 2026” for one listener.*new playlist/);
+    expect(() => spotifyFromEmbed(own({ name: "New", uri: "spotify:playlist:3cEYpjA9oz9GiPac4AsH4n", trackList: [] }), "playlist")).toThrow("“New” has no songs in it yet.");
+    expect(() => spotifyFromEmbed(page({ status: 404 }), "album")).toThrow(/doesn't have that one/);
+    expect(() => spotifyFromEmbed("<html></html>", "playlist")).toThrow(/Try again/);
+  });
+
+  it("takes songs copied out of the Spotify app, a link for each", async () => {
+    const [a, b, c] = ["4rzfv0JLZfVhOhbSQ8o5jZ", "0VjIjW4GlUZAMYd2vXMi3b", "4cOdK2wGLETKBW3PvgPWqT"];
+    const lines = `https://open.spotify.com/track/${a}\nhttps://open.spotify.com/track/${b}?si=1\r\nspotify:track:${c}\nhttps://open.spotify.com/intl-de/track/${a}`;
+    expect(copiedSongs(lines)).toEqual([a, b, c]);
+    // a field of one line drops the line ends
+    expect(copiedSongs(lines.replace(/\s+/g, ""))).toEqual([a, b, c]);
+    expect(copiedSongs(`https://open.spotify.com/track/${a}`)).toEqual([]);
+    expect(copiedSongs("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")).toEqual([]);
+
+    const song = (name: string) => `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { state: { data: { entity: { name, artists: [{ name: "X" }] } } } } } })}</script>`;
+    let first = true;
+    const read = async (url: string) => {
+      // the second song's page fails once, the third's isn't there
+      if (url.endsWith(b) && first) {
+        first = false;
+        throw new Error("cut off");
+      }
+      if (url.endsWith(c)) return "<html></html>";
+      return song(url.slice(-22));
+    };
+    const contents = await readCopiedSongs([a, b, c], read, 0);
+    expect(contents.tracks.map((t) => t.title)).toEqual([a, b]);
+    expect(contents).toMatchObject({ name: "Songs from Spotify", note: "1 of the 3 songs couldn't be read." });
+    await expect(readCopiedSongs([a, b], async () => Promise.reject(new Error("offline")), 0)).rejects.toThrow(/connection/);
   });
 
   it("reads a Spotify song page, which lists its artists separately", () => {

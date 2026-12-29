@@ -28,6 +28,8 @@ function LinkCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const service = guessService(url);
+  /** songs copied out of Spotify: a link for each */
+  const songs = url.match(/spotify(?:\.com\/(?:[\w-]+\/)?track\/|:track:)/g)?.length ?? 0;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -82,9 +84,11 @@ function LinkCard() {
         className="mt-4 inline-flex items-center justify-center gap-2 self-start glass-control pressable rounded-full px-5 py-2.5 text-[13.5px] font-semibold text-ink hover:brightness-125 transition-transform active:scale-95 disabled:opacity-40"
       >
         {busy ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
-        {busy ? "Reading the playlist…" : "Import"}
+        {busy ? (songs > 1 ? `Reading ${songs} songs…` : "Reading the playlist…") : "Import"}
       </button>
-      <p className="mt-auto pt-4 text-[12px] leading-relaxed text-ink-3">Spotify shares up to 100 songs of a playlist without signing in. For more, use your data export below.</p>
+      <p className="mt-auto pt-4 text-[12px] leading-relaxed text-ink-3">
+        A Spotify playlist has to be public, and shares its first 100 songs this way. For a private or longer one, open it in the Spotify app on this computer, press Ctrl+A and Ctrl+C, and paste here.
+      </p>
     </form>
   );
 }

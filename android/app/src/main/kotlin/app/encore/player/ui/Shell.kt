@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -95,8 +96,10 @@ import app.encore.player.ui.screens.MoodsScreen
 import app.encore.player.ui.screens.PlaylistScreen
 import app.encore.player.ui.screens.RadioScreen
 import app.encore.player.ui.screens.RecentScreen
+import app.encore.player.ui.screens.ReleasesScreen
 import app.encore.player.ui.screens.ReviewScreen
 import app.encore.player.ui.screens.SearchScreen
+import app.encore.player.ui.screens.SettingsPartScreen
 import app.encore.player.ui.screens.SettingsScreen
 import app.encore.player.ui.theme.Vyse
 import app.encore.player.ui.theme.VyseColors
@@ -109,7 +112,7 @@ import kotlin.math.roundToInt
 
 /** [openPlayer] counts requests to open the full player, such as a tap on the notification */
 @Composable
-fun VyseRoot(graph: AppGraph, lake: Lake, openPlayer: State<Int>, plain: Boolean, onLook: (VyseColors) -> Unit) {
+fun VyseRoot(graph: AppGraph, lake: Lake, openPlayer: State<Int>, /** a page to open, from a notification */ opened: MutableState<Route?>, plain: Boolean, onLook: (VyseColors) -> Unit) {
     val theme by graph.settings.theme.collectAsState()
     val accent by graph.settings.accent.collectAsState()
     val dark = when (theme) {
@@ -120,7 +123,7 @@ fun VyseRoot(graph: AppGraph, lake: Lake, openPlayer: State<Int>, plain: Boolean
     VyseTheme(dark, accent) {
         val colors = Vyse.colors
         LaunchedEffect(colors) { onLook(colors) }
-        Shell(graph, lake, openPlayer, plain)
+        Shell(graph, lake, openPlayer, opened, plain)
     }
 }
 
@@ -137,6 +140,8 @@ private fun Screen(entry: Entry) {
         Route.Radio -> RadioScreen()
         Route.Audius -> AudiusScreen()
         Route.Accounts -> AccountsScreen()
+        Route.Releases -> ReleasesScreen()
+        is Route.Part -> SettingsPartScreen(route.part)
         Route.Imports -> ImportScreen()
         is Route.Review -> ReviewScreen(route.id)
         is Route.Mine -> MineScreen(route.id)
@@ -151,7 +156,7 @@ private fun Screen(entry: Entry) {
 }
 
 @Composable
-private fun Shell(graph: AppGraph, lake: Lake, openPlayer: State<Int>, plain: Boolean) {
+private fun Shell(graph: AppGraph, lake: Lake, openPlayer: State<Int>, opened: MutableState<Route?>, plain: Boolean) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
     val density = LocalDensity.current.density
@@ -214,6 +219,13 @@ private fun Shell(graph: AppGraph, lake: Lake, openPlayer: State<Int>, plain: Bo
             graph.playback.awaitRestored()
             if (graph.playback.queue.value.current != null) player.show()
         }
+    }
+
+    LaunchedEffect(opened.value) {
+        val route = opened.value ?: return@LaunchedEffect
+        opened.value = null
+        liquid.finishOpening()
+        ui.open(route)
     }
 
     // back: a page slides away with the gesture; on a tab's first page, back goes Home first

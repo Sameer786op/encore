@@ -5,7 +5,7 @@ import type { ListeningHistory } from "../history/history";
 import { songKey } from "../matching/text";
 import { readExport } from "./exports/analyze";
 import type { ParsedExport } from "./exports/types";
-import { expandShortLink, findLink, LinkError, parseLink, readApple, readSpotify, type LinkContents, type ParsedLink } from "./links";
+import { copiedSongs, expandShortLink, findLink, LinkError, parseLink, readApple, readCopiedSongs, readSpotify, type LinkContents, type ParsedLink } from "./links";
 import type { ImportManager } from "./manager";
 
 export interface YouTubeReader {
@@ -37,12 +37,16 @@ export class ImportService {
   ) {}
 
   async fromLink(pasted: string): Promise<ImportJob> {
-    const link = parseLink(await expandShortLink(findLink(pasted)));
-    if (!link) throw new LinkError("Paste a link to a Spotify, Apple Music or YouTube playlist or album.");
+    const songs = copiedSongs(pasted);
+    const link = songs.length > 0 ? null : parseLink(await expandShortLink(findLink(pasted)));
+    if (!link && songs.length === 0) throw new LinkError("Paste a link to a Spotify, Apple Music or YouTube playlist or album.");
 
     let contents: LinkContents;
     let origin: ImportOrigin;
-    if (link.service === "spotify") {
+    if (!link) {
+      origin = "spotify";
+      contents = await readCopiedSongs(songs);
+    } else if (link.service === "spotify") {
       origin = "spotify";
       contents = await readSpotify(link);
     } else if (link.service === "apple") {

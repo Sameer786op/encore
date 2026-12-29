@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +64,7 @@ import app.encore.player.core.ImportOrigin
 import app.encore.player.core.ImportStatus
 import app.encore.player.core.ImportTab
 import app.encore.player.core.LinkException
+import app.encore.player.core.copiedSongs
 import app.encore.player.core.MatchStatus
 import app.encore.player.core.UnrecognizedExport
 import app.encore.player.core.plural
@@ -76,6 +78,7 @@ import app.encore.player.ui.Icons
 import app.encore.player.ui.LocalAppUi
 import app.encore.player.ui.LocalChrome
 import app.encore.player.ui.MenuItem
+import app.encore.player.ui.Note
 import app.encore.player.ui.Message
 import app.encore.player.ui.Page
 import app.encore.player.ui.PillButton
@@ -182,12 +185,16 @@ private fun LinkCard() {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val clipboard = LocalClipboard.current
-    var link by rememberSaveable { mutableStateOf("") }
+    // a long paste is too much for Android to keep along with the screen
+    var link by rememberSaveable(stateSaver = Saver({ it.take(4000) }, { it })) { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
+    /** how many songs copied out of Spotify are being read */
+    var songs by remember { mutableStateOf(0) }
     fun go(text: String) {
         if (text.isBlank() || busy) return
         focus.clearFocus()
         problem = null
+        songs = copiedSongs(text).size
         scope.launch {
             try {
                 val id = imports.importLink(text)
@@ -228,7 +235,7 @@ private fun LinkCard() {
                         val data = clipboard.getClipEntry()?.clipData
                         val text = data?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
                         if (text.isEmpty()) problem = "There’s no link to paste. Copy one from the other app first." else {
-                            link = text.take(2000)
+                            link = text.take(LONGEST_PASTE)
                             go(link)
                         }
                     }
@@ -237,9 +244,12 @@ private fun LinkCard() {
             }
         }
         if (problem != null) Problem(problem)
-        Txt("Spotify shares up to 100 songs of a playlist this way. For more, use your data export.", Vyse.type.caption, color = colors.ink3)
+        Note(if (busy && songs > 1) "Reading $songs songs…" else "A Spotify playlist has to be public, and shares its first 100 songs this way. For more, use your data export.")
     }
 }
+
+/** about as much as a thousand songs' links take */
+private const val LONGEST_PASTE = 100_000
 
 // ---- open an export ----
 

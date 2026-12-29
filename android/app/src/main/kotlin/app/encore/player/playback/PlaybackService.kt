@@ -64,13 +64,17 @@ class PlaybackService : MediaSessionService() {
         graph.playback.attach(exo)
         graph.playback.onOfficial = player::refresh
         lifecycleScope.launch { graph.sound.speed.collect { exo.playbackParameters = it } }
+        lifecycleScope.launch { graph.settings.pauseOnUnplug.flow.collect { exo.setHandleAudioBecomingNoisy(it) } }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // swiping the app away keeps the music going; with nothing playing the service goes too
-        if (!isPlaybackOngoing) pauseAllPlayersAndStopSelf()
+        // swiping the app away keeps the music going, unless that's not wanted; with nothing playing the service goes too
+        val graph = (application as VyseApp).graph
+        if (isPlaybackOngoing && graph.settings.keepPlaying.value) return
+        graph.playback.leave()
+        pauseAllPlayersAndStopSelf()
     }
 
     override fun onDestroy() {

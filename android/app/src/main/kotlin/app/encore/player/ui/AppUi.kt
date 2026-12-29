@@ -4,8 +4,12 @@ import java.time.format.DateTimeFormatter
 import java.time.LocalDate
 import app.encore.player.core.MadePlaylist
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -14,7 +18,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -28,6 +31,8 @@ import app.encore.player.core.AlbumSummary
 import app.encore.player.core.ArtistSummary
 import app.encore.player.core.ParsedExport
 import app.encore.player.core.MonthListening
+import app.encore.player.core.CONTACT_EMAIL
+import app.encore.player.core.FeedbackKind
 import app.encore.player.core.PlayContext
 import app.encore.player.core.Playlist
 import app.encore.player.core.Station
@@ -41,6 +46,7 @@ import app.encore.player.playback.Notice
 import app.encore.player.ui.liquid.Liquid
 import app.encore.player.ui.nav.Navigator
 import app.encore.player.ui.nav.Route
+import app.encore.player.ui.nav.SettingsPart
 import app.encore.player.ui.nav.Tab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -272,8 +278,36 @@ class AppUi(
     var officialDragAtHome by mutableStateOf<OfficialDrag?>(null)
     var officialDragInPlayer by mutableStateOf<OfficialDrag?>(null)
 
-    /** counts requests to show, in Settings, where songs come from */
-    var showSources by mutableIntStateOf(0)
+    /** feedback being written, kept while they look round the rest of the app */
+    var feedbackKind by mutableStateOf(FeedbackKind.Problem)
+    var feedback by mutableStateOf("")
+
+    /** Android's own question about notifications has been put to them since the app opened */
+    var askedToNotify = false
+
+    /** opens a part of Settings; going back from it comes to the list of parts */
+    fun openSettings(part: SettingsPart) {
+        goTo(Tab.Settings)
+        open(Route.Part(part))
+    }
+
+    /** opens the person's own email app on a new email to whoever makes the app; they send it themselves. Answers whether there was one */
+    fun writeEmail(from: Context, subject: String, body: String = ""): Boolean {
+        val address = "mailto:$CONTACT_EMAIL?subject=${Uri.encode(subject)}" + if (body.isEmpty()) "" else "&body=${Uri.encode(body)}"
+        return try {
+            from.startActivity(Intent(Intent.ACTION_SENDTO, address.toUri()))
+            true
+        } catch (e: ActivityNotFoundException) {
+            toast("There’s no email app on this phone. Copy it, and write to $CONTACT_EMAIL", error = true)
+            false
+        }
+    }
+
+    fun copy(text: String, what: String) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Vyse Music", text))
+        // from Android 13 on the phone says so itself
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) toast("Copied $what", icon = Icons.Check)
+    }
 
     private val localNotices = MutableSharedFlow<Notice>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val notices: Flow<Notice> = merge(graph.playback.notices, localNotices.asSharedFlow())

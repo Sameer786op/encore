@@ -13,11 +13,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import app.encore.player.Settings
+import app.encore.player.core.FadeAhead
 import app.encore.player.core.PlayContext
 import app.encore.player.core.PlaylistStep
 import app.encore.player.core.QueueItem
 import app.encore.player.core.QueueState
 import app.encore.player.core.RepeatMode
+import app.encore.player.core.SILENCE_DB
 import app.encore.player.core.StationNow
 import app.encore.player.core.Track
 import app.encore.player.core.TrackSource
@@ -26,7 +28,9 @@ import app.encore.player.core.addToQueue
 import app.encore.player.core.asHeard
 import app.encore.player.core.clearUpcoming
 import app.encore.player.core.cycleRepeat
+import app.encore.player.core.fadeBetween
 import app.encore.player.core.loadQueue
+import app.encore.player.core.mayTouch
 import app.encore.player.core.nextIndex
 import app.encore.player.core.planPlaylistSync
 import app.encore.player.core.playNext
@@ -94,6 +98,7 @@ class Playback(
     private val stations: Stations,
     /** finds a song's audio ahead of its being played */
     private val files: LocalFiles,
+    private val sound: Sound,
     /** whether a connected YouTube Music account has Premium */
     private val hasPremium: () -> Boolean,
     private val lookUp: suspend (Track) -> Unit,
@@ -156,6 +161,7 @@ class Playback(
             restored.complete(Unit)
         }
         scope.launch { connectivity.online.drop(1).collect { refreshStatus() } }
+        scope.launch { settings.transitions.flow.drop(1).collect { planFade() } }
         // another quality is for the songs after this one: a playing song never changes under itself
         scope.launch { settings.youtubeQuality.drop(1).collect { freshen { it != _queue.value.index } } }
         // the notification says which song a station is playing
@@ -273,6 +279,26 @@ class Playback(
 
     suspend fun awaitRestored() = restored.await()
 
+    /** music was on when the app closed, or was swiped away: it carries on when the app is opened */
+    private var carriesOn = settings.wasPlaying.value
+    private var leaving = false
+
+    fun carryOn() {
+        val on = carriesOn && settings.continueOnOpen.value
+        carriesOn = false
+        leaving = false
+        if (on) scope.launch {
+            restored.await()
+            if (!_status.value.wantsToPlay) start()
+        }
+    }
+
+    /** the app is swiped away: pausing for that isn't the person's own doing */
+    fun leave() {
+        carriesOn = _status.value.wantsToPlay
+        leaving = true
+    }
+
     /** the queue as the system wants it to carry on after the app was closed */
     fun resumption(): MediaSession.MediaItemsWithStartPosition? {
         val state = _queue.value
@@ -354,8 +380,12 @@ class Playback(
     fun positionMs(): Long {
         if (onYouTube) return official.positionMs
         val exo = player ?: return restingPositionMs
-        return if (exo.mediaItemCount > 0) exo.currentPosition else restingPositionMs
+        if (exo.mediaItemCount == 0) return restingPositionMs
+        if (!sound.hurrying) lastPositionMs = exo.currentPosition
+        return lastPositionMs
     }
+
+    private var lastPositionMs = 0L
 
     fun bufferedPositionMs(): Long = player?.takeIf { it.mediaItemCount > 0 }?.bufferedPosition ?: 0
 
@@ -490,6 +520,8 @@ class Playback(
     }
 
     private fun start() {
+        carriesOn = false
+        leaving = false
         if (onYouTube) return official.resume()
         val exo = player
         if (exo == null) {
@@ -705,7 +737,58 @@ class Playback(
         }
     }
 
+    /** tells the sound whether this song fades into the next, and whether the next one is there yet */
+    private fun planFade() {
+        val exo = player
+        val song = _queue.value.current?.track
+        val next = nextToFollow()
+        sound.fade = if (exo == null || song == null || next == null) null else {
+            val transitions = settings.transitions.value
+            val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: song.durationMs
+            val seconds = transitions.fadeBetween(song, next, duration)
+            val ahead = exo.totalBufferedDuration - (duration - exo.currentPosition)
+            if (seconds <= 0) null else FadeAhead(song.sourceId, seconds, transitions.smart, ready = ahead >= READY_MS)
+        }
+    }
+
+    /** the other song that comes after this one by itself, when there is one */
+    private fun nextToFollow(): Track? {
+        val state = _queue.value
+        if (onYouTube) return null
+        return nextIndex(state, auto = true)?.takeIf { it != state.index }?.let { state.items[it].track }
+    }
+
+    /** since when, in the song, there's been nothing to hear; below 0 while there is */
+    private var quietSince = -1L
+
+    /** without a crossfade, smart transitions go on once a song's end has been silent for two seconds; answers whether it's watching for that */
+    private fun watchForSilence(exo: ExoPlayer, song: Track, duration: Long): Boolean {
+        val transitions = settings.transitions.value
+        val position = exo.currentPosition
+        val remaining = duration - position
+        if (!transitions.smart || transitions.seconds > 0 || !exo.isPlaying || duration <= 0 || remaining !in 1_000..OUTRO_MS) {
+            quietSince = -1
+            return false
+        }
+        val next = nextToFollow()
+        if (next == null || !transitions.mayTouch(song, next)) return false
+        val db = sound.loudnessNow(song, position)
+        if (db == null || db >= SILENCE_DB) quietSince = -1
+        else if (quietSince < 0 || quietSince > position) quietSince = position
+        else if (position - quietSince >= SILENT_MS) {
+            quietSince = -1
+            nextIndex(_queue.value, auto = true)?.let { goTo(it, play = true) }
+        }
+        return true
+    }
+
     private fun refreshStatus() {
+        showStatus()
+        planFade()
+        if (!leaving && player != null) settings.wasPlaying.set(_status.value.wantsToPlay)
+    }
+
+    private fun showStatus() {
         val exo = player
         val current = _queue.value.current
         val fallbackDuration = current?.track?.durationMs ?: 0
@@ -739,8 +822,8 @@ class Playback(
         if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
-                tick()
-                delay(1_000)
+                // the end of a song is listened to closely
+                delay(if (tick()) 100 else 1_000)
             }
         }
     }
@@ -750,17 +833,19 @@ class Playback(
         ticker = null
     }
 
-    private fun tick() {
-        val exo = player ?: return
+    /** answers whether to look again soon */
+    private fun tick(): Boolean {
+        val exo = player ?: return false
         val state = _queue.value
-        val current = state.current ?: return
+        val current = state.current ?: return false
+        planFade()
         if (onYouTube) {
             hear(current.uid, official.playing)
             if (System.currentTimeMillis() - lastSave >= SAVE_EVERY_MS) saveNow()
-            return
+            return false
         }
         hear(exo.currentMediaItem?.mediaId, exo.isPlaying)
-        if (current.track.isLive) return
+        if (current.track.isLive) return false
         val duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: current.track.durationMs
         if (current.track.durationMs <= 0 && duration > 0) {
             library.learned(current.track.id, duration)
@@ -769,11 +854,12 @@ class Playback(
         // in real time: a sped-up song reaches its end sooner
         val remaining = ((duration - exo.currentPosition) / exo.playbackParameters.speed).toLong()
         // the queue is about to run out: find similar songs early so the next one is ready in time
-        if (settings.autoplay.value && nextIndex(state, auto = true) == null && remaining in 1..PRELOAD_MS && radioAskedFor != current.uid) {
+        if (settings.autoplay.value && nextIndex(state, auto = true) == null && remaining in 1..PRELOAD_MS + settings.transitions.value.seconds * 3_000L && radioAskedFor != current.uid) {
             radioAskedFor = current.uid
             extendWithRadio()
         }
         if (System.currentTimeMillis() - lastSave >= SAVE_EVERY_MS) saveNow()
+        return watchForSilence(exo, current.track, duration)
     }
 
     private fun scheduleSave() {
@@ -797,6 +883,11 @@ class Playback(
         /** how long before the end to look for similar songs, as on the desktop */
         const val PRELOAD_MS = 30_000L
         const val SAVE_EVERY_MS = 5_000L
+        /** this much of the next song has to be there for a crossfade into it */
+        const val READY_MS = 2_000L
+        /** only the end of a song is watched for silence */
+        const val OUTRO_MS = 25_000L
+        const val SILENT_MS = 2_000L
     }
 }
 

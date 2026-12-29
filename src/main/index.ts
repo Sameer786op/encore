@@ -803,7 +803,7 @@ function registerIpc(): void {
   handle(IPC.accountsSpotifyApp, () => spotifyApp());
   handle(IPC.accountsSetSpotifyApp, (clientId: unknown) => setSpotifyApp(clientId));
 
-  handle(IPC.importFromLink, (url: unknown) => importService.fromLink(stringArg(url, "link").slice(0, 2000)));
+  handle(IPC.importFromLink, (url: unknown) => importService.fromLink(stringArg(url, "link").slice(0, 200_000)));
   handle(IPC.importPickFile, async () => {
     if (!mainWindow) return null;
     const result = await dialog.showOpenDialog(mainWindow, {

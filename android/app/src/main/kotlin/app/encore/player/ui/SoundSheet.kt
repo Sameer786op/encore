@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -109,8 +110,6 @@ fun signedDb(db: Double): String = (if (db > 0) "+" else if (db < 0) "−" else 
 @Composable
 fun SoundSheet() {
     val ui = LocalAppUi.current
-    val sound = ui.graph.sound
-    val settings by sound.settings.collectAsState()
     val queue by ui.playback.queue.collectAsState()
     val status by ui.playback.status.collectAsState()
     val track = queue.current?.track
@@ -126,18 +125,33 @@ fun SoundSheet() {
             )
         }
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item(key = "pure") { PureCard(settings, sound::change) }
-            item(key = "space") { SpaceCard(settings, status.playing, sound::change) }
-            item(key = "edits") { StepsAside(settings.pure) { EditsCard(settings, sound::change) } }
-            item(key = "eq") { StepsAside(settings.pure) { EqualizerCard(settings.eq) { next -> sound.change { it.copy(eq = next(it.eq)) } } } }
-            item(key = "karaoke") { KaraokeCard() }
-            item(key = "level") {
-                StepsAside(settings.pure) {
-                    val moved = if (settings.levelling && track != null && quality != null && !official) signedDb(sound.levelDb(track)) else null
-                    TitledCard("Volume levelling", Icons.Volume, moved, end = { Switch(settings.levelling, { on -> sound.change { it.copy(levelling = on) } }, "Volume levelling") }) {
-                        Note(if (settings.levelling) "Every song plays at about the same loudness. The number is how far this one moves." else "Songs play as loud as they were made.")
-                    }
-                }
+            items(SoundCard.entries, key = { it.name }) { SoundCard(it) }
+        }
+    }
+}
+
+/** the cards of the Sound sheet, which Settings shows on a page of their own */
+enum class SoundCard { Pure, Space, Edits, Equalizer, Karaoke, Levelling }
+
+@Composable
+fun SoundCard(card: SoundCard) {
+    val ui = LocalAppUi.current
+    val sound = ui.graph.sound
+    val settings by sound.settings.collectAsState()
+    val status by ui.playback.status.collectAsState()
+    when (card) {
+        SoundCard.Pure -> PureCard(settings, sound::change)
+        SoundCard.Space -> SpaceCard(settings, status.playing, sound::change)
+        SoundCard.Edits -> StepsAside(settings.pure) { EditsCard(settings, sound::change) }
+        SoundCard.Equalizer -> StepsAside(settings.pure) { EqualizerCard(settings.eq) { next -> sound.change { it.copy(eq = next(it.eq)) } } }
+        SoundCard.Karaoke -> KaraokeCard()
+        SoundCard.Levelling -> StepsAside(settings.pure) {
+            val queue by ui.playback.queue.collectAsState()
+            val track = queue.current?.track
+            val known = track?.let { rememberQuality(it, status) } != null && !rememberOfficial()
+            val moved = if (settings.levelling && track != null && known) signedDb(sound.levelDb(track)) else null
+            TitledCard("Volume levelling", Icons.Volume, moved, end = { Switch(settings.levelling, { on -> sound.change { it.copy(levelling = on) } }, "Volume levelling") }) {
+                Note(if (settings.levelling) "Every song plays at about the same loudness. The number is how far this one moves." else "Songs play as loud as they were made.")
             }
         }
     }
@@ -256,11 +270,11 @@ private fun EditsCard(settings: SoundSettings, change: ((SoundSettings) -> Sound
 }
 
 @Composable
-private fun SliderRow(title: String, value: Double, range: ClosedFloatingPointRange<Double>, step: Double, low: String, high: String, readout: String, onChange: (Double) -> Unit) {
+internal fun SliderRow(title: String, value: Double, range: ClosedFloatingPointRange<Double>, step: Double, low: String, high: String, readout: String, /** a setting of its own, with a name like the others */ strong: Boolean = false, onChange: (Double) -> Unit) {
     val colors = Vyse.colors
     Column {
         Row {
-            Txt(title, Vyse.type.callout, Modifier.weight(1f), color = colors.ink2)
+            if (strong) Txt(title, Vyse.type.bodyStrong, Modifier.weight(1f)) else Txt(title, Vyse.type.callout, Modifier.weight(1f), color = colors.ink2)
             Txt(readout, Vyse.type.callout, color = colors.ink)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

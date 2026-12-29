@@ -4,6 +4,7 @@ import android.os.Build
 import android.view.RoundedCorner
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.encore.player.core.KaraokeVoice
 import app.encore.player.core.PlayContext
 import app.encore.player.core.RepeatMode
 import app.encore.player.core.Track
@@ -367,6 +369,15 @@ private fun Inside(track: Track, status: PlayerStatus, look: CoverLook, visible:
                 Controls(track, status, pager, visible, at, Modifier.align(Alignment.BottomCenter))
             }
             TopBar(track, queue.context, pager, official == OfficialShape.Cover, Modifier.pullsDown().padding(top = at.top))
+        }
+        val edge by ui.settings.edgeLight.flow.collectAsState()
+        val voice by ui.graph.sound.karaoke.collectAsState()
+        val lit = edge.on && visible && (reading || voice != KaraokeVoice.Full)
+        AnimatedVisibility(lit, Modifier.fillMaxSize().graphicsLayer {
+            translationY = sheet.pull
+            alpha = (sheet.expand * 2.4f - 1.4f).coerceIn(0f, 1f)
+        }, enter = fadeIn(tween(450)), exit = fadeOut(tween(450))) {
+            EdgeLight(edge, remember(look) { look.colours() }, { ui.graph.heardBass() }, status.playing, screenCorner(), Modifier.fillMaxSize())
         }
     }
 }

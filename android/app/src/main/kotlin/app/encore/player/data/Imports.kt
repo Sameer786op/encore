@@ -12,6 +12,12 @@ import app.encore.player.core.ImportOrigin
 import app.encore.player.core.ImportStatus
 import app.encore.player.core.LinkContents
 import app.encore.player.core.LinkException
+import app.encore.player.core.MOST_COPIED
+import app.encore.player.core.SourceTrack
+import app.encore.player.core.SpotifyKind
+import app.encore.player.core.copiedSongs
+import app.encore.player.core.songsFromCopies
+import app.encore.player.core.spotifyFromEmbed
 import app.encore.player.core.MatchCandidate
 import app.encore.player.core.ParsedExport
 import app.encore.player.core.ParsedLink
@@ -125,6 +131,11 @@ class Imports(context: Context, private val http: OkHttpClient, private val cata
     /** reads a shared link and starts matching its songs; the new import's id, or a [LinkException] to show */
     suspend fun importLink(raw: String): String = reading {
         ready.await()
+        val songs = copiedSongs(raw)
+        if (songs.isNotEmpty()) {
+            val contents = copied(songs)
+            return@reading start(ImportJob.of(contents.name, ImportOrigin.Spotify, ImportDestination(contents.name), contents.tracks, contents.note, System.currentTimeMillis()))
+        }
         var link = findLink(raw)
         if (parseLink(link) == null && isShortLink(link)) link = fullLinkIn(page(link))
         val parsed = parseLink(link) ?: throw LinkException("Paste a link to a Spotify, Apple Music or YouTube playlist or album.")
@@ -141,6 +152,39 @@ class Imports(context: Context, private val http: OkHttpClient, private val cata
         }
         val origin = if (youtube) ImportOrigin.YouTube else if (parsed is ParsedLink.Spotify) ImportOrigin.Spotify else ImportOrigin.Apple
         start(ImportJob.of(contents.name, origin, ImportDestination(contents.name), contents.tracks, contents.note, System.currentTimeMillis()))
+    }
+
+    /** the songs of a pasted list, a page for each, a few at a time */
+    private suspend fun copied(ids: List<String>): LinkContents {
+        val wanted = ids.take(MOST_COPIED)
+        val found = arrayOfNulls<SourceTrack>(wanted.size)
+        val left = ArrayDeque(wanted.indices.toList())
+        var refused: LinkException? = null
+        coroutineScope {
+            repeat(PAGES_AT_ONCE) {
+                launch {
+                    while (true) {
+                        val at = left.removeFirstOrNull() ?: break
+                        val address = pageAddress(ParsedLink.Spotify(SpotifyKind.Track, wanted[at]))!!
+                        suspend fun read() = page(address).let { withContext(Dispatchers.Default) { spotifyFromEmbed(it, SpotifyKind.Track) } }.tracks.firstOrNull()
+                        found[at] = try {
+                            read()
+                        } catch (e: LinkException) {
+                            // one that doesn't come gets a second go
+                            delay(1500)
+                            try {
+                                read()
+                            } catch (e: LinkException) {
+                                refused = e
+                                null
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (found.all { it == null }) throw refused ?: LinkException("Couldn’t read those songs. Check your connection and try again.")
+        return songsFromCopies(found.toList(), ids.size)
     }
 
     private suspend fun youTubeContents(link: ParsedLink.YouTube): LinkContents {
@@ -321,6 +365,7 @@ class Imports(context: Context, private val http: OkHttpClient, private val cata
     private companion object {
         const val TAG = "VyseImports"
         const val AT_ONCE = 3
+        const val PAGES_AT_ONCE = 4
         const val REFUSED_MS = 60 * 60_000L
         const val PAUSE_MS = 120L
     }
