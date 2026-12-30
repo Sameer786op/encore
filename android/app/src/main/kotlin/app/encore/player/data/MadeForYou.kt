@@ -193,7 +193,8 @@ class MadeForYou(
 
         val songs = look(taste.take(MOOD_SONGS), budget, share = 0.6)
         val groups = withContext(Dispatchers.Default) { groupByMood(songs).take(PLAYLISTS) }
-        val heard = taste.mapTo(HashSet()) { it.key }
+        // by name and by id: a radio opens with the song it was asked for, sometimes under a longer name
+        val heard = taste.mapTo(HashSet()) { it.key }.apply { songs.mapTo(this) { it.track.id } }
         val used = HashSet<String>()
         val spare = mutableListOf<Track>()
         val made = mutableListOf<MadePlaylist>()

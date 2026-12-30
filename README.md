@@ -16,7 +16,7 @@ Vyse Music keeps itself up to date: it checks every time you open it and every h
 
 ### On an Android phone
 
-**[Download Vyse Music for Android](https://github.com/Sameer786op/encore/releases/download/v1.0.1/Vyse-Music-1.0.1.apk)** on the phone (Android 8 or newer) and open the file. Android asks once whether your browser may install apps: allow it and go back. Play Protect may add that it doesn't know the app, because it isn't in the Play Store.
+**[Download Vyse Music for Android](https://github.com/Sameer786op/encore/releases/download/v1.0.2/Vyse-Music-1.0.2.apk)** on the phone (Android 8 or newer) and open the file. Android asks once whether your browser may install apps: allow it and go back. Play Protect may add that it doesn't know the app, because it isn't in the Play Store.
 
 <img src="docs/screenshots/android.jpg" alt="Vyse Music on Android: Home and the player over the lake of lava, and Home in the light theme" width="100%">
 

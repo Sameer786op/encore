@@ -1,8 +1,9 @@
 import type { Types } from "youtubei.js";
 import type { YouTubeQuality } from "@shared/sources";
-import { HELD_BACK, NEEDS_ACCOUNT, NO_CONNECTION } from "@shared/types";
+import { HELD_BACK, NEEDS_A_MOMENT, NEEDS_ACCOUNT, NO_CONNECTION, TOO_SLOW } from "@shared/types";
 import { TimeoutError, withDeadline } from "../deadline";
-import { getYouTube, resetYouTube } from "./client";
+import { saysNetworkTrouble } from "../trouble";
+import { doubtYouTube, getYouTube, trustYouTube } from "./client";
 import { hasSignedInAccount, resolvePremium, resolveThroughAccount, type PremiumAudio } from "./premium";
 
 type InnerTubeClient = Types.InnerTubeClient;
@@ -58,8 +59,10 @@ export function setYouTubeQuality(quality: YouTubeQuality): void {
 
 /** the same song at another quality is another file: one that's playing goes on with its own, whatever is chosen meanwhile */
 const keyOf = (videoId: string, quality: YouTubeQuality): string => (quality === "best" ? videoId : `${videoId}@${quality}`);
-/** songs whose Premium audio broke off; they play the usual way from then on */
-const noPremium = new Set<string>();
+/** songs whose audio through the account YouTube broke off, and when: they play the usual way for a while */
+const brokeOff = new Map<string, number>();
+const BROKE_OFF_MS = 10 * 60_000;
+const skipsAccount = (videoId: string): boolean => Date.now() - (brokeOff.get(videoId) ?? -Infinity) < BROKE_OFF_MS;
 /** why the last attempt at a song failed, in plain words, for the player to show */
 const problems = new Map<string, string>();
 const MAX_PROBLEMS = 200;
@@ -69,20 +72,24 @@ export class StreamUnavailableError extends Error {}
 /** what a failed attempt says when YouTube answered with the start of the file and refused the rest */
 export const REFUSED = "only the start of the song";
 
-/** how Node's fetch fails when it can't reach a server at all */
-const NETWORK_TROUBLE = /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|UND_ERR_CONNECT|UND_ERR_SOCKET|socket hang up/i;
+/** YouTube's "Sign in to confirm you're not a bot" */
+const WANTS_A_PERSON = /not a bot/i;
+/** after that it's left alone for a moment, longer each time it says so again: asking on and on only makes it surer */
+const QUIET_MS = [1_500, 3_000, 6_000, 12_000, 25_000, 50_000];
+let quietUntil = 0;
+let quietTimes = 0;
 
 /** what YouTube's refusal means for the person listening, or null when there's nothing useful to say */
 export function explainProblem(message: string, signedIn: boolean): string | null {
   if (/private/i.test(message)) return "it's private on YouTube";
   if (/confirm your age/i.test(message)) return signedIn ? "it's age-restricted on YouTube" : "it's age-restricted; connect your YouTube Music account in Settings to play it";
-  if (/not a bot/i.test(message)) return "YouTube is asking this computer to prove it isn't a bot; that usually clears in a few minutes";
+  if (WANTS_A_PERSON.test(message)) return NEEDS_A_MOMENT;
   if (/LOGIN_REQUIRED|sign in/i.test(message)) return signedIn ? "YouTube won't play it to this account" : "YouTube only plays it to a signed-in account; connect your YouTube Music account in Settings";
   if (/not available|unavailable|removed|no longer/i.test(message)) return "it isn't available on YouTube any more";
   if (message.includes(REFUSED)) return signedIn ? HELD_BACK : NEEDS_ACCOUNT;
-  if (/took more than/i.test(message)) return "YouTube didn't answer in time";
+  if (/took more than/i.test(message)) return TOO_SLOW;
   // every attempt failed before YouTube could say anything: the internet is gone, not the song
-  if (message.split("; ").every((attempt) => NETWORK_TROUBLE.test(attempt))) return NO_CONNECTION;
+  if (message.split("; ").every(saysNetworkTrouble)) return NO_CONNECTION;
   return null;
 }
 
@@ -172,7 +179,7 @@ async function resolveWithClient(videoId: string, client: InnerTubeClient, quali
 
 async function resolveFresh(videoId: string, quality: YouTubeQuality): Promise<AudioStream> {
   // with a YouTube Music account that has Premium, its 256 kbps audio comes first
-  if (!noPremium.has(videoId) && quality === "best") {
+  if (!skipsAccount(videoId) && quality === "best") {
     const premium = await withDeadline(resolvePremium(videoId), PREMIUM_MS, "Premium audio").catch((error: unknown) => {
       console.warn(`[premium] ${videoId}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
       return null;
@@ -183,10 +190,10 @@ async function resolveFresh(videoId: string, quality: YouTubeQuality): Promise<A
     }
   }
   // Without Premium, the account's own audio is the usual audio; it's for the songs, and the times, YouTube
-  // turns the usual clients away. Asked once at most.
+  // turns the usual clients away. Asked once at most; for a song that broke off that way before, only when nothing else is left.
   let askedAccount = false;
-  const throughAccount = async (): Promise<AudioStream | null> => {
-    if (askedAccount || noPremium.has(videoId) || !hasSignedInAccount()) return null;
+  const throughAccount = async (lastResort = false): Promise<AudioStream | null> => {
+    if (askedAccount || (!lastResort && skipsAccount(videoId)) || !hasSignedInAccount()) return null;
     askedAccount = true;
     const found = await withDeadline(resolveThroughAccount(videoId), PREMIUM_MS, "Audio through the account").catch((error: unknown) => {
       console.warn(`[account] ${videoId}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
@@ -203,20 +210,35 @@ async function resolveFresh(videoId: string, quality: YouTubeQuality): Promise<A
   const failures: string[] = [];
   let refusal: string | null = null;
   let heldBack = false;
+  if (Date.now() < quietUntil) {
+    const stream = await throughAccount(true);
+    if (stream) return stream;
+    rememberProblem(videoId, "not a bot");
+    throw new StreamUnavailableError(`YouTube asked for a moment before ${videoId}`);
+  }
   for (const client of CLIENTS) {
     try {
       const stream = await resolveWithClient(videoId, client, quality);
-      if (stream) return stream;
+      if (stream) {
+        trustYouTube();
+        quietTimes = 0;
+        return stream;
+      }
       failures.push(`${client}: no usable audio`);
     } catch (error) {
       const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
       if (error instanceof UnplayableError) refusal ??= message;
       else if (error instanceof TimeoutError) refusal ??= message;
       failures.push(`${client}: ${message}`);
+      if (WANTS_A_PERSON.test(message)) {
+        // it says the same to the other clients
+        quietUntil = Date.now() + QUIET_MS[Math.min(quietTimes++, QUIET_MS.length - 1)];
+        break;
+      }
       if (error instanceof RefusedError) {
         // the other clients are refused the same way, so don't keep the song waiting for them
         accountFirstUntil = Date.now() + ACCOUNT_FIRST_MS;
-        const stream = await throughAccount();
+        const stream = await throughAccount(true);
         if (stream) return stream;
         heldBack = true;
         break;
@@ -225,13 +247,14 @@ async function resolveFresh(videoId: string, quality: YouTubeQuality): Promise<A
   }
   // YouTube refuses some songs to anyone who isn't signed in, age-restricted ones above all;
   // a connected account can still get them, the way its TV app would
-  const viaAccount = await throughAccount();
+  const viaAccount = await throughAccount(true);
   if (viaAccount) return viaAccount;
-  // when YouTube didn't even say the video is gone, the session itself may be stale
+  // when YouTube answered and didn't even say the video is gone, the session itself may be stale; a lost connection says
+  // nothing about it, and a new visitor may be refused where this one wasn't
   const videoIsUnplayable = failures.some((f) => /UNPLAYABLE|LOGIN_REQUIRED|unavailable|not available/i.test(f) && !/took more than/.test(f));
   // (a refusal is YouTube's answer, not a broken session, and coming back as somebody else to get another one would be
   // dodging it: the song goes on in YouTube's own player instead)
-  if (!videoIsUnplayable && !heldBack) resetYouTube();
+  if (!videoIsUnplayable && !heldBack && !failures.every(saysNetworkTrouble)) doubtYouTube();
   rememberProblem(videoId, refusal ?? failures.join("; "));
   throw new StreamUnavailableError(`No playable audio for ${videoId} (${failures.join("; ")})`);
 }
@@ -240,8 +263,9 @@ export function resolveAudio(videoId: string, options: { fresh?: boolean; qualit
   const quality = options.quality ?? wanted;
   const key = keyOf(videoId, quality);
   let cached = cache.get(key);
-  // the player asks afresh after a song fails; when that song was Premium audio, play it the usual way instead
-  if (cached?.premium && (options.fresh || cached.premium.failed)) noPremium.add(videoId);
+  // the player asks afresh after a song fails; when that song came through the account and YouTube broke it off, play it the
+  // usual way instead. When only the connection was lost, the account is still the way to it
+  if (cached?.premium && (options.fresh || cached.premium.failed) && !cached.premium.lost) brokeOff.set(videoId, Date.now());
   if (cached?.premium?.spent) {
     cache.delete(key);
     cached = undefined;
@@ -260,7 +284,7 @@ export function resolveAudio(videoId: string, options: { fresh?: boolean; qualit
     .catch((error: unknown) => {
       // a session this slow is best started afresh for the next song
       if (!(error instanceof StreamUnavailableError)) {
-        resetYouTube();
+        doubtYouTube();
         rememberProblem(videoId, error instanceof Error ? error.message : String(error));
       }
       throw error;

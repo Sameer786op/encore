@@ -1,6 +1,8 @@
 import { SabrStream } from "googlevideo/sabr-stream";
 import { buildSabrFormat, EnabledTrackTypes, Logger, LogLevel } from "googlevideo/utils";
 import { Constants, type Innertube } from "youtubei.js";
+import { readOrStall } from "../deadline";
+import { isNetworkTrouble, patientFetch, pauseBefore, rest } from "../trouble";
 
 // YouTube Premium members get 256 kbps audio: Opus (itag 774) and AAC (itag 141).
 // YouTube hands it to the person's own account through its TV app, which is how
@@ -25,8 +27,13 @@ const KEEP_BYTES = 192 * 1024 * 1024;
 const KEEP_SONGS = 2;
 /** songs downloading at once: the one playing and the next; skipping through songs mustn't pile up downloads behind them */
 const KEEP_FETCHING = 2;
-/** how long a song's audio may stop arriving before it's given up on and played the usual way */
-const STALL_MS = 20_000;
+/** how long a song's audio may stop arriving before it's fetched afresh; SABR notices a dead connection and waits for a lost one
+ *  itself, keeping its place, so this is for when it hangs */
+const STALL_MS = 75_000;
+/** how long a song waits for a lost connection to come back before it's given up on */
+const PATIENCE_MS = 60_000;
+/** how often YouTube may break a song off without sending any more of it before it's played the usual way */
+const MAX_BREAKS = 3;
 
 const TV_CLIENT = { clientName: Number(Constants.CLIENT_NAME_IDS.TVHTML5), clientVersion: Constants.CLIENTS.TV.VERSION };
 
@@ -73,7 +80,13 @@ export class Pool {
 
 const shared = new Pool();
 
-/** one song's audio, fetched once into memory and read back in ranges as it arrives */
+/** YouTube sent something else than it said it would: asking again wouldn't change that */
+class WrongAudioError extends Error {}
+
+/**
+ * One song's audio, fetched once into memory and read back in ranges as it arrives. When the connection breaks, the song is
+ * fetched again and carries on from the byte it had got to, so the player only ever sees it take a little longer.
+ */
 export class PremiumAudio {
   private state: "idle" | "fetching" | "done" | "failed" | "dropped" = "idle";
   private bytes: Uint8Array | null = null;
@@ -81,17 +94,26 @@ export class PremiumAudio {
   private failure: Error | null = null;
   private source: Source | null = null;
   private waiting: (() => void)[] = [];
+  /** ends the wait before another go once nobody needs the song */
+  private readonly over = new AbortController();
 
   constructor(
     readonly contentLength: number,
     private readonly open: () => Source,
     private readonly pool: Pool = shared,
     private readonly stallMs = STALL_MS,
+    private readonly patienceMs = PATIENCE_MS,
+    private readonly againMs = 400,
   ) {}
 
   /** the fetch broke off, so this song should be played the usual way */
   get failed(): boolean {
     return this.state === "failed";
+  }
+
+  /** the connection was what broke it off, not YouTube: the same way is still the right one */
+  get lost(): boolean {
+    return this.state === "failed" && isNetworkTrouble(this.failure);
   }
 
   /** its audio is still coming in */
@@ -111,9 +133,7 @@ export class PremiumAudio {
     let at = start;
     return new ReadableStream<Uint8Array>({
       pull: async (controller) => {
-        while (at >= this.received && this.state === "fetching") {
-          if (!(await this.waitForMore())) this.giveUp(new Error(`The audio stopped arriving for ${this.stallMs / 1000} s`));
-        }
+        while (at >= this.received && this.state === "fetching") await new Promise<void>((resolve) => this.waiting.push(resolve));
         if (!this.bytes || at >= this.received) {
           controller.error(this.failure ?? new Error("The song's audio was let go"));
           return;
@@ -129,6 +149,7 @@ export class PremiumAudio {
   /** gives the memory back; reads still waiting stop with an error */
   drop(): void {
     if (this.state === "fetching") this.source?.abort();
+    this.over.abort();
     this.state = "dropped";
     this.bytes = null;
     this.pool.forget(this);
@@ -142,51 +163,56 @@ export class PremiumAudio {
     void this.fetchAll();
   }
 
-  /** true once more bytes have arrived (or the fetch ended); false when nothing came for `stallMs` */
-  private waitForMore(): Promise<boolean> {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(false), this.stallMs);
-      this.waiting.push(() => {
-        clearTimeout(timer);
-        resolve(true);
-      });
-    });
-  }
-
-  /** the fetch is going nowhere: fail it, so the player asks for the song the usual way */
-  private giveUp(error: Error): void {
-    if (this.state !== "fetching") return;
-    this.state = "failed";
-    this.failure = error;
-    console.warn(`[premium] ${error.message}`);
-    this.source?.abort();
-    this.source = null;
+  private async fetchAll(): Promise<void> {
+    let breaks = 0;
+    let troubleSince = 0;
+    while (this.state === "fetching") {
+      const before = this.received;
+      try {
+        await this.fetchOnce();
+      } catch (error) {
+        if (this.state !== "fetching") break;
+        const why = error instanceof Error ? error : new Error(String(error));
+        if (this.received > before) breaks = troubleSince = 0;
+        breaks++;
+        troubleSince ||= Date.now();
+        const over = why instanceof WrongAudioError || (isNetworkTrouble(why) ? Date.now() - troubleSince >= this.patienceMs : breaks > MAX_BREAKS);
+        console.warn(`[premium] ${why.message}${over ? "" : `, going on from ${this.received} of ${this.contentLength}`}`);
+        if (over) {
+          this.failure = why;
+          this.state = "failed";
+        } else await rest(pauseBefore(breaks, this.againMs), this.over.signal);
+      }
+    }
     this.wake();
   }
 
-  private async fetchAll(): Promise<void> {
+  /** the song from its start, of which the part that's here already is passed over */
+  private async fetchOnce(): Promise<void> {
+    const source = (this.source = this.open());
     try {
-      this.source = this.open();
-      const reader = this.source.stream.getReader();
+      const reader = source.stream.getReader();
+      let at = 0;
       for (;;) {
-        const { done, value } = await reader.read();
+        const next = await readOrStall(reader, this.stallMs);
         if (this.state !== "fetching") return;
-        if (done) break;
-        if (this.received + value.byteLength > this.contentLength) throw new Error("More audio arrived than YouTube said there would be");
-        this.bytes!.set(new Uint8Array(value.buffer, value.byteOffset, value.byteLength), this.received);
-        this.received += value.byteLength;
+        if (next === "stalled") throw new Error(`The audio stopped arriving for ${this.stallMs / 1000} s`);
+        if (next.done) break;
+        const value = new Uint8Array(next.value.buffer, next.value.byteOffset, next.value.byteLength);
+        if (at + value.length > this.contentLength) throw new WrongAudioError("More audio arrived than YouTube said there would be");
+        at += value.length;
+        if (at <= this.received) continue;
+        this.bytes!.set(value.subarray(value.length - (at - this.received)), this.received);
+        this.received = at;
+        if (at === this.contentLength) this.state = "done";
         this.wake();
       }
-      if (this.received !== this.contentLength) throw new Error(`The audio stopped at ${this.received} of ${this.contentLength} bytes`);
-      this.state = "done";
+      if (this.received !== this.contentLength) throw new Error(`The audio stopped at ${at} of ${this.contentLength} bytes`);
     } catch (error) {
-      if (this.state !== "fetching") return;
-      this.state = "failed";
-      this.failure = error instanceof Error ? error : new Error(String(error));
-      console.warn(`[premium] ${this.failure.message}`);
+      source.abort();
+      throw error;
     } finally {
       this.source = null;
-      this.wake();
     }
   }
 
@@ -318,6 +344,7 @@ async function resolveSignedIn(videoId: string, anyFormat: boolean): Promise<Pre
       videoPlaybackUstreamerConfig: player.ustreamer,
       clientInfo: TV_CLIENT,
       formats: formats.map((f) => buildSabrFormat(f)),
+      fetchFunction: patientFetch,
       callbacks: {
         // YouTube can ask for a fresh player response part-way, when the first one has run out
         onReloadPlayerResponse: async () => {

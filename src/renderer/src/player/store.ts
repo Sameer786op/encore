@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { scrobbleThreshold } from "@shared/scrobbleRules";
-import { HELD_BACK, isLive, NEEDS_ACCOUNT, NO_CONNECTION, STATION_ELSEWHERE, STATION_SLOW, type SongMoment, type Track } from "@shared/types";
+import { HELD_BACK, isLive, NEEDS_A_MOMENT, NEEDS_ACCOUNT, NO_CONNECTION, STATION_ELSEWHERE, STATION_SLOW, TOO_SLOW, type SongMoment, type Track } from "@shared/types";
 import { offerAccount, withdrawOffer } from "@/accounts/offer";
 import { useAccounts } from "@/accounts/store";
 import { useLibrary } from "@/library/store";
@@ -84,12 +84,27 @@ export const MOMENTS_CONTEXT: PlayContext = { kind: "moments", label: "Moments",
 const STORAGE_KEY = "encore.player.v1";
 const MAX_SAVED_ITEMS = 1000;
 const MAX_FAILURES_IN_A_ROW = 3;
+/** songs that are plainly gone are passed over, however many there are in a row, within reason */
+const MAX_GONE_IN_A_ROW = 25;
 /** with the internet gone, how often to look for it, and how long a stopped song waits to carry on by itself
  *  (not for ever: music starting on its own an hour later, say on waking the laptop, would be a surprise) */
-const CONNECTION_CHECK_MS = 10_000;
+const CONNECTION_CHECK_MS = 3_000;
 const CONNECTION_WAIT_MS = 10 * 60_000;
+/** how often one song may be too slow in coming before it's passed over */
+const MAX_SLOW = 5;
+/** the next song didn't come: how long before it's got ready again */
+const PREPARE_AGAIN_MS = 4_000;
+/** how often YouTube may have no song to go on with before the music stops */
+const RADIO_TRIES = 3;
+/** YouTube held a song back from a connected account: it's usually over soon, so it's asked again after these waits */
+const HELD_BACK_AGAIN_MS = [15_000, 30_000, 60_000, 120_000, 240_000];
+/** and one it wanted a moment before: usually that's over in seconds */
+const MOMENT_AGAIN_MS = [2_000, 4_000, 8_000, 15_000, 30_000, 60_000, 60_000, 120_000, 120_000, 120_000];
+const MOMENT_MESSAGE = "YouTube wants a moment before the next song. It starts by itself.";
+const SLOW_MESSAGE = "The connection is very slow. The song carries on as soon as it comes through.";
 const OFFLINE_MESSAGE = "No internet connection. The song carries on when it's back.";
-const HELD_BACK_MESSAGE = "YouTube stopped this song after the start, with your account too. Press play to try again, or wait a few minutes.";
+const STILL_HELD_BACK = "YouTube is still holding this song back, with your account too. Press play to try again.";
+const HELD_BACK_MESSAGE = "YouTube is holding this song back right now. Vyse Music keeps asking, and it carries on as soon as YouTube lets it.";
 /** the song counts as "played" for history after this much listening */
 const MIN_LISTEN_MS = 30_000;
 /** a moment flows into the next with a crossfade at least this long and at most the longer one, whatever the setting,
@@ -99,6 +114,9 @@ const MAX_CLIP_FADE_S = 3;
 
 let engine: AudioEngine | null = null;
 let failuresInARow = 0;
+let goneInARow = 0;
+/** the song that waits to be tried again by itself: for the connection, or for YouTube */
+let waitsFor: string | null = null;
 /** the song that stopped because the internet went, while it waits for the connection */
 let connectionWait: { uid: string; stop(): void } | null = null;
 /** stops waiting for an account to be connected */
@@ -107,6 +125,11 @@ let accountWait: (() => void) | null = null;
 let preparedFor = "";
 let crossfadedFrom = "";
 let radioAskedFor = "";
+/** how often the song that's on was too slow in coming, and how often YouTube held it back */
+let troubled = { uid: "", slow: 0, held: 0, moments: 0 };
+const troubleOf = (uid: string) => (troubled.uid === uid ? troubled : (troubled = { uid, slow: 0, held: 0, moments: 0 }));
+/** the look for similar songs that's under way, and the song it's for */
+let radioJob: { seed: string; found: Promise<number> } | null = null;
 /** the last moment in the queue that reached its end and moved on */
 let clipEndedFor = "";
 
@@ -343,7 +366,10 @@ export const usePlayer = create<PlayerStore>((set, get) => {
         // the queue is about to run out: find similar songs early so the handover is smooth
         if (!next && current && !following && get().autoplay && shouldPreload(remaining, settings.crossfadeSeconds) && radioAskedFor !== current.uid) {
           radioAskedFor = current.uid;
-          void extendWithRadio();
+          // the connection may be gone just now: there's time to ask once more
+          void extendWithRadio().then((added) => {
+            if (added === 0) setTimeout(() => radioAskedFor === current.uid && (radioAskedFor = ""), PREPARE_AGAIN_MS);
+          });
         }
         if (!next) {
           // the last moment stops where it was marked (or plays again, on repeat one)
@@ -407,7 +433,8 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       },
       onDuration: (seconds) => set({ duration: seconds }),
       onPlaying() {
-        failuresInARow = 0;
+        failuresInARow = goneInARow = 0;
+        waitsFor = null;
         accountWait?.();
         withdrawOffer();
         set({ status: "playing" });
@@ -421,7 +448,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
       async worthAnotherTry(track) {
         if (track.source !== "youtube" && !isLive(track)) return true;
         const why = await window.encore.catalog.problem(track.id).catch(() => null);
-        return why !== NEEDS_ACCOUNT && why !== HELD_BACK && why !== STATION_SLOW && why !== STATION_ELSEWHERE;
+        return why !== NEEDS_ACCOUNT && why !== HELD_BACK && why !== NEEDS_A_MOMENT && why !== STATION_SLOW && why !== STATION_ELSEWHERE;
       },
       onFailed(track) {
         // the main process knows why, when YouTube gave a reason
@@ -436,9 +463,9 @@ export const usePlayer = create<PlayerStore>((set, get) => {
         void reason.then((why) => {
           // a press may have moved on while we asked; then there's nothing to skip
           const stillOn = !!failed && currentItem(get().queue)?.uid === failed.uid;
-          if (why === NO_CONNECTION) {
+          if (why === NO_CONNECTION || (why === TOO_SLOW && failed && ++troubleOf(failed.uid).slow <= MAX_SLOW)) {
             // skipping would only fail again on every song after this one
-            if (stillOn) holdForConnection(failed, position);
+            if (stillOn) holdForConnection(failed, position, why === TOO_SLOW ? SLOW_MESSAGE : OFFLINE_MESSAGE);
             return;
           }
           if (why === NEEDS_ACCOUNT || why === HELD_BACK) {
@@ -446,9 +473,16 @@ export const usePlayer = create<PlayerStore>((set, get) => {
             if (stillOn) holdForAccount(failed, position, why);
             return;
           }
-          failuresInARow += 1;
-          if (failuresInARow >= MAX_FAILURES_IN_A_ROW) {
-            failuresInARow = 0;
+          if (why === NEEDS_A_MOMENT && failed) {
+            const wait = MOMENT_AGAIN_MS[troubleOf(failed.uid).moments++];
+            if (wait && stillOn) tryAgainIn(failed, position, wait, troubled.moments > 2 ? MOMENT_MESSAGE : null);
+            if (wait) return;
+          }
+          // a song that's private or gone says nothing about the next one
+          if (why !== null && why !== TOO_SLOW && why !== NEEDS_A_MOMENT) goneInARow += 1;
+          else failuresInARow += 1;
+          if (failuresInARow >= MAX_FAILURES_IN_A_ROW || goneInARow >= MAX_GONE_IN_A_ROW) {
+            failuresInARow = goneInARow = 0;
             if (stillOn) set({ status: "paused" });
             toast("Playback stopped: several songs in a row wouldn't load. Check your connection.", { kind: "error", durationMs: 6000 });
             return;
@@ -456,6 +490,12 @@ export const usePlayer = create<PlayerStore>((set, get) => {
           toast(why ? `Couldn't play "${track.title}": ${why}` : `Couldn't play "${track.title}", skipping`, { kind: "error", durationMs: why ? 7000 : undefined });
           if (stillOn) void advance(true);
         });
+      },
+      onPreloadLost(track) {
+        setTimeout(() => {
+          const next = upcomingAuto();
+          if (next?.track.id === track.id && preparedFor === next.uid) preparedFor = "";
+        }, PREPARE_AGAIN_MS);
       },
       onStationLoudness(track, db) {
         keepLoudness(track.id, db);
@@ -503,6 +543,7 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     const from = isLive(item.track) ? 0 : startAt > 0 ? startAt : (item.clip?.start ?? 0);
     startListening(item.track);
     listening.lastPosition = from;
+    waitsFor = null;
     requestLevel(item.track);
     // the saved length first, so a preloaded song's real one (reported as it loads) wins
     set({ status: autoplay ? "loading" : "paused", position: from, duration: item.track.durationMs / 1000 });
@@ -510,14 +551,26 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     scheduleSave();
   }
 
-  /** still paused on the song that failed, with nothing pressed since */
-  const heldOn = (item: QueueItem) => currentItem(get().queue)?.uid === item.uid && get().status === "paused" && getEngine().failed;
+  /** still on the song that failed, with nothing pressed since */
+  const heldOn = (item: QueueItem) => currentItem(get().queue)?.uid === item.uid && (get().status === "paused" || waitsFor === item.uid) && getEngine().failed;
+
+  /** the song that failed is tried again in a while; until then it shows as loading, and pressing pause calls it off */
+  function tryAgainIn(item: QueueItem, position: number, ms: number, message: string | null): void {
+    waitsFor = item.uid;
+    set({ status: "loading", position });
+    if (message && !useToasts.getState().toasts.some((t) => t.message === message)) toast(message, { durationMs: 8000 });
+    setTimeout(() => waitsFor === item.uid && heldOn(item) && getEngine().play(), ms);
+  }
 
   /** YouTube won't send whole songs: the song waits here, and plays by itself once an account is connected */
   function holdForAccount(item: QueueItem, position: number, why: string): void {
+    waitsFor = null;
     set({ status: "paused", position });
     if (why === HELD_BACK) {
-      if (!useToasts.getState().toasts.some((t) => t.message === HELD_BACK_MESSAGE)) toast(HELD_BACK_MESSAGE, { kind: "error", durationMs: 10_000 });
+      // the account may well have it: the last answer was only a bad moment. Asked a few times, further and further apart
+      const wait = HELD_BACK_AGAIN_MS[troubleOf(item.uid).held++];
+      if (wait) return tryAgainIn(item, position, wait, HELD_BACK_MESSAGE);
+      if (!useToasts.getState().toasts.some((t) => t.message === STILL_HELD_BACK)) toast(STILL_HELD_BACK, { kind: "error", durationMs: 10_000 });
       return;
     }
     offerAccount(item.track);
@@ -538,9 +591,10 @@ export const usePlayer = create<PlayerStore>((set, get) => {
 
   /** the internet went: stay on the song, say so, and carry on from the same point once YouTube answers again
    *  (the engine keeps the failed song where it was meant to be, and play() loads it afresh from there) */
-  function holdForConnection(item: QueueItem, position: number): void {
-    set({ status: "paused", position });
-    if (!useToasts.getState().toasts.some((t) => t.message === OFFLINE_MESSAGE)) toast(OFFLINE_MESSAGE, { kind: "error", durationMs: 8000 });
+  function holdForConnection(item: QueueItem, position: number, message: string): void {
+    waitsFor = item.uid;
+    set({ status: "loading", position });
+    if (!useToasts.getState().toasts.some((t) => t.message === message)) toast(message, { kind: "error", durationMs: 8000 });
     if (connectionWait?.uid === item.uid) return;
     connectionWait?.stop();
 
@@ -549,7 +603,12 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     const waiting = () => connectionWait === wait && heldOn(item);
     const check = async () => {
       // a press since (Play, another song), or gone too long
-      if (!waiting() || Date.now() > giveUpAt) return wait.stop();
+      if (!waiting()) return wait.stop();
+      if (Date.now() > giveUpAt) {
+        waitsFor = null;
+        set({ status: "paused" });
+        return wait.stop();
+      }
       if (asking) return;
       asking = true;
       const back = await window.encore.catalog.reachable().catch(() => false);
@@ -574,28 +633,64 @@ export const usePlayer = create<PlayerStore>((set, get) => {
     connectionWait = wait;
   }
 
+  /** songs like the last one, added to the end of the queue: how many came. Asked while a look is under way, it's that one's answer */
   async function extendWithRadio(): Promise<number> {
-    const { queue, radioLoading } = get();
-    const seed = queue.items[queue.items.length - 1]?.track;
-    if (!seed || radioLoading || isLive(seed)) return 0;
+    const { items } = get().queue;
+    const seed = items[items.length - 1]?.track;
+    if (!seed || isLive(seed)) return 0;
+    if (radioJob?.seed === seed.id) return radioJob.found;
+    const job = { seed: seed.id, found: lookForMore(seed) };
+    radioJob = job;
     set({ radioLoading: true });
     try {
-      const known = new Set(queue.items.slice(-300).map((i) => i.track.id));
-      const more = (await window.encore.catalog.radio(seed)).filter((t) => !known.has(t.id));
-      if (more.length > 0) set({ queue: addToQueue(get().queue, more) });
-      return more.length;
+      return await job.found;
+    } finally {
+      if (radioJob === job) {
+        radioJob = null;
+        set({ radioLoading: false });
+      }
+    }
+  }
+
+  async function lookForMore(seed: Track): Promise<number> {
+    try {
+      const more = await window.encore.catalog.radio(seed);
+      // the queue was changed for another one meanwhile
+      const now = get().queue;
+      if (now.items[now.items.length - 1]?.track.id !== seed.id) return 0;
+      const known = new Set(now.items.slice(-300).map((i) => i.track.id));
+      const fresh = more.filter((t) => !known.has(t.id));
+      if (fresh.length > 0) set({ queue: addToQueue(now, fresh) });
+      return fresh.length;
     } catch {
       return 0;
-    } finally {
-      set({ radioLoading: false });
+    }
+  }
+
+  /** the queue has run out: the music waits for similar songs when the connection is what's missing, and stops only when there
+   *  really are none */
+  async function findMore(uid: string): Promise<boolean> {
+    const giveUpAt = Date.now() + CONNECTION_WAIT_MS;
+    let answered = 0;
+    for (;;) {
+      if ((await extendWithRadio()) > 0) return true;
+      if (await window.encore.catalog.reachable().catch(() => false)) answered++;
+      // something was pressed meanwhile, or asking again would only bring the same
+      if (currentItem(get().queue)?.uid !== uid || answered >= RADIO_TRIES || Date.now() > giveUpAt) return false;
+      set({ status: "loading" });
+      await new Promise((resolve) => setTimeout(resolve, CONNECTION_CHECK_MS));
+      if (currentItem(get().queue)?.uid !== uid || get().status !== "loading") return false;
     }
   }
 
   async function advance(auto: boolean): Promise<void> {
     let target = nextIndex(get().queue, auto);
-    if (target === null && get().autoplay && get().queue.items.length > 0) {
-      const added = await extendWithRadio();
-      if (added > 0) target = nextIndex(get().queue, auto);
+    const from = currentItem(get().queue)?.uid;
+    if (target === null && from && get().autoplay && !isLive(currentItem(get().queue)?.track)) {
+      const found = auto ? await findMore(from) : (await extendWithRadio()) > 0;
+      // another song was picked while it looked
+      if (currentItem(get().queue)?.uid !== from) return;
+      if (found) target = nextIndex(get().queue, auto);
     }
     // past the last station comes the first one again
     if (target === null && !auto && get().queue.items.length > 1 && isLive(currentItem(get().queue)?.track)) target = 0;
@@ -710,8 +805,12 @@ export const usePlayer = create<PlayerStore>((set, get) => {
         loadCurrent(true, position);
         return;
       }
-      if (status === "playing" || status === "loading") e.pause();
-      else e.play();
+      if (status === "playing" || status === "loading") {
+        waitsFor = null;
+        e.pause();
+        // between two songs nothing is playing that could say it stopped
+        if (get().status === "loading" && e.isPaused) set({ status: "paused" });
+      } else e.play();
     },
 
     next: () => (jamGuest ? jamGuest.control({ do: "next" }) : void advance(false)),
@@ -889,13 +988,14 @@ setInterval(() => {
 }, 5000);
 
 // carry on where you left off: music that was playing when the app closed continues from the same spot
-if (saved.playing && currentItem(usePlayer.getState().queue) && useSettings.getState().continueOnOpen) {
+if (saved.playing && currentItem(usePlayer.getState().queue)) {
   const resume = () => usePlayer.getState().status === "paused" && usePlayer.getState().togglePlay();
   void window.encore.app
     .startup()
     .catch(() => null)
     .then((startup) => {
-      if (!startup?.openedAtLogin) return void setTimeout(resume, 300);
+      if (!useSettings.getState().continueOnOpen && !startup?.afterCrash) return;
+      if (!startup?.openedAtLogin || startup.afterCrash) return void setTimeout(resume, 300);
       // Windows opened Vyse Music at sign-in: nothing plays by itself as the desktop appears. The song
       // carries on when you first open the window, unless you've played or skipped from the tray by then
       let waiting = true;

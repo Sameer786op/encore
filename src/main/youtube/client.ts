@@ -16,7 +16,9 @@ const SESSION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const SESSION_START_MS = 25_000;
 
 let cacheDir: string | undefined;
-let current: { client: Promise<Innertube>; createdAt: number } | null = null;
+/** a session that has handed over songs gets this many failures in a row before a new one takes its place */
+const DOUBTS = 3;
+let current: { client: Promise<Innertube>; createdAt: number; provenAt: number; doubts: number } | null = null;
 
 export function configureYouTube(options: { cacheDir: string }): void {
   cacheDir = options.cacheDir;
@@ -38,11 +40,15 @@ export function createYouTube(): Promise<Innertube> {
   });
 }
 
-/** one shared session, recreated every few hours or after it breaks; a start that hangs is dropped, not waited on for ever */
+/**
+ * One shared session, recreated after it breaks, or when it's hours old and hasn't handed over a song lately; a start that
+ * hangs is dropped, not waited on for ever. One that works is kept for as long as it does: YouTube refuses whole songs to
+ * about every fourth new visitor, so a new session in the middle of an evening could end the music.
+ */
 export function getYouTube(): Promise<Innertube> {
-  if (current && Date.now() - current.createdAt < SESSION_MAX_AGE_MS) return current.client;
+  if (current && Date.now() - Math.max(current.createdAt, current.provenAt) < SESSION_MAX_AGE_MS) return current.client;
   const client = withDeadline(createYouTube(), SESSION_START_MS, "Starting a YouTube session");
-  current = { client, createdAt: Date.now() };
+  current = { client, createdAt: Date.now(), provenAt: 0, doubts: 0 };
   client.catch(() => {
     if (current?.client === client) current = null;
   });
@@ -51,4 +57,16 @@ export function getYouTube(): Promise<Innertube> {
 
 export function resetYouTube(): void {
   current = null;
+}
+
+/** this session handed over a whole song */
+export function trustYouTube(): void {
+  if (!current) return;
+  current.provenAt = Date.now();
+  current.doubts = 0;
+}
+
+/** a song failed in a way that may be the session's doing */
+export function doubtYouTube(): void {
+  if (current && (!current.provenAt || ++current.doubts >= DOUBTS)) current = null;
 }

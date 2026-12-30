@@ -43,6 +43,7 @@ import { GlobalKeys } from "./globalKeys";
 import { Thumbar } from "./thumbar";
 import { openDatabase } from "./db";
 import { getSetting, setSetting } from "./settings";
+import { keepAwake } from "./awake";
 import { AT_LOGIN_ARG, openedAtLogin, setStartWithWindows, startupStatus } from "./startup";
 import { BackgroundTray } from "./tray";
 import { DiscordRpc } from "./discord/rpc";
@@ -289,6 +290,9 @@ function scheduleHighlights(): void {
   }, next.getTime() - at.getTime());
 }
 
+/** the page crashed in the middle of a song: it plays on when it's back, whatever the setting for a fresh start says */
+let playedWhenCrashed = false;
+
 function createWindow(show: boolean): BrowserWindow {
   const win = new BrowserWindow({
     title: "Vyse Music",
@@ -359,6 +363,7 @@ function createWindow(show: boolean): BrowserWindow {
   win.webContents.on("render-process-gone", (_event, details) => {
     if (details.reason === "clean-exit" || win.isDestroyed() || Date.now() - lastCrash < 60_000) return;
     lastCrash = Date.now();
+    playedWhenCrashed = !!nowPlaying?.playing;
     // sends wait again until the page is back
     rendererReady = false;
     loadRenderer(win);
@@ -410,6 +415,7 @@ function openWindow(show: boolean): BrowserWindow {
   if (!show) win.webContents.once("did-finish-load", () => relieveMemorySoon(win));
   win.on("closed", () => {
     mainWindow = null;
+    keepAwake(false);
     thumbar = null;
     rendererReady = false;
     waitingSends = [];
@@ -448,6 +454,7 @@ function registerPlayerSync(): void {
     // the last song, for the tray when Windows opens Vyse Music at sign-in without its window
     if (state.track?.id !== nowPlaying?.track?.id) setSetting(db, "player.last", state.track ? JSON.stringify(state.track) : null);
     nowPlaying = state;
+    keepAwake(state.playing);
     tray.update(state);
     thumbar?.update(state);
     mini.hasTrack = !!state.track;
@@ -993,7 +1000,11 @@ function registerIpc(): void {
     if (!process.env.ENCORE_NO_BROWSER) await shell.openExternal(url);
     return paste ? "copied" : "opened";
   });
-  handle(IPC.appStartup, () => startupStatus());
+  handle(IPC.appStartup, () => {
+    const status = { ...startupStatus(), afterCrash: playedWhenCrashed };
+    playedWhenCrashed = false;
+    return status;
+  });
   handle(IPC.appSetStartup, (on: unknown) => setStartWithWindows(on));
   handle(IPC.appConfigure, (config: unknown) => {
     const c = config as { backgroundPlay?: unknown; youtubeQuality?: unknown } | null;

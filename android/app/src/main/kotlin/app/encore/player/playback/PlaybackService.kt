@@ -36,7 +36,7 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(
                 // most MP3s from Audius don't say where in the file each second is: at a steady bitrate it can be worked out
                 DefaultMediaSourceFactory(graph.audioSources, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
-                    .setLoadErrorHandlingPolicy(PlaybackErrorPolicy(graph.connectivity)),
+                    .setLoadErrorHandlingPolicy(PlaybackErrorPolicy(graph.connectivity, onScreen = { graph.playback.onScreen })),
             )
             // pauses for calls, ducks under navigation, pauses when headphones come out
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)

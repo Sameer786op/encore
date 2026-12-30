@@ -13,6 +13,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import java.io.ByteArrayOutputStream
+import java.net.UnknownHostException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -163,7 +164,7 @@ class SabrTest {
     }
 
     /** a YouTube that streams a made-up song of ten segments, two to an answer, and can break off */
-    private inner class MadeUp(val song: ByteArray, val breaksAt: Set<Int> = emptySet(), val ranOutAt: Set<Int> = emptySet()) : Interceptor {
+    private inner class MadeUp(val song: ByteArray, val breaksAt: Set<Int> = emptySet(), val ranOutAt: Set<Int> = emptySet(), val lostAt: IntRange = IntRange.EMPTY) : Interceptor {
         val asked = mutableListOf<String>()
         val pieces = song.asList().chunked((song.size + 10) / 11).map { it.toByteArray() }
 
@@ -171,6 +172,7 @@ class SabrTest {
             val request = chain.request()
             val turn = asked.size
             asked += request.url.toString()
+            if (turn in lostAt) throw UnknownHostException("no such host")
             val body = ProtoMessage(Buffer().also { request.body!!.writeTo(it) }.readByteArray())
             val answer = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("").header("content-type", "application/vnd.yt-ump")
             val type = "application/vnd.yt-ump".toMediaType()
@@ -184,8 +186,8 @@ class SabrTest {
         }
     }
 
-    private fun download(youtube: MadeUp, reload: suspend () -> SabrSource = { error("not asked for") }) =
-        SabrDownload(OkHttpClient.Builder().addInterceptor(youtube).build(), "song", format.copy(contentLength = youtube.song.size.toLong()), ClientProfile.Tv, SabrSource("https://rr1.example.com/videoplayback?a=b%2Cc&rn=4&n=x", byteArrayOf(1)), reload)
+    private fun download(youtube: MadeUp, patienceMs: Long = 5_000, againMs: Long = 500, reload: suspend () -> SabrSource = { error("not asked for") }) =
+        SabrDownload(OkHttpClient.Builder().addInterceptor(youtube).build(), "song", format.copy(contentLength = youtube.song.size.toLong()), ClientProfile.Tv, SabrSource("https://rr1.example.com/videoplayback?a=b%2Cc&rn=4&n=x", byteArrayOf(1)), patienceMs, againMs, reload)
 
     @Test fun `a song arrives whole, also when answers break off and the address runs out`() = runBlocking<Unit> {
         val song = ByteArray(400_000) { (it * 31 % 251).toByte() }
@@ -200,6 +202,20 @@ class SabrTest {
             assertEquals("https://rr1.example.com/videoplayback?a=b%2Cc&n=x&rn=0", youtube.asked[0], "the rest of the address stays as YouTube wrote it")
             if (reloads > 0) assertTrue(youtube.asked.last().startsWith("https://rr2.example.com/videoplayback?n=y&rn="))
         }
+    }
+
+    @Test fun `a lost connection is waited for, and the song goes on from where it was`() = runBlocking<Unit> {
+        val song = ByteArray(400_000) { (it * 31 % 251).toByte() }
+        val youtube = MadeUp(song, lostAt = 2..30)
+        val out = ByteArrayOutputStream()
+        withTimeout(20_000) { download(youtube, againMs = 1).run({ out.write(it); true }, { }) }
+        assertContentEquals(song, out.toByteArray())
+        // one that stays away is given up on in the end, and it's plain what was missing
+        val gone = assertFailsWith<UnknownHostException> {
+            withTimeout(20_000) { download(MadeUp(song, lostAt = 2..Int.MAX_VALUE), patienceMs = 100, againMs = 1).run({ true }, { }) }
+        }
+        assertTrue(gone.isLostConnection())
+        assertFalse(SabrStop("no").isLostConnection())
     }
 
     @Test fun `it stops when enough has come, and goes on from there`() = runBlocking<Unit> {

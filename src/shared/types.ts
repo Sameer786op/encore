@@ -196,8 +196,15 @@ export interface StartupStatus {
   on: boolean;
   /** this run was opened that way, so nothing starts playing by itself */
   openedAtLogin: boolean;
+  /** the page is back after it crashed in the middle of a song */
+  afterCrash?: boolean;
 }
 
+/** the reason a song couldn't play when YouTube wants to know whether this is a person: it does that now and then, and a moment later the
+ *  same song is fine. The player waits a little and asks again, instead of asking for one song after another */
+export const NEEDS_A_MOMENT = "YouTube is asking this computer to prove it isn't a bot; that usually clears in a few minutes";
+/** the reason a song couldn't play when the connection is there, but YouTube's answers don't get through it in time */
+export const TOO_SLOW = "YouTube didn't answer in time";
 /** the reason a song couldn't play when nothing could reach YouTube at all: the player waits on the song instead of skipping */
 export const NO_CONNECTION = "there's no internet connection";
 /**

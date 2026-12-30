@@ -49,12 +49,16 @@ class StreamUnavailableException(
     val unplayable: Boolean,
     /** the song is fine, but YouTube won't hand it to this visit: since December 2026 it stops many listeners without an account */
     val refused: Boolean = false,
+    /** YouTube wants to know whether this is a person: it does now and then, and a little later the same song is usually fine */
+    val moment: Boolean = false,
 ) : Exception(message)
 
 private class UnplayableException(message: String) : Exception(message)
 
-/** [wholeVisit] when it said so of this visit rather than of one song */
-private class RefusedException(message: String, val wholeVisit: Boolean) : Exception(message)
+private class RefusedException(message: String) : Exception(message)
+
+/** "Sign in to confirm you're not a bot" */
+private class SuspiciousException(message: String) : Exception(message)
 
 class Streams(
     private val api: InnerTube,
@@ -76,6 +80,9 @@ class Streams(
     @Volatile private var heldBackUntil = 0L
     /** songs refused one after another, each on its own */
     @Volatile private var refusals = 0
+    /** YouTube wanted a moment: it's left alone until then, longer each time it says so again, since asking on only makes it surer */
+    @Volatile private var quietUntil = 0L
+    @Volatile private var quietTimes = 0
 
     // lookups outlive whoever asked first: skipping a song doesn't cancel the prefetch waiting on the same lookup
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -108,16 +115,22 @@ class Streams(
     fun forgetAll() {
         cache.clear()
         brokeOff.clear()
+        heldBackUntil = 0
     }
 
     private fun refused(why: String) = StreamUnavailableException("YouTube keeps $why", unplayable = false, refused = true)
 
-    /** how often a song's sound broke off on its way through the account; after a second try it's fetched the usual way */
-    private val brokeOff = ConcurrentHashMap<String, Int>()
+    private class Breaks(val times: Int, val at: Long)
 
-    /** the account's stream of a song didn't come through */
-    fun accountFailed(videoId: String) {
-        brokeOff.merge(videoId, 1, Int::plus)
+    /** how often YouTube broke a song off on its way through the account; after a second time it's fetched the usual way for a while */
+    private val brokeOff = ConcurrentHashMap<String, Breaks>()
+
+    private fun skipsAccount(videoId: String) = brokeOff[videoId]?.let { it.times >= 2 && clock() - it.at < BROKE_OFF_MS } ?: false
+
+    /** the account's stream of a song didn't come through; when only the connection was [lost], the account is still the way to it */
+    fun accountFailed(videoId: String, lost: Boolean) {
+        if (lost) return
+        brokeOff.compute(videoId) { _, before -> Breaks(if (before != null && clock() - before.at < BROKE_OFF_MS) before.times + 1 else 1, clock()) }
         forget(videoId)
     }
 
@@ -125,17 +138,9 @@ class Streams(
     val hasPremium get() = account?.hasPremium == true
 
     private suspend fun resolveFresh(videoId: String, quality: YouTubeQuality): AudioStream {
-        account?.takeIf { (brokeOff[videoId] ?: 0) < 2 }?.let { account ->
-            try {
-                // the first song after the app opens waits for YouTube's player script; with Premium that's worth a while
-                withTimeoutOrNull(if (account.hasPremium) PREMIUM_WAIT_MS else ACCOUNT_WAIT_MS) { account.resolve(videoId, quality) }?.let { return it }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // whatever it was, the usual way is still there
-            }
-        }
-        if (clock() < heldBackUntil) throw refused("this visit from having songs")
+        if (!skipsAccount(videoId)) throughAccount(videoId, quality)?.let { return it }
+        if (clock() < heldBackUntil) return lastResort(videoId, quality, "this visit from having songs")
+        if (clock() < quietUntil) return lastResort(videoId, quality, "asking for a moment", moment = true)
         val failures = mutableListOf<String>()
         var videoIsUnplayable = false
         // a failure to reach YouTube at all says nothing about the song: the player waits for the connection instead of skipping
@@ -145,16 +150,22 @@ class Streams(
             try {
                 resolveWithClient(videoId, client, quality)?.let {
                     refusals = 0
+                    quietTimes = 0
+                    api.trustSession()
                     return it
                 }
                 reachedYouTube = true
                 failures += "${client.name}: no usable audio"
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: SuspiciousException) {
+                // it says the same to the other clients
+                quietUntil = clock() + QUIET_MS[minOf(quietTimes++, QUIET_MS.size - 1)]
+                return lastResort(videoId, quality, "asking for a moment (${e.message})", moment = true)
             } catch (e: RefusedException) {
                 // a second one in a row, and it's the visit after all
-                if (e.wholeVisit || ++refusals >= 2) heldBackUntil = clock() + HELD_BACK_MS
-                throw refused("$videoId to itself (${e.message})")
+                if (++refusals >= 2) heldBackUntil = clock() + HELD_BACK_MS
+                return lastResort(videoId, quality, "$videoId to itself (${e.message})")
             } catch (e: UnplayableException) {
                 reachedYouTube = true
                 videoIsUnplayable = true
@@ -172,8 +183,31 @@ class Streams(
         }
         unreachable?.let { if (!reachedYouTube) throw it }
         // when YouTube didn't even say the video is gone, the session itself may be stale
-        if (!videoIsUnplayable) api.resetSession()
+        if (!videoIsUnplayable) api.doubtSession()
         throw StreamUnavailableException("No playable audio for $videoId (${failures.joinToString("; ")})", videoIsUnplayable)
+    }
+
+    /** the song through the account, or null when that isn't to be had just now */
+    private suspend fun throughAccount(videoId: String, quality: YouTubeQuality): AudioStream? {
+        val account = account ?: return null
+        return try {
+            // the first song after the app opens waits for YouTube's player script; with Premium that's worth a while
+            withTimeoutOrNull(if (account.hasPremium) PREMIUM_WAIT_MS else ACCOUNT_WAIT_MS) { account.resolve(videoId, quality) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // whatever it was, the usual way is still there
+            null
+        }
+    }
+
+    /**
+     * YouTube refuses this visit. An account with Premium has the song all the same, so when it didn't come that way it was a bad
+     * moment: it's asked once more, and then again a little later rather than taking the refusal for an answer.
+     */
+    private suspend fun lastResort(videoId: String, quality: YouTubeQuality, why: String, moment: Boolean = false): AudioStream {
+        if (!hasPremium) throw if (moment) StreamUnavailableException("YouTube keeps $why", unplayable = false, moment = true) else refused(why)
+        return throughAccount(videoId, quality) ?: throw StreamUnavailableException("The account didn't send $videoId, and YouTube keeps $why", unplayable = false)
     }
 
     private suspend fun resolveWithClient(videoId: String, client: ClientProfile, quality: YouTubeQuality): AudioStream? {
@@ -189,7 +223,7 @@ class Streams(
                 client,
             ),
         )
-        if (answer.status == "LOGIN_REQUIRED" && answer.reason?.contains("bot", ignoreCase = true) == true) throw RefusedException(answer.reason, wholeVisit = true)
+        if (answer.status == "LOGIN_REQUIRED" && answer.reason?.contains("bot", ignoreCase = true) == true) throw SuspiciousException(answer.reason)
         if (answer.status != null && answer.status != "OK") throw UnplayableException("${answer.status}: ${answer.reason ?: "unavailable"}")
         val format = pickAudioFormat(answer.formats, quality) ?: return null
         val url = format.url ?: return null
@@ -223,7 +257,7 @@ class Streams(
         val request = Request.Builder().url(url).header("range", "bytes=$start-$end").header("user-agent", userAgent).build()
         return http.newCall(request).await().use { response ->
             // the start is answered, and the rest is not
-            if (response.code == 403 && start > 0) throw RefusedException("only its start is sent", wholeVisit = false)
+            if (response.code == 403 && start > 0) throw RefusedException("only its start is sent")
             if (response.code == 206) response.header("content-range") ?: "" else null
         }
     }
@@ -233,6 +267,9 @@ class Streams(
         const val EXPIRY_MARGIN_MS = 10 * 60_000L
         /** how long a refused visit is left alone */
         const val HELD_BACK_MS = 30 * 60_000L
+        private val QUIET_MS = longArrayOf(1_500, 3_000, 6_000, 12_000, 25_000, 50_000)
+        /** how long a song that broke off twice through the account is fetched the usual way */
+        private const val BROKE_OFF_MS = 10 * 60_000L
         private const val PREMIUM_WAIT_MS = 25_000L
         private const val ACCOUNT_WAIT_MS = 8_000L
     }

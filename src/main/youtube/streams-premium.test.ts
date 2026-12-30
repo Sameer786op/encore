@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 // what a Premium account gets for each song, and how its fetch is going
-const audios: Record<string, { failed: boolean; spent: boolean }> = {};
+const audios: Record<string, { failed: boolean; spent: boolean; lost?: boolean }> = {};
 
 vi.mock("./premium", () => ({
   hasSignedInAccount: () => true,
@@ -31,7 +31,8 @@ vi.mock("./client", () => ({
       },
     }),
   }),
-  resetYouTube: () => undefined,
+  trustYouTube: () => undefined,
+  doubtYouTube: () => undefined,
 }));
 
 vi.stubGlobal("fetch", async () => new Response(null, { status: 206 }));
@@ -59,6 +60,15 @@ describe("resolveAudio with a Premium account", () => {
     const retry = await resolveAudio("premium0003", { fresh: true });
     expect(retry.premium).toBeUndefined();
     expect(retry.bitrate).toBe(133_000);
+  });
+
+  it("asks the account again when only the connection was lost", async () => {
+    const first = await resolveAudio("premium0005");
+    Object.assign(audios.premium0005, { failed: true, spent: true, lost: true });
+    delete audios.premium0005;
+    const again = await resolveAudio("premium0005", { fresh: true });
+    expect(again.premium).toBeDefined();
+    expect(again.premium).not.toBe(first.premium);
   });
 
   it("fetches Premium audio again after its memory was given back", async () => {

@@ -89,7 +89,7 @@ class OfficialPlayer(private val events: Events) {
     val buffering: Boolean get() = track != null && wantsToPlay && !playing && !away
 
     val positionMs: Long
-        get() = ((if (playing) at + (SystemClock.elapsedRealtime() - heardAt) / 1000.0 else at) * 1000).toLong()
+        get() = ((if (playing) at + (SystemClock.elapsedRealtime() - heardAt) / 1000.0 else at) * 1000).toLong().let { if (durationMs > 0) it.coerceAtMost(durationMs) else it }
 
     /** plays a song from [startMs] in; the screen comes up if it isn't there */
     fun play(track: Track, startMs: Long) {

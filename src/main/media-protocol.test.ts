@@ -1,23 +1,45 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./youtube/client", () => ({ getYouTube: () => Promise.reject(new Error("offline in tests")), resetYouTube: () => undefined }));
+vi.mock("./youtube/client", () => ({ getYouTube: () => Promise.reject(new Error("offline in tests")), trustYouTube: () => undefined, doubtYouTube: () => undefined }));
 
-const { fetchRange, followedBy, piecewise } = await import("./media-protocol");
+const { AnotherFileError, piecewise } = await import("./media-protocol");
 
 const FILE = Uint8Array.from({ length: 20 }, (_, i) => i);
+const URL = "https://example.test/a";
 const asked: string[] = [];
 
-/** a stream server that answers ranges of FILE, at most `cap` bytes each */
-function serve(cap = Infinity, refuseFrom = Infinity) {
-  vi.stubGlobal("fetch", async (_url: string, init: { headers: { range: string } }) => {
-    asked.push(init.headers.range);
+/** what the next requests meet, in order; after those, all is well */
+type Trouble = "down" | "nothing" | number | { after: number; then: "reset" | "quiet" };
+
+/** a server that answers ranges of FILE, at most `cap` bytes each, once it's through with its troubles */
+function serve(troubles: Trouble[] = [], cap = Infinity) {
+  const waiting = [...troubles];
+  vi.stubGlobal("fetch", async (url: string, init: { headers: { range: string } }) => {
+    asked.push(`${url === URL ? "" : `${url} `}${init.headers.range.slice(6)}`);
     const [, a, b] = /bytes=(\d+)-(\d+)/.exec(init.headers.range)!.map(Number);
-    if (a >= refuseFrom) return new Response(null, { status: 403 });
+    const trouble = waiting.shift();
+    if (trouble === "down") throw new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }) });
+    if (typeof trouble === "number") return new Response(null, { status: trouble });
+    if (trouble === "nothing") return new Response(new Uint8Array(0), { status: 206 });
+    if (trouble) {
+      const { after, then } = trouble;
+      const sound = new ReadableStream<Uint8Array>({
+        start(controller) {
+          if (after) controller.enqueue(FILE.slice(a, a + after));
+        },
+        pull(controller) {
+          if (then === "reset") controller.error(new TypeError("terminated", { cause: new Error("read ECONNRESET") }));
+          else return new Promise(() => undefined);
+        },
+      });
+      return new Response(sound, { status: 206 });
+    }
     return new Response(FILE.slice(a, Math.min(b + 1, a + cap)), { status: 206 });
   });
 }
 
-const body = (bytes: Uint8Array) => new Response(bytes).body!;
+const song = (options: Partial<Parameters<typeof piecewise>[0]> = {}) =>
+  piecewise({ url: URL, start: 0, end: 19, signal: new AbortController().signal, pieceBytes: 8, stallMs: 40, patienceMs: 400, againMs: 1, ...options });
 
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<number[]> {
   const out: number[] = [];
@@ -35,68 +57,96 @@ afterEach(() => {
 });
 
 describe("piecewise", () => {
-  it("answers the whole range, fetching the rest a piece at a time after the first", async () => {
+  it("answers the whole range, a piece at a time", async () => {
     serve();
-    const stream = piecewise(body(FILE.slice(2, 6)), "https://example.test/a", 2, 13, new AbortController().signal, 4);
-    expect(await readAll(stream)).toEqual([...FILE.slice(2, 14)]);
-    expect(asked).toEqual(["bytes=6-9", "bytes=10-13"]);
+    expect(await readAll(song({ start: 2, end: 13, pieceBytes: 4 }))).toEqual([...FILE.slice(2, 14)]);
+    expect(asked).toEqual(["2-5", "6-9", "10-13"]);
   });
 
   it("carries on from where a short piece stopped", async () => {
-    serve(3);
-    const stream = piecewise(body(FILE.slice(0, 4)), "https://example.test/a", 0, 11, new AbortController().signal, 4);
-    expect(await readAll(stream)).toEqual([...FILE.slice(0, 12)]);
-    expect(asked).toEqual(["bytes=4-7", "bytes=7-10", "bytes=10-11"]);
+    serve([], 3);
+    expect(await readAll(song({ end: 7, pieceBytes: 4 }))).toEqual([...FILE.slice(0, 8)]);
+    expect(asked).toEqual(["0-3", "3-6", "6-7"]);
   });
 
-  it("fails when YouTube refuses a later piece, so the player asks again", async () => {
-    serve(Infinity, 8);
-    const stream = piecewise(body(FILE.slice(0, 4)), "https://example.test/a", 0, 15, new AbortController().signal, 4);
-    await expect(readAll(stream)).rejects.toThrow(/403 part-way/);
-  });
-
-  it("gives up when the bytes stop coming part-way, so the player asks again", async () => {
-    // a piece that sends two bytes and then goes quiet for good
-    const quiet = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(FILE.slice(0, 2)) });
-    const stream = piecewise(quiet, "https://example.test/a", 0, 11, new AbortController().signal, 4, 30);
-    await expect(readAll(stream)).rejects.toThrow(/stopped sending/);
-  });
-});
-
-describe("followedBy", () => {
-  it("starts with what's here and carries on with the rest, then the pieces after it", async () => {
+  it("starts with the bytes that are here already", async () => {
     serve();
-    const { signal } = new AbortController();
-    const joined = followedBy(FILE.slice(0, 5), fetchRange("https://example.test/a", 5, 9, signal));
-    expect(await readAll(piecewise(joined, "https://example.test/a", 0, 19, signal, 5))).toEqual([...FILE]);
-    expect(asked).toEqual(["bytes=5-9", "bytes=10-14", "bytes=15-19"]);
+    expect(await readAll(song({ head: FILE.slice(0, 5) }))).toEqual([...FILE]);
+    expect(asked).toEqual(["5-12", "13-19"]);
+    asked.length = 0;
+    expect(await readAll(song({ end: 4, head: FILE.slice(0, 5) }))).toEqual([0, 1, 2, 3, 4]);
+    expect(asked).toEqual([]);
   });
 
-  it("ends where it's all here, and fails when the rest doesn't come", async () => {
-    expect(await readAll(followedBy(FILE.slice(0, 5), null))).toEqual([0, 1, 2, 3, 4]);
-    await expect(readAll(followedBy(FILE.slice(0, 5), Promise.resolve(new Response(null, { status: 403 }))))).rejects.toThrow(/403/);
-    await expect(readAll(followedBy(FILE.slice(0, 5), Promise.reject(new Error("gone"))))).rejects.toThrow("gone");
-  });
-});
-
-describe("fetchRange", () => {
-  it("gives up when YouTube doesn't start answering in time", async () => {
-    vi.stubGlobal("fetch", (_url: string, init: { signal: AbortSignal }) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason))));
-    await expect(fetchRange("https://example.test/a", 0, 1, new AbortController().signal, 20)).rejects.toThrow(/didn't answer/);
-  });
-
-  it("stops when the player no longer wants the piece", async () => {
-    vi.stubGlobal("fetch", (_url: string, init: { signal: AbortSignal }) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason))));
-    const control = new AbortController();
-    const pending = fetchRange("https://example.test/a", 0, 1, control.signal, 5000);
-    control.abort(new Error("seeked away"));
-    await expect(pending).rejects.toThrow("seeked away");
-  });
-
-  it("passes a timely answer through", async () => {
+  it("takes a piece in at once and only asks for the next when there's room for it", async () => {
+    // YouTube hangs up on a connection that's read as slowly as a song plays
     serve();
-    const response = await fetchRange("https://example.test/a", 2, 5, new AbortController().signal, 1000);
-    expect(response.status).toBe(206);
-    expect(asked).toEqual(["bytes=2-5"]);
+    const reader = song().getReader();
+    await vi.waitFor(() => expect(asked).toEqual(["0-7"]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked).toEqual(["0-7"]);
+    await reader.read();
+    await vi.waitFor(() => expect(asked).toEqual(["0-7", "8-15"]));
+  });
+
+  it("goes on from the same byte when the connection breaks part-way", async () => {
+    serve([{ after: 3, then: "reset" }, { after: 2, then: "reset" }]);
+    expect(await readAll(song())).toEqual([...FILE]);
+    expect(asked).toEqual(["0-7", "3-10", "5-12", "13-19"]);
+  });
+
+  it("goes on when the bytes stop coming without a word", async () => {
+    serve([{ after: 3, then: "quiet" }]);
+    expect(await readAll(song())).toEqual([...FILE]);
+    expect(asked).toEqual(["0-7", "3-10", "11-18", "19-19"]);
+  });
+
+  it("waits for a connection that's gone to come back", async () => {
+    serve([{ after: 3, then: "reset" }, "down", "down", "down", "down", "down"]);
+    expect(await readAll(song())).toEqual([...FILE]);
+  });
+
+  it("gives up on it after a while, and says so", async () => {
+    serve(Array(1000).fill("down"));
+    const gaveUp = vi.fn();
+    await expect(readAll(song({ patienceMs: 30, gaveUp }))).rejects.toThrow("fetch failed");
+    expect(gaveUp).toHaveBeenCalledOnce();
+  });
+
+  it("asks where the file is now when its address is refused", async () => {
+    serve([{ after: 8, then: "reset" }, 403]);
+    const renew = vi.fn(async (refused: boolean) => (refused ? "https://example.test/b" : URL));
+    expect(await readAll(song({ renew }))).toEqual([...FILE]);
+    expect(renew.mock.calls).toEqual([[false], [true]]);
+    expect(asked).toEqual(["0-7", "8-15", "https://example.test/b 8-15", "https://example.test/b 16-19"]);
+  });
+
+  it("fails when it's refused again and again, or is another file by now, so the player asks afresh", async () => {
+    serve([403, 403, 403]);
+    await expect(readAll(song({ renew: async () => URL }))).rejects.toThrow(/answered 403/);
+    expect(asked).toHaveLength(3);
+    asked.length = 0;
+    serve([{ after: 4, then: "reset" }]);
+    await expect(readAll(song({ renew: () => Promise.reject(new AnotherFileError("another file")) }))).rejects.toThrow(/another file/);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("doesn't go round for ever when a server answers with nothing", async () => {
+    serve(Array(1000).fill("nothing"));
+    await expect(readAll(song())).rejects.toThrow(/answered with nothing/);
+    expect(asked.length).toBeLessThan(5);
+  });
+
+  it("stops asking once nobody listens", async () => {
+    serve(Array(1000).fill("down"));
+    const listener = new AbortController();
+    const reader = song({ signal: listener.signal, patienceMs: 5000 }).getReader();
+    void reader.read().catch(() => undefined);
+    await vi.waitFor(() => expect(asked.length).toBeGreaterThan(2));
+    listener.abort();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const count = asked.length;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(asked.length).toBe(count);
   });
 });

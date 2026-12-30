@@ -1,6 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
 import { Pool, PremiumAudio } from "./premium";
 
+/** a song that isn't patient: tests can't wait a minute */
+const song = (length: number, open: () => { stream: ReadableStream<Uint8Array>; abort(): void }, { pool = new Pool(), stallMs = 30, patienceMs = 60 } = {}) => new PremiumAudio(length, open, pool, stallMs, patienceMs, 1);
+
+/** sources that each do as they're told: send these bytes, then end, break, or go quiet */
+function sources(...runs: { send: number[]; then: "end" | "break" | "quiet" }[]) {
+  const opened: { aborted: boolean }[] = [];
+  const open = () => {
+    const { send, then } = runs[Math.min(opened.length, runs.length - 1)];
+    const one = { aborted: false };
+    opened.push(one);
+    const stream = new ReadableStream<Uint8Array>({
+      start: (c) => void (send.length && c.enqueue(Uint8Array.from(send))),
+      pull(c) {
+        if (then === "end") c.close();
+        else if (then === "break") c.error(new TypeError("terminated", { cause: new Error("read ECONNRESET") }));
+        else return new Promise(() => undefined);
+      },
+    });
+    return { stream, abort: () => void (one.aborted = true) };
+  };
+  return { open, opened };
+}
+
 /** a source the test feeds by hand, like SABR handing over segments */
 function feed() {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -49,13 +72,11 @@ describe("PremiumAudio", () => {
   });
 
   it("fails when the audio stops short, so the song can be played the usual way", async () => {
-    const { source, push, end } = feed();
-    const audio = new PremiumAudio(6, () => source, new Pool());
+    const audio = song(6, sources({ send: [1, 2, 3], then: "end" }).open);
     const tail = readAll(audio.read(4, 5));
-    push(1, 2, 3);
-    end();
     await expect(tail).rejects.toThrow(/stopped at 3 of 6/);
     expect(audio.failed).toBe(true);
+    expect(audio.lost).toBe(false);
     expect(audio.spent).toBe(true);
     // what did arrive can still be read
     expect(await readAll(audio.read(0, 2))).toEqual([1, 2, 3]);
@@ -85,14 +106,22 @@ describe("PremiumAudio", () => {
     expect(songs[2].spent).toBe(false);
   });
 
-  it("fails when the audio stops arriving for too long, so the song can be played the usual way", async () => {
-    const { source, push } = feed();
-    const audio = new PremiumAudio(6, () => source, new Pool(), 30);
-    const all = readAll(audio.read(0, 5));
-    push(1, 2);
-    await expect(all).rejects.toThrow(/stopped arriving/);
+  it("carries on from where it was when the connection breaks, as if nothing had happened", async () => {
+    const { open, opened } = sources({ send: [1, 2], then: "break" }, { send: [], then: "break" }, { send: [1, 2, 3, 4], then: "quiet" }, { send: [1, 2, 3, 4, 5, 6], then: "end" });
+    const audio = song(6, open);
+    expect(await readAll(audio.read(0, 5))).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(opened.map((one) => one.aborted)).toEqual([true, true, true, false]);
+    expect(audio.spent).toBe(false);
+  });
+
+  it("gives up when the audio doesn't come back for too long, and knows that only the connection was lost", async () => {
+    const { open, opened } = sources({ send: [1, 2], then: "quiet" });
+    const audio = song(6, open);
+    await expect(readAll(audio.read(0, 5))).rejects.toThrow(/stopped arriving/);
     expect(audio.failed).toBe(true);
-    expect(source.aborted).toBe(true);
+    expect(audio.lost).toBe(true);
+    expect(opened.length).toBeGreaterThan(1);
+    expect(opened.every((one) => one.aborted)).toBe(true);
   });
 
   it("keeps only the two newest songs downloading, so skipping through songs doesn't pile up downloads", async () => {

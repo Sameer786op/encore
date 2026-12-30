@@ -25,6 +25,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -188,13 +189,19 @@ class Audius(http: OkHttpClient, private val clock: () -> Long = System::current
         }
     }
 
-    /** songs like this one: what Audius relates to it, its own genre first */
+    /** songs like this one: what Audius relates to it, its own genre first. Fails only when Audius couldn't be asked at all */
     suspend fun similar(track: Track): List<Track> = coroutineScope {
         val id = track.sourceId
+        val trouble = AtomicReference<IOException?>()
         suspend fun orNone(get: suspend () -> List<Track>): List<Track> = try {
             get()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GoneException) {
+            emptyList()
+        } catch (e: IOException) {
+            trouble.set(e)
+            emptyList()
         } catch (e: Exception) {
             emptyList()
         }
@@ -203,6 +210,7 @@ class Audius(http: OkHttpClient, private val clock: () -> Long = System::current
         val more = async { if (genre == null) emptyList() else orNone { songs(ask("/tracks/recommended", "limit" to 20, "genre" to genre)) } }
         val same = related.await().filter { genres[it.sourceId] == genre }
         (same + more.await() + related.await()).uniqueBy { it.id }.filter { it.id != track.id && it.durationMs < LONG_MS }.take(30)
+            .ifEmpty { trouble.get()?.let { throw it } ?: emptyList() }
     }
 
     /** an artist's page: who they are and their songs, most played first; [id] with or without `audius:` */

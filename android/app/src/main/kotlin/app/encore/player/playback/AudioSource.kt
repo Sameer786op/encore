@@ -69,7 +69,7 @@ internal fun Uri.source(): Pair<TrackSource, String>? {
 }
 
 /** there was no audio for the song; `unplayable` when it was plainly said that it can't be played */
-class SongUnavailableException(message: String?, val unplayable: Boolean, /** YouTube only plays it in its own player */ val refused: Boolean = false) : IOException(message)
+class SongUnavailableException(message: String?, val unplayable: Boolean, /** YouTube only plays it in its own player */ val refused: Boolean = false, /** YouTube wants a moment first */ val moment: Boolean = false) : IOException(message)
 
 @UnstableApi
 class AudioDataSourceFactory(
@@ -271,7 +271,7 @@ private fun Streams.find(uri: Uri, fresh: Boolean): AudioStream = try {
     val quality = if (uri.getQueryParameter(QUALITY) == LOW) YouTubeQuality.Low else YouTubeQuality.Best
     waitFor { resolve(uri.lastPathSegment!!, quality, fresh) }
 } catch (e: StreamUnavailableException) {
-    throw SongUnavailableException(e.message, e.unplayable, e.refused)
+    throw SongUnavailableException(e.message, e.unplayable, e.refused, e.moment)
 }
 
 /** the song's sound is now another file than the one that was playing: the player has to start it afresh from where it was */

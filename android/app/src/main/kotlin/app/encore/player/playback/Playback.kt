@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /** a short message for the bottom of the screen */
 data class Notice(val text: String, val isError: Boolean = false)
@@ -108,7 +109,8 @@ class Playback(
     /** YouTube's own player, for songs YouTube won't hand to this one */
     val official = OfficialPlayer(this)
     /** the app is on screen: YouTube's player only plays where it can be seen */
-    private var onScreen = false
+    @Volatile var onScreen = false
+        private set
     /** a song that needs YouTube's player came up while the app wasn't on screen */
     private var waitsForScreen = false
 
@@ -126,8 +128,8 @@ class Playback(
     private var applying = false
     /** where the song is while there's no player to ask */
     private var restingPositionMs = 0L
-    /** the song that was last started afresh because its sound became another file, and when */
-    private var restartedAfter: Pair<String, Long>? = null
+    /** the song that was last started again from where it broke, how often, and when */
+    private var restarts = Restarts("", 0, 0L)
     /** play was pressed before the player was ready */
     private var playWhenAttached = false
     /** the queue was changed before the saved one was read, so the saved one is dropped */
@@ -135,6 +137,9 @@ class Playback(
     private val restored = CompletableDeferred<Unit>()
 
     private var failuresInARow = 0
+    private var goneInARow = 0
+    /** the queue ran out, and the music goes on as soon as there are similar songs: until then it shows as loading */
+    private var waitsForMore = false
     /** bumped whenever a new queue replaces the old one, so a late radio answer doesn't land in it */
     private var generation = 0
     private var radio: Deferred<Int>? = null
@@ -324,6 +329,7 @@ class Playback(
     fun togglePlay() {
         if (_queue.value.current == null) return
         if (onYouTube) return if (official.wantsToPlay) official.pause() else official.resume()
+        if (waitsForMore) return pause()
         val exo = player
         if (exo == null) {
             playWhenAttached = !playWhenAttached
@@ -338,6 +344,7 @@ class Playback(
 
     fun pause() {
         waitsForScreen = false
+        waitsForMore = false
         if (onYouTube) return official.pause()
         playWhenAttached = false
         player?.pause()
@@ -430,7 +437,7 @@ class Playback(
         newQueue { loadQueue(it.copy(shuffle = false, unshuffled = null), listOf(track), 0, PlayContext("radio", "${track.title} Radio", track.id)) }
         start()
         scope.launch {
-            if (extendWithRadio().await() == 0) notice("Couldn’t find similar songs right now", error = true)
+            if (extendWithRadio().await() <= 0) notice("Couldn’t find similar songs right now", error = true)
         }
     }
 
@@ -520,6 +527,7 @@ class Playback(
     }
 
     private fun start() {
+        waitsForMore = false
         carriesOn = false
         leaving = false
         if (onYouTube) return official.resume()
@@ -576,10 +584,27 @@ class Playback(
     private fun continueWithRadioOrStop(auto: Boolean) {
         if (!settings.autoplay.value || _queue.value.items.isEmpty() || _queue.value.items.last().track.isLive) return rewindAndPause()
         val from = _queue.value.current?.uid
+        waitsForMore = auto
+        refreshStatus()
         scope.launch {
-            extendWithRadio().await()
+            val giveUpAt = SystemClock.elapsedRealtime() + CONNECTION_WAIT_MS
+            var answered = 0
+            // when nobody could be asked, there's no connection, or none that gets anything through: the music waits for it instead
+            // of ending here
+            while (true) {
+                val found = extendWithRadio().await()
+                if (found > 0 || !auto) break
+                if (found != NOT_ASKED) answered++
+                if (_queue.value.current?.uid != from || answered >= RADIO_TRIES || SystemClock.elapsedRealtime() > giveUpAt) break
+                delay(RADIO_AGAIN_MS)
+                // paused, or something else was played meanwhile
+                if (_queue.value.current?.uid != from || !waitsForMore) {
+                    waitsForMore = false
+                    return@launch
+                }
+            }
+            waitsForMore = false
             val state = _queue.value
-            // something else was played meanwhile
             if (state.current?.uid != from) return@launch
             val target = nextIndex(state, auto)
             if (target != null && target != state.index) goTo(target, play = true) else rewindAndPause()
@@ -591,7 +616,7 @@ class Playback(
         if (state.context?.kind == "radio" && state.upcoming.size <= 2) extendWithRadio()
     }
 
-    /** add songs like the last one to the end of the queue; answers how many were added */
+    /** add songs like the last one to the end of the queue; answers how many were added, or [NOT_ASKED] when nobody could be asked */
     private fun extendWithRadio(): Deferred<Int> {
         radio?.let { if (it.isActive && radioGeneration == generation) return it }
         val seed = _queue.value.items.lastOrNull()?.track?.takeIf { !it.isLive } ?: return CompletableDeferred(0)
@@ -607,6 +632,8 @@ class Playback(
                 more.size
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: IOException) {
+                NOT_ASKED
             } catch (e: Exception) {
                 0
             } finally {
@@ -632,28 +659,44 @@ class Playback(
 
     private fun onFailed(error: PlaybackException) {
         val item = _queue.value.current ?: return
-        if (error.causes().any { it is SongChangedException } && restartedAfter?.let { it.first == item.uid && SystemClock.elapsedRealtime() - it.second < 20_000 } != true) {
-            // from where it was, now that the player reads the new one from its start
-            restartedAfter = item.uid to SystemClock.elapsedRealtime()
-            player?.prepare()
-            return
-        }
+        val unavailable = error.causes().firstNotNullOfOrNull { it as? SongUnavailableException }
         // with Premium, songs come through the account, and never in YouTube's own player
-        if (error.causes().any { it is SongUnavailableException && it.refused }) return if (hasPremium()) giveUpOn(item.track, "YouTube Music didn’t send it") else playOnYouTube(item.track)
+        if ((unavailable?.refused == true || unavailable?.moment == true) && !hasPremium()) return playOnYouTube(item.track)
+        // whatever broke (the sound became another file, the headphones changed, a decoder gave up), the song goes on from where it
+        // was; only one that can't be had, or that keeps breaking, is passed over
+        val worthIt = unavailable?.unplayable != true || (item.track.isLive && (player?.currentPosition ?: 0) > STEADY_MS)
+        if (worthIt && playAgain(item.uid)) return
         val why = when (item.track.source) {
             TrackSource.Local -> error.causes().firstNotNullOfOrNull { (it as? SongUnavailableException)?.message } ?: "this phone can’t read the file"
             TrackSource.Audius -> audius.problemWith(item.track.sourceId)
             TrackSource.Station -> stations.problemWith(item.track.sourceId) ?: "it isn’t answering right now"
             else -> null
         }
-        giveUpOn(item.track, why)
+        giveUpOn(item.track, why, gone = unavailable?.unplayable == true && item.track.source == TrackSource.YouTube)
     }
 
-    /** goes on to the next song, unless several in a row have failed */
-    private fun giveUpOn(track: Track, why: String?) {
-        failuresInARow++
-        if (failuresInARow >= MAX_FAILURES_IN_A_ROW) {
+    private class Restarts(val uid: String, val count: Int, val at: Long)
+
+    /** starts the song again from where it broke, a moment later each time; false when it has broken too often lately */
+    private fun playAgain(uid: String): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val count = restarts.takeIf { it.uid == uid && now - it.at < STEADY_MS }?.count ?: 0
+        if (count >= MAX_RESTARTS) return false
+        restarts = Restarts(uid, count + 1, now)
+        scope.launch {
+            delay(count * 1_500L)
+            val exo = player ?: return@launch
+            if (_queue.value.current?.uid == uid && exo.playbackState == Player.STATE_IDLE) exo.prepare()
+        }
+        return true
+    }
+
+    /** goes on to the next song, unless several in a row have failed; one that's [gone] from YouTube says nothing about the next */
+    private fun giveUpOn(track: Track, why: String?, gone: Boolean = false) {
+        if (gone) goneInARow++ else failuresInARow++
+        if (failuresInARow >= MAX_FAILURES_IN_A_ROW || goneInARow >= MAX_GONE_IN_A_ROW) {
             failuresInARow = 0
+            goneInARow = 0
             playWhenAttached = false
             player?.pause()
             notice("Playback stopped: several songs in a row wouldn’t load. Check your connection.", error = true)
@@ -717,6 +760,7 @@ class Playback(
             hear(player?.currentMediaItem?.mediaId, isPlaying)
             if (isPlaying) {
                 failuresInARow = 0
+                goneInARow = 0
                 val track = _queue.value.current?.track
                 val format = player?.audioFormat
                 if (track?.source == TrackSource.Local && format != null) files.learned(track.sourceId, format.sampleMimeType, format.sampleRate, format.bitrate, player?.duration ?: 0)
@@ -805,8 +849,8 @@ class Playback(
             PlayerStatus(wantsToPlay = playWhenAttached, durationMs = fallbackDuration, radioLoading = radioLoading)
         } else {
             val state = exo.playbackState
-            val wants = exo.playWhenReady && state != Player.STATE_IDLE && state != Player.STATE_ENDED
-            val buffering = wants && state == Player.STATE_BUFFERING
+            val wants = waitsForMore || exo.playWhenReady && state != Player.STATE_IDLE && state != Player.STATE_ENDED
+            val buffering = waitsForMore || wants && state == Player.STATE_BUFFERING
             PlayerStatus(
                 wantsToPlay = wants,
                 playing = exo.isPlaying,
@@ -856,7 +900,12 @@ class Playback(
         // the queue is about to run out: find similar songs early so the next one is ready in time
         if (settings.autoplay.value && nextIndex(state, auto = true) == null && remaining in 1..PRELOAD_MS + settings.transitions.value.seconds * 3_000L && radioAskedFor != current.uid) {
             radioAskedFor = current.uid
-            extendWithRadio()
+            // the connection may be gone just now: there's time to ask once more
+            scope.launch {
+                if (extendWithRadio().await() > 0) return@launch
+                delay(RADIO_AGAIN_MS)
+                if (radioAskedFor == current.uid) radioAskedFor = null
+            }
         }
         if (System.currentTimeMillis() - lastSave >= SAVE_EVERY_MS) saveNow()
         return watchForSilence(exo, current.track, duration)
@@ -880,6 +929,15 @@ class Playback(
     private companion object {
         const val RESTART_AFTER_MS = 3_000L
         const val MAX_FAILURES_IN_A_ROW = 3
+        const val MAX_GONE_IN_A_ROW = 25
+        /** how often a song that breaks is started again from there, and how long it has to play for that to be forgotten */
+        const val MAX_RESTARTS = 3
+        const val STEADY_MS = 30_000L
+        /** nothing to go on with: how long before asking again, how often YouTube may have nothing, and how long a connection is waited for */
+        const val RADIO_AGAIN_MS = 3_000L
+        const val RADIO_TRIES = 3
+        const val NOT_ASKED = -1
+        const val CONNECTION_WAIT_MS = 10 * 60_000L
         /** how long before the end to look for similar songs, as on the desktop */
         const val PRELOAD_MS = 30_000L
         const val SAVE_EVERY_MS = 5_000L

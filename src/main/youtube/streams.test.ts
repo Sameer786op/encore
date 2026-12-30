@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("./client", () => ({ getYouTube: () => Promise.reject(new Error("offline in tests")), resetYouTube: () => undefined }));
+vi.mock("./client", () => ({ getYouTube: () => Promise.reject(new Error("offline in tests")), trustYouTube: () => undefined, doubtYouTube: () => undefined }));
 
 const { explainProblem, pickAudioFormat } = await import("./streams");
 const { HELD_BACK, NEEDS_ACCOUNT, NO_CONNECTION } = await import("@shared/types");

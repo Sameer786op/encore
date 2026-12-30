@@ -11,7 +11,7 @@ vi.mock("youtubei.js", () => ({
   UniversalCache: class {},
 }));
 
-const { configureYouTube, getYouTube, resetYouTube } = await import("./client");
+const { configureYouTube, doubtYouTube, getYouTube, resetYouTube, trustYouTube } = await import("./client");
 const dir = mkdtempSync(join(tmpdir(), "vyse-client-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -28,5 +28,46 @@ describe("a session with YouTube", () => {
     resetYouTube();
     await getYouTube();
     expect(made).toHaveLength(2);
+  });
+
+  it("stays while it hands over songs, however long that is, and goes after a few hours without one", async () => {
+    vi.useFakeTimers();
+    try {
+      resetYouTube();
+      const from = made.length;
+      await getYouTube();
+      for (let hour = 0; hour < 12; hour++) {
+        vi.advanceTimersByTime(3_600_000);
+        await getYouTube();
+        trustYouTube();
+      }
+      expect(made).toHaveLength(from + 1);
+      vi.advanceTimersByTime(7 * 3_600_000);
+      await getYouTube();
+      expect(made).toHaveLength(from + 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes at the first failure when it never worked, and after three in a row when it did", async () => {
+    resetYouTube();
+    const from = made.length;
+    await getYouTube();
+    doubtYouTube();
+    await getYouTube();
+    expect(made).toHaveLength(from + 2);
+    trustYouTube();
+    doubtYouTube();
+    doubtYouTube();
+    await getYouTube();
+    trustYouTube();
+    doubtYouTube();
+    doubtYouTube();
+    await getYouTube();
+    expect(made).toHaveLength(from + 2);
+    doubtYouTube();
+    await getYouTube();
+    expect(made).toHaveLength(from + 3);
   });
 });

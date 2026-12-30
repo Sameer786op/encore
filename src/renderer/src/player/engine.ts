@@ -39,6 +39,8 @@ export interface EngineEvents {
   worthAnotherTry(track: Track): Promise<boolean>;
   /** the stream failed for good */
   onFailed(track: Track): void;
+  /** the next song, being got ready on the other deck, didn't come */
+  onPreloadLost(track: Track): void;
   /** how loud a station has turned out to broadcast, in dB against YouTube's reference level */
   onStationLoudness(track: Track, db: number): void;
 }
@@ -53,6 +55,15 @@ const LEVEL_EASE_S = 0.9;
 const RETUNE_MS = 1200;
 const RETUNES = 4;
 const STEADY_S = 20;
+/** a song that has played this long since it was opened again has earned another go when it breaks once more */
+const PLAYS_AGAIN_S = 15;
+/** how often to look whether the song that should be playing is */
+const WATCH_MS = 1000;
+/** a song that has stood still for this long, with nothing said about it, is opened again from there (the app looks for a lost
+ *  connection for a minute itself, so this is for when something went wrong without a word) */
+const STUCK_MS = 80_000;
+/** and one that has its sound at hand and still doesn't move, sooner */
+const STUCK_READY_MS = 6_000;
 /** how long the reverb rings on; also how long to wait before switching it off */
 const REVERB_SECONDS = 3.2;
 /** the limiter's ceiling: a little headroom normally, and with Pure sound only enough to stop clipping */
@@ -123,6 +134,8 @@ class Deck {
   readonly fade: GainNode;
   track: Track | null = null;
   attempt = 0;
+  /** where in the song this attempt began */
+  openedAt = 0;
   seekOnLoad: number | null = null;
   stopTimer: ReturnType<typeof setTimeout> | undefined;
   /** a station that was let go of when it was paused */
@@ -152,6 +165,7 @@ class Deck {
     if (this.track?.id !== track.id) this.retunes = 0;
     this.track = track;
     this.attempt = attempt;
+    this.openedAt = startAt;
     this.resting = false;
     this.seekOnLoad = startAt > 0 && !isLive(track) ? startAt : null;
     // a station is another stretch of sound each time, so each gets an address of its own
@@ -268,9 +282,40 @@ export class AudioEngine {
     this.meter = new LiveMeter(ctx);
     // Windows can suspend the context behind our back (a device change, a call, a lid closed):
     // the song would seem to play on while nothing is heard, so wake it as soon as it happens
-    ctx.addEventListener("statechange", () => {
-      if (ctx.state === "suspended" && !this.activeDeck.audio.paused) void ctx.resume();
-    });
+    ctx.addEventListener("statechange", () => this.wake());
+    setInterval(() => this.watch(), WATCH_MS);
+  }
+
+  /** the sound itself is asleep while a song plays: that's never meant */
+  private wake(): void {
+    if (this.ctx.state !== "running" && this.ctx.state !== "closed" && !this.activeDeck.audio.paused) void this.ctx.resume().catch(() => undefined);
+  }
+
+  private watched = { track: "", time: -1, since: 0 };
+
+  /** a song that should be playing and stands still is got going again: waking the sound once isn't always enough, and now and
+   *  then a song hangs without an error */
+  private watch(): void {
+    const { audio, track, seekOnLoad } = this.activeDeck;
+    if (!track || audio.paused || audio.ended || audio.error) {
+      this.watched.time = -1;
+      return;
+    }
+    this.wake();
+    const now = performance.now();
+    if (audio.currentTime !== this.watched.time || track.id !== this.watched.track) {
+      this.watched = { track: track.id, time: audio.currentTime, since: now };
+      return;
+    }
+    const still = now - this.watched.since;
+    const ready = audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+    // a laptop that was asleep, or a page that was held up, has only just come back to it
+    if (this.ctx.state !== "running" || still < (ready ? STUCK_READY_MS : STUCK_MS)) return;
+    console.warn(`[player] stood still for ${Math.round(still / 1000)} s${ready ? " with its sound at hand" : ""}; opened again`);
+    this.watched.time = -1;
+    failures.set(track.id, (failures.get(track.id) ?? 0) + 1);
+    this.activeDeck.open(track, this.activeDeck.attempt, seekOnLoad ?? audio.currentTime);
+    this.playDeck(this.activeDeck);
   }
 
   /** swap the built-in compressor for the look-ahead limiter once its script has loaded on the audio thread */
@@ -311,7 +356,12 @@ export class AudioEngine {
     const { audio } = deck;
     const isActive = () => deck === this.activeDeck;
     // while a deck is still loading toward where it should start, its 0:00 isn't real: say nothing yet
-    audio.addEventListener("timeupdate", () => isActive() && deck.seekOnLoad === null && this.events.onTime(audio.currentTime));
+    audio.addEventListener("timeupdate", () => {
+      if (!isActive() || deck.seekOnLoad !== null) return;
+      // it broke once and has played on well since: the next break is a new one
+      if (deck.attempt > 0 && audio.currentTime > deck.openedAt + PLAYS_AGAIN_S) deck.attempt = 0;
+      this.events.onTime(audio.currentTime);
+    });
     audio.addEventListener("durationchange", () => isActive() && Number.isFinite(audio.duration) && this.events.onDuration(audio.duration));
     audio.addEventListener("loadedmetadata", () => {
       if (deck.seekOnLoad !== null) {
@@ -345,8 +395,10 @@ export class AudioEngine {
       if (!track || !audio.getAttribute("src")) return;
       failures.set(track.id, (failures.get(track.id) ?? 0) + 1);
       if (!isActive()) {
-        // a song we were getting ready failed; try again when it's actually needed
+        // a song we were getting ready failed: it's asked for again in a moment, or when it's actually needed
+        const wasNext = !this.crossfade;
         deck.clear();
+        if (wasNext) this.events.onPreloadLost(track);
         return;
       }
       // a station that had been playing gets more than one more chance
@@ -456,6 +508,8 @@ export class AudioEngine {
     let target: Deck;
     if (idle.track?.id === track.id && idle.attempt === 0 && !isLive(track)) {
       target = idle;
+      // back to it before it had faded out: it mustn't be stopped now
+      clearTimeout(target.stopTimer);
       if (startAt > 0) {
         if (target.audio.readyState > 0) target.audio.currentTime = startAt;
         else target.seekOnLoad = startAt;
@@ -489,6 +543,7 @@ export class AudioEngine {
       return true;
     }
     if (idle.track?.id === track.id) {
+      if (!idle.audio.paused) idle.audio.pause();
       this.cue(idle, startAt);
       return true;
     }
@@ -508,6 +563,7 @@ export class AudioEngine {
     this.settleCrossfade();
     const from = this.activeDeck;
     const to = this.idleDeck;
+    clearTimeout(to.stopTimer);
     if (to.track?.id !== track.id) to.open(track, 0, startAt);
     else this.cue(to, startAt);
     this.active = this.decks.indexOf(to);

@@ -10,15 +10,17 @@ import { asWav } from "./local/asWav";
 import { AUDIO_TYPES } from "./local/local";
 import { isAudiusId, type Audius } from "./sources/audius";
 import { isStationId, type Stations } from "./sources/stations";
+import { isNetworkTrouble, pauseBefore, rest } from "./trouble";
 import { forgetAudio, resolveAudio, StreamUnavailableError, type AudioStream } from "./youtube/streams";
 
 // The audio element asks for encore-media://youtube/<videoId>. We resolve the
 // real stream here and forward the byte range it asks for, so seeking works,
 // the renderer never sees YouTube URLs, and Web Audio can process the sound
-// later without CORS trouble. YouTube is asked a few MB at a time, but each
+// later without CORS trouble. YouTube is asked for a piece at a time, but each
 // answer covers the whole range: Chromium takes the length of the first answer
 // as the length of the file here, and treated a seek past it as the end of the
-// song. Premium audio arrives over SABR instead of a file URL, so it's read
+// song. When the connection breaks, the song goes on from the same byte over a
+// new one, and the audio element never knows. Premium audio arrives over SABR instead of a file URL, so it's read
 // from memory as it comes in (youtube/premium.ts).
 // encore-media://local/<id> plays an indexed music file and
 // encore-media://art/<hash>.jpg serves cover art cut out of those files.
@@ -26,11 +28,19 @@ import { forgetAudio, resolveAudio, StreamUnavailableError, type AudioStream } f
 // encore-media://station/<id> is a radio station, which goes on until it's let go of, and
 // encore-media://cover/… has the covers of those two.
 
-const CHUNK_BYTES = 4 * 1024 * 1024;
+/**
+ * How much of a song is fetched in one go, about a minute of it. A piece is taken in as fast as it comes and the next one asked
+ * for once there's room: YouTube hangs up after half a minute on a connection that's only read as fast as the song plays.
+ */
+const PIECE_BYTES = 1024 * 1024;
 /** how long there is to start answering a request for a piece */
 const ANSWER_MS = 15_000;
-/** how long a piece may go without a byte arriving before the song is given up on and asked for again */
-const STALL_MS = 20_000;
+/** how long a piece may go without a byte arriving before it's asked for again */
+const STALL_MS = 8_000;
+/** how long a song waits for a lost connection to come back before the player is told */
+const PATIENCE_MS = 60_000;
+/** how often a song may be refused, or broken off by its server, without any more of it coming */
+const MAX_REFUSALS = 3;
 
 export function registerMediaScheme(): void {
   protocol.registerSchemesAsPrivileged([
@@ -59,7 +69,7 @@ function parseRange(header: string | null, total: number): { start: number; end:
 
 /**
  * A range of a song's file. The time limit covers the answer's headers only: the
- * bytes themselves may take as long as the connection needs, and [piecewise]
+ * bytes themselves may take as long as the connection needs, and piecewise
  * notices when they stop coming.
  */
 export async function fetchRange(url: string, start: number, end: number, signal: AbortSignal, answerMs = ANSWER_MS): Promise<Response> {
@@ -75,52 +85,140 @@ export async function fetchRange(url: string, start: number, end: number, signal
   }
 }
 
-/** the first piece's bytes, then the rest of the range up to end, fetched a piece at a time as they're read */
-export function piecewise(
-  first: ReadableStream<Uint8Array>,
-  url: string,
-  from: number,
-  end: number,
-  signal: AbortSignal,
-  pieceBytes = CHUNK_BYTES,
-  stallMs = STALL_MS,
-): ReadableStream<Uint8Array> {
-  let reader = first.getReader();
-  let at = from;
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      for (;;) {
-        const next = await readOrStall(reader, stallMs);
-        if (next === "stalled") {
-          // the connection went quiet; the audio element sees an error and asks again
-          void reader.cancel().catch(() => undefined);
-          controller.error(new Error(`${new URL(url).hostname} stopped sending for ${stallMs / 1000} s part-way through`));
-          return;
+/** an address that isn't honoured: YouTube's run out, and a computer Audius keeps a song on can go away */
+class RefusedError extends Error {}
+/** the song is only to be had as another file now, which can't carry on where this one stopped */
+export class AnotherFileError extends Error {}
+
+export interface Pieces {
+  url: string;
+  /** the first and the last byte wanted */
+  start: number;
+  end: number;
+  signal: AbortSignal;
+  /** the first bytes, where they're here already */
+  head?: Uint8Array;
+  /** where the same file is now, after the address was refused or the connection broke */
+  renew?(refused: boolean): Promise<string>;
+  /** it was no use: the player hears of it now */
+  gaveUp?(): void;
+  pieceBytes?: number;
+  stallMs?: number;
+  patienceMs?: number;
+  /** the first wait before another go; each one after is twice as long */
+  againMs?: number;
+}
+
+/** a range of a song's file, fetched a piece at a time as it's read, and carried on with from the same byte when something breaks */
+export function piecewise(pieces: Pieces): ReadableStream<Uint8Array> {
+  const { start, end, signal, head, renew, pieceBytes = PIECE_BYTES, stallMs = STALL_MS, patienceMs = PATIENCE_MS, againMs = 400 } = pieces;
+  let { url } = pieces;
+  let at = start;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  let room: (() => void) | null = null;
+  // nobody listens any more: the player went elsewhere in the song, or on to another one
+  const over = new AbortController();
+  const stop = () => {
+    over.abort();
+    room?.();
+    void reader?.cancel().catch(() => undefined);
+    reader = null;
+  };
+  if (signal.aborted) stop();
+  else signal.addEventListener("abort", stop, { once: true });
+
+  let tries = 0;
+  let refusals = 0;
+  let troubleSince = 0;
+  /** what went wrong, and whether it's worth another go; waits a little before that */
+  const goOnAfter = async (error: unknown): Promise<boolean> => {
+    void reader?.cancel().catch(() => undefined);
+    reader = null;
+    if (over.signal.aborted) return false;
+    const refused = error instanceof RefusedError;
+    const lost = !refused && isNetworkTrouble(error);
+    troubleSince ||= Date.now();
+    if (!lost && ++refusals >= MAX_REFUSALS) return false;
+    if (Date.now() - troubleSince >= patienceMs) return false;
+    // a break in a song that was coming in fine is mended at once
+    if (tries++ > 0) await rest(pauseBefore(tries - 1, againMs), over.signal);
+    if (over.signal.aborted) return false;
+    if (!renew) return true;
+    try {
+      url = await renew(refused);
+      return true;
+    } catch (again) {
+      // it can't be had any more, or not as this file; when only the connection is gone there may be another go
+      if (again instanceof AnotherFileError || !isNetworkTrouble(again)) throw again;
+      return goOnAfter(again);
+    }
+  };
+
+  const run = async (controller: ReadableStreamDefaultController<Uint8Array>): Promise<void> => {
+    if (head?.length) {
+      controller.enqueue(head);
+      at += head.length;
+    }
+    while (at <= end || reader) {
+      try {
+        if (!reader) {
+          while ((controller.desiredSize ?? 0) <= 0 && !over.signal.aborted) await new Promise<void>((resolve) => (room = resolve));
+          if (over.signal.aborted) return;
+          const answer = await fetchRange(url, at, Math.min(end, at + pieceBytes - 1), over.signal, ANSWER_MS);
+          if (answer.status !== 206 || !answer.body) {
+            await answer.body?.cancel();
+            throw new RefusedError(`${new URL(url).hostname} answered ${answer.status}${at > start ? " part-way through" : ""}`);
+          }
+          reader = answer.body.getReader();
         }
-        const { done, value } = next;
-        if (!done) {
+        const from = at;
+        for (;;) {
+          const next = await readOrStall(reader, stallMs);
+          if (over.signal.aborted) return;
+          if (next === "stalled") throw new Error(`${new URL(url).hostname} stopped sending for ${stallMs / 1000} s part-way through`);
+          if (next.done) break;
+          // never more than was asked for, whatever a server sends
+          const value = next.value.subarray(0, end + 1 - at);
           at += value.byteLength;
-          controller.enqueue(value);
-          return;
+          if (value.byteLength) controller.enqueue(value);
+          tries = refusals = troubleSince = 0;
         }
-        if (at > end) {
-          controller.close();
-          return;
-        }
-        const upstream = await fetchRange(url, at, Math.min(end, at + pieceBytes - 1), signal, Math.min(ANSWER_MS, stallMs));
-        if (upstream.status !== 206 || !upstream.body) {
-          await upstream.body?.cancel();
-          // the audio element sees an error and asks again with a fresh URL
-          controller.error(new Error(`${new URL(url).hostname} answered ${upstream.status} part-way through`));
-          return;
-        }
-        reader = upstream.body.getReader();
+        reader = null;
+        if (at === from) throw new Error(`${new URL(url).hostname} answered with nothing`);
+      } catch (error) {
+        if (over.signal.aborted) return;
+        const again = await goOnAfter(error).catch((why: unknown) => {
+          throw new Error(`${String(error instanceof Error ? error.message : error)}; ${why instanceof Error ? why.message : String(why)}`, { cause: why });
+        });
+        if (over.signal.aborted) return;
+        if (!again) throw error;
       }
+    }
+    controller.close();
+  };
+
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        run(controller)
+          .catch((error: unknown) => {
+            console.warn(`[media] ${error instanceof Error ? error.message : String(error)}`);
+            pieces.gaveUp?.();
+            try {
+              controller.error(error);
+            } catch {
+              // nobody was listening any more
+            }
+          })
+          .finally(() => signal.removeEventListener("abort", stop));
+      },
+      pull() {
+        room?.();
+      },
+      cancel: stop,
     },
-    cancel(reason) {
-      return reader.cancel(reason);
-    },
-  });
+    new ByteLengthQueuingStrategy({ highWaterMark: pieceBytes }),
+  );
 }
 
 function streamHeaders(stream: Pick<AudioStream, "mimeType" | "contentLength">, start: number, end: number): Record<string, string> {
@@ -134,7 +232,19 @@ function streamHeaders(stream: Pick<AudioStream, "mimeType" | "contentLength">, 
   };
 }
 
-async function handleYouTube(request: Request, videoId: string, quality: YouTubeQuality, fresh: boolean, retried = false): Promise<Response> {
+/**
+ * Requests whose song was given up on a moment ago. Chromium asks for a broken file again by itself, up to thirty times and
+ * without a word to the player: it's told no at once, so the player learns of it and can do something better.
+ */
+const givenUp = new Map<string, number>();
+const GIVEN_UP_MS = 20_000;
+
+function wasGivenUp(address: string): boolean {
+  for (const [known, at] of givenUp) if (Date.now() - at > GIVEN_UP_MS) givenUp.delete(known);
+  return givenUp.has(address);
+}
+
+async function handleYouTube(request: Request, videoId: string, quality: YouTubeQuality, fresh: boolean): Promise<Response> {
   const stream = await resolveAudio(videoId, { fresh, quality });
   const range = parseRange(request.headers.get("range"), stream.contentLength);
   if (!range) {
@@ -144,20 +254,21 @@ async function handleYouTube(request: Request, videoId: string, quality: YouTube
   const headers = streamHeaders(stream, start, end);
   if (stream.premium) return new Response(stream.premium.read(start, end), { status: 206, headers });
 
-  const url = stream.url!;
-  const firstEnd = Math.min(end, start + CHUNK_BYTES - 1);
-  const upstream = await fetchRange(url, start, firstEnd, request.signal);
-  if ((upstream.status === 403 || upstream.status === 410) && !retried) {
-    // the URL expired or was revoked; resolve a new one once
-    await upstream.body?.cancel();
-    forgetAudio(videoId, quality);
-    return handleYouTube(request, videoId, quality, true, true);
-  }
-  if (upstream.status !== 206 || !upstream.body) {
-    await upstream.body?.cancel();
-    return new Response(null, { status: 502 });
-  }
-  return new Response(piecewise(upstream.body, url, start, end, request.signal), { status: 206, headers });
+  const body = piecewise({
+    url: stream.url!,
+    start,
+    end,
+    signal: request.signal,
+    renew: async (refused) => {
+      // the address ran out or was revoked; a connection that broke says nothing against it
+      if (refused) forgetAudio(videoId, quality);
+      const now = await resolveAudio(videoId, { quality });
+      if (!now.url || now.contentLength !== stream.contentLength || now.mimeType !== stream.mimeType) throw new AnotherFileError("the song is another file now");
+      return now.url;
+    },
+    gaveUp: () => givenUp.set(request.url, Date.now()),
+  });
+  return new Response(body, { status: 206, headers });
 }
 
 async function handleAudius(request: Request, audius: Audius, id: string, fresh: boolean): Promise<Response> {
@@ -165,51 +276,22 @@ async function handleAudius(request: Request, audius: Audius, id: string, fresh:
   const range = parseRange(request.headers.get("range"), file.contentLength);
   if (!range) return new Response(null, { status: 416, headers: { "content-range": `bytes */${file.contentLength}` } });
   const { start, end } = range;
-  const headers = streamHeaders(file, start, end);
-  if (start < file.head.length) {
+  const body = piecewise({
+    url: file.url,
+    start,
+    end,
+    signal: request.signal,
     // the start is here already: it plays from that while the rest is on its way
-    const upTo = Math.min(end + 1, file.head.length);
-    const rest = upTo <= end ? fetchRange(file.url, upTo, Math.min(end, upTo + CHUNK_BYTES - 1), request.signal) : null;
-    return new Response(piecewise(followedBy(file.head.slice(start, upTo), rest), file.url, start, end, request.signal), { status: 206, headers });
-  }
-  const upstream = await fetchRange(file.url, start, Math.min(end, start + CHUNK_BYTES - 1), request.signal).catch((error: unknown) => {
-    if (request.signal.aborted || fresh) throw error;
-    return null;
-  });
-  if (upstream?.status !== 206 || !upstream.body) {
-    await upstream?.body?.cancel();
-    // the way to it has run out, or that computer went away: once more, from wherever it is now
-    return fresh ? new Response(null, { status: 502 }) : handleAudius(request, audius, id, true);
-  }
-  return new Response(piecewise(upstream.body, file.url, start, end, request.signal), { status: 206, headers });
-}
-
-/** bytes that are here already, then the ones on their way */
-export function followedBy(bytes: Uint8Array, rest: Promise<Response> | null): ReadableStream<Uint8Array> {
-  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  // one that fails is told of when it's needed, not before
-  rest?.catch(() => undefined);
-  return new ReadableStream<Uint8Array>({
-    start: (controller) => controller.enqueue(bytes),
-    async pull(controller) {
-      if (!reader) {
-        const answer = await rest;
-        if (!answer) return controller.close();
-        if (answer.status !== 206 || !answer.body) {
-          await answer.body?.cancel();
-          return controller.error(new Error(`The rest answered ${answer.status}`));
-        }
-        reader = answer.body.getReader();
-      }
-      const { done, value } = await reader.read();
-      if (done) controller.close();
-      else controller.enqueue(value);
+    head: start < file.head.length ? file.head.slice(start, Math.min(end + 1, file.head.length)) : undefined,
+    renew: async () => {
+      // the way to it has run out, or that computer went away: from wherever it is now
+      const now = await audius.file(id, { fresh: true });
+      if (now.contentLength !== file.contentLength) throw new AnotherFileError("the song is another file now");
+      return now.url;
     },
-    cancel(reason) {
-      if (reader) return reader.cancel(reason);
-      void rest?.then((answer) => answer.body?.cancel()).catch(() => undefined);
-    },
+    gaveUp: () => givenUp.set(request.url, Date.now()),
   });
+  return new Response(body, { status: 206, headers: streamHeaders(file, start, end) });
 }
 
 /** a station has no length and can't be sought in: its sound simply comes, for as long as it's listened to */
@@ -291,6 +373,7 @@ export function handleMediaProtocol(sources: MediaSources): void {
   protocol.handle(MEDIA_SCHEME, async (request) => {
     const url = new URL(request.url);
     const id = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
+    if (wasGivenUp(request.url)) return new Response(null, { status: 502 });
     try {
       if (url.hostname === "youtube" && /^[\w-]{11}$/.test(id)) {
         return await handleYouTube(request, id, url.searchParams.get("q") === "128" ? "128" : "best", url.searchParams.has("fresh"));

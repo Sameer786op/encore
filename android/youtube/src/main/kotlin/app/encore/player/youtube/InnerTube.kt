@@ -22,6 +22,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import java.net.URLEncoder
 import java.util.Base64
 import java.util.Locale
@@ -128,15 +129,34 @@ class InnerTube(
     private val sessionLock = Mutex()
     @Volatile private var session: Session? = null
 
+    /** when this visit last handed over a whole song, and how many songs in a row it has failed since */
+    @Volatile private var provenAt = 0L
+    private val doubts = AtomicInteger()
+
     /** a fresh visitor id on the next request, e.g. after YouTube stopped answering this one */
     fun resetSession() {
         session = null
+        provenAt = 0
+        doubts.set(0)
     }
 
+    /** this visit handed over a song: YouTube refuses many new visitors, so one that works is kept for as long as it does */
+    internal fun trustSession() {
+        provenAt = clock()
+        doubts.set(0)
+    }
+
+    /** a song failed in a way that may be the visit's doing: one that has worked gets a few more chances */
+    internal fun doubtSession() {
+        if (provenAt == 0L || doubts.incrementAndGet() >= DOUBTS) resetSession()
+    }
+
+    private fun Session.isGood() = clock() - maxOf(createdAt, provenAt) < SESSION_MAX_AGE_MS
+
     internal suspend fun session(): Session {
-        session?.takeIf { clock() - it.createdAt < SESSION_MAX_AGE_MS }?.let { return it }
+        session?.takeIf { it.isGood() }?.let { return it }
         return sessionLock.withLock {
-            session?.takeIf { clock() - it.createdAt < SESSION_MAX_AGE_MS }
+            session?.takeIf { it.isGood() }
                 ?: createSession().also { session = it }
         }
     }
@@ -237,6 +257,8 @@ class InnerTube(
 
     companion object {
         private const val SESSION_MAX_AGE_MS = 6 * 60 * 60 * 1000L
+        /** a visit that has handed over songs gets this many failures in a row before a new one takes its place */
+        private const val DOUBTS = 3
         private const val SILENCE_SECONDS = 10L
         private const val PING_MS = 1200L
 

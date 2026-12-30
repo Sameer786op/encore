@@ -12,8 +12,10 @@ export function connectMediaSession(): () => void {
   const session = navigator.mediaSession;
   const player = () => usePlayer.getState();
 
-  session.setActionHandler("play", () => player().togglePlay());
-  session.setActionHandler("pause", () => player().togglePlay());
+  const isOn = () => player().status === "playing" || player().status === "loading";
+  // each does what it says and nothing else: headphones say "play" again when they connect, and that used to stop the music
+  session.setActionHandler("play", () => !isOn() && player().togglePlay());
+  session.setActionHandler("pause", () => isOn() && player().togglePlay());
   session.setActionHandler("previoustrack", () => player().previous());
   session.setActionHandler("nexttrack", () => player().next());
   session.setActionHandler("seekto", (details) => {

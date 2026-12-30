@@ -29,7 +29,8 @@ vi.mock("./client", () => ({
       };
     },
   }),
-  resetYouTube: () => void resets++,
+  trustYouTube: () => undefined,
+  doubtYouTube: () => void resets++,
 }));
 
 /** the first megabyte is answered, nothing after it */

@@ -17,7 +17,15 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.ProtocolException
+import java.net.SocketException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 // SABR, YouTube's newer streaming protocol, as googlevideo's SabrStream speaks it, with audio only; the iPhone's Sabr.swift
 // in Kotlin. YouTube's TV app gets no plain file links: each request says how far the song has come, and YouTube answers
@@ -100,6 +108,12 @@ internal data class SabrFormat(
 
 /** where a song streams from: the address with its "n" already worked out, and the settings that go back with every request */
 internal class SabrSource(val url: String, val config: ByteArray)
+
+/** the connection was lost or went quiet, rather than YouTube saying no */
+fun Throwable.isLostConnection(): Boolean = generateSequence(this) { it.cause.takeIf { cause -> cause !== it } }.any { e ->
+    e is UnknownHostException || e is ConnectException || e is NoRouteToHostException || e is SocketException || e is SSLException || e is InterruptedIOException ||
+        e is EOFException || e is ProtocolException || e.javaClass.name.startsWith("okhttp3.internal.http2.")
+}
 
 /** a refusal that trying again won't change */
 internal class SabrStop(message: String) : IOException(message)
@@ -347,6 +361,8 @@ private suspend fun <T> Call.answered(work: suspend (Response) -> T): T = corout
 /** downloads one audio format of a song over SABR, handing on its bytes in order as they arrive */
 internal class SabrDownload(
     private val http: OkHttpClient, videoId: String, private val format: SabrFormat, client: ClientProfile, private var source: SabrSource,
+    /** how long a lost connection is waited for, and the first wait before another go */
+    private val patienceMs: Long = PATIENCE_MS, private val againMs: Long = 500,
     /** a fresh source, for when YouTube asks for one or the address has run out */
     private val reload: suspend () -> SabrSource,
 ) {
@@ -371,6 +387,8 @@ internal class SabrDownload(
         var failures = 0
         val began = System.nanoTime()
         fun since(from: Long) = (System.nanoTime() - from) / 1_000_000
+        // how long nothing has come through, while the connection is what's missing
+        var lostSince = 0L
         while (!state.finished) {
             currentCoroutineContext().ensureActive()
             if (state.backoffMs > 0) {
@@ -422,12 +440,31 @@ internal class SabrDownload(
                 currentCoroutineContext().ensureActive()
                 state.abandon()
                 number++
-                if (++failures > MAX_RETRIES) throw e
-                delay((500L shl (failures - 1)).coerceAtMost(5_000))
+                failures++
+                if (lostSince == 0L || progressed) lostSince = System.nanoTime()
+                // a lost connection is waited for: the player has minutes in hand, and the song goes on from where it was
+                if (if (e.isLostConnection()) since(lostSince) >= patienceMs else failures > MAX_RETRIES) throw e
+                delay((againMs shl (failures - 1).coerceAtMost(4)).coerceAtMost(5_000))
                 continue
             }
+            lostSince = 0
             if (ranOut || wantsReload) {
-                refresh()
+                while (true) {
+                    try {
+                        refresh()
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: SabrStop) {
+                        throw e
+                    } catch (e: IOException) {
+                        if (lostSince == 0L) lostSince = System.nanoTime()
+                        if (!e.isLostConnection() || since(lostSince) >= patienceMs) throw e
+                        reloads--
+                        delay((againMs * 4).coerceAtMost(5_000))
+                    }
+                }
+                lostSince = 0
                 if (ranOut) continue
             }
             if (enough) {
@@ -447,6 +484,7 @@ internal class SabrDownload(
         /** answers in a row that bring nothing new */
         private const val MAX_STALLS = 3
         private const val MAX_RELOADS = 4
+        const val PATIENCE_MS = 90_000L
         private val PROTOBUF = "application/x-protobuf".toMediaType()
 
         fun request(url: String, number: Int, body: ByteArray): Request {

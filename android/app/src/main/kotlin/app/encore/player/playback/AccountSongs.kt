@@ -22,13 +22,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import kotlin.math.min
 
 // Songs through your own YouTube Music account, for Premium's 256 kbps: they come over YouTube's streaming protocol from
 // the start onwards (youtube/AccountAudio.kt), so each is gathered in memory as it arrives and the player reads it there,
 // anywhere it likes. Nothing is written to disk.
 
-class AccountSongs(private val account: AccountAudio, private val failed: (videoId: String) -> Unit) {
+class AccountSongs(private val account: AccountAudio, /** [lost]: only the connection was, so the account is still the way to the song */ private val failed: (videoId: String, lost: Boolean) -> Unit) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** the songs in memory, the one read longest ago first */
     private val songs = LinkedHashMap<String, Song>(8, 0.75f, true)
@@ -108,7 +109,7 @@ class AccountSongs(private val account: AccountAudio, private val failed: (video
             }
             fetching?.cancel()
             synchronized(songs) { songs.remove(address) }
-            failed(address.removePrefix("${AccountAudio.SCHEME}://").substringBefore('/'))
+            failed(address.removePrefix("${AccountAudio.SCHEME}://").substringBefore('/'), why.isConnectionProblem())
         }
 
         /** reads from [at], waiting for it to arrive */
@@ -134,7 +135,8 @@ class AccountSongs(private val account: AccountAudio, private val failed: (video
                     return memory.readBytes(buffer, at.toInt(), offset, count)
                 }
             }
-            val why = IOException("No sound came for $STALL_SECONDS s")
+            // the download waits for a lost connection itself and says so when it gives up: this is for one that hangs
+            val why = SocketTimeoutException("No sound came for $STALL_SECONDS s")
             fail(why)
             throw why
         }
@@ -164,7 +166,7 @@ class AccountSongs(private val account: AccountAudio, private val failed: (video
         const val KEEP_BYTES = 96L * 1024 * 1024
         /** how far past the player's reading a song is fetched */
         const val AHEAD = 6L * 1024 * 1024
-        const val STALL_SECONDS = 20
+        const val STALL_SECONDS = 120
         const val LINGER_MS = 12_000L
     }
 }

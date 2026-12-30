@@ -383,7 +383,8 @@ export class FeedService {
   /** a playlist for each mood you play, half yours and half new to you, and one of new songs only */
   private async makePlaylists(songs: MoodSong[], taste: Taste, day: string, onEach: (mixes: DailyMix[]) => void): Promise<DailyMix[]> {
     const mixes: DailyMix[] = [];
-    const heard = new Set(taste.songs.map((s) => s.key));
+    // by name and by id: a radio opens with the song it was asked for, sometimes under a longer name
+    const heard = new Set([...taste.songs.map((s) => s.key), ...songs.map((s) => s.track.id)]);
     const used = new Set<string>();
     const spare: Track[] = [];
     for (const group of groupByMood(songs).slice(0, PLAYLISTS)) {
